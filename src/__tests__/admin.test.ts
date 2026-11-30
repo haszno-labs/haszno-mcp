@@ -171,7 +171,6 @@ describe('registerAdminTools() — read scope', () => {
   const WRITE_TOOLS = [
     'haszno_admin_run_job',
     'haszno_admin_deploy',
-    'haszno_admin_deploy_promote',
     'haszno_admin_deploy_rollback',
     'haszno_admin_request',
   ]
@@ -197,8 +196,8 @@ describe('registerAdminTools() — read scope', () => {
     }
   })
 
-  it('total tool count is 17', () => {
-    expect(toolNames()).toHaveLength(17)
+  it('total tool count is 16', () => {
+    expect(toolNames()).toHaveLength(16)
   })
 
   it('haszno_admin_summary GETs /api/support/admin/visits/summary', async () => {
@@ -265,7 +264,7 @@ describe('registerAdminTools() — read-only scope', () => {
   it('does NOT register write tools when readOnly is true', () => {
     expect(toolNames()).not.toContain('haszno_admin_run_job')
     expect(toolNames()).not.toContain('haszno_admin_deploy')
-    expect(toolNames()).not.toContain('haszno_admin_deploy_promote')
+    expect(toolNames()).not.toContain('haszno_admin_deploy_rollback')
     expect(toolNames()).not.toContain('haszno_admin_deploy_rollback')
     expect(toolNames()).not.toContain('haszno_admin_request')
   })
@@ -328,12 +327,6 @@ describe('write tools — confirm gate', () => {
     expect(calls[0]?.url).toBe(`${BASE_URL}/api/support/admin/deploy`)
     expect(calls[0]?.method).toBe('POST')
     expect(calls[0]?.body).toMatchObject({ ref: 'main' })
-  })
-
-  it('haszno_admin_deploy_promote POSTs to /deploy/promote with confirm', async () => {
-    await call(getToolCb, 'haszno_admin_deploy_promote', { deploymentId: 'dep-1', confirm: true })
-    expect(calls[0]?.url).toBe(`${BASE_URL}/api/support/admin/deploy/promote`)
-    expect(calls[0]?.body).toMatchObject({ deploymentId: 'dep-1' })
   })
 
   it('haszno_admin_deploy_rollback POSTs to /deploy/rollback with confirm', async () => {

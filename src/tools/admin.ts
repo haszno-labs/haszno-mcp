@@ -561,36 +561,6 @@ export function registerAdminTools(
       },
     )
 
-    // ── haszno_admin_deploy_promote ────────────────────────────────────────
-
-    server.registerTool(
-      'haszno_admin_deploy_promote',
-      {
-        title: 'Promote deployment',
-        description:
-          'Team-internal: promote a deployment to production by its ID. ' +
-          'Requires confirm: true. ' +
-          'Do not share with shop users.',
-        inputSchema: {
-          deploymentId: z.string().min(1)
-            .describe('Deployment ID to promote (from haszno_admin_deploy_status).'),
-          confirm: z.boolean().optional()
-            .describe('Must be true to proceed.'),
-        },
-        annotations: { destructiveHint: true },
-      },
-      async ({ deploymentId, confirm }) => {
-        const gate = requireConfirm(confirm, `promote deployment "${deploymentId}"`)
-        if (gate) return gate
-        try {
-          const data = await adminPost(`${ADMIN_BASE}/deploy/promote`, { deploymentId }, opts)
-          return json(data)
-        } catch (e) {
-          return mapError(e, 'admin_deploy_promote')
-        }
-      },
-    )
-
     // ── haszno_admin_deploy_rollback ───────────────────────────────────────
 
     server.registerTool(

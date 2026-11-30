@@ -484,7 +484,6 @@ the write tools are not registered.
 | `haszno_admin_deploy_status` | read | Current deployment status |
 | `haszno_admin_run_job` | **write** | Trigger a background job by slug (`confirm: true` required) |
 | `haszno_admin_deploy` | **write** | Trigger a new deployment from a git ref |
-| `haszno_admin_deploy_promote` | **write** | Promote a deployment to production |
 | `haszno_admin_deploy_rollback` | **write** | Roll back to a previous deployment |
 | `haszno_admin_request` | **write** | Generic write to `/api/support/admin/*` or `/api/admin/*` |
 
