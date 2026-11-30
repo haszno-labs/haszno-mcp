@@ -5746,7 +5746,7 @@ function registerBookingTools(server, client) {
 import { z as z18 } from "zod";
 function registerCapabilityTools(server, httpOpts) {
   server.registerTool("haszno_capabilities", {
-    description: "Find up to five Haszno marketplace operations by Hungarian or English task. Returns scope, risk, and MCP/CLI choices without running them. When query is omitted, show API versions.",
+    description: "Find up to five Haszno marketplace operations by Hungarian or English task. Returns scope, risk, and MCP/CLI choices without running them. With no query, show API versions (limit is ignored).",
     inputSchema: {
       query: z18.string().trim().min(1).max(160).optional(),
       limit: z18.number().int().min(1).max(5).optional()
@@ -5762,7 +5762,9 @@ function registerCapabilityTools(server, httpOpts) {
     } catch (error) {
       const status = error instanceof HasznoApiError ? error.status : null;
       const hint = status === 401 ? "Ellen\u0151rizd a Haszno bolt-token hiteles\xEDt\xE9s\xE9t." : status === 403 ? "Ehhez a hiteles\xEDt\xE9shez a k\xE9pess\xE9gkeres\u0151 nem el\xE9rhet\u0151." : status === 404 ? "A szerver m\xE9g nem t\xE1mogatja a k\xE9pess\xE9gkeres\u0151t. Haszn\xE1ld a skill eszk\xF6zkatal\xF3gus\xE1t." : "A k\xE9pess\xE9gjegyz\xE9k most nem \xE9rhet\u0151 el.";
-      return { isError: true, content: [{ type: "text", text: hint }] };
+      const requestId = error instanceof HasznoApiError ? error.requestId : void 0;
+      const trace = requestId && /^[a-zA-Z0-9._-]{1,128}$/.test(requestId) ? ` (requestId: ${requestId})` : "";
+      return { isError: true, content: [{ type: "text", text: hint + trace }] };
     }
   });
 }

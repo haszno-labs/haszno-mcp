@@ -24,6 +24,20 @@ it('proxies matching through the shared read-only endpoint and preserves the ser
     expect(request.searchParams.get('limit')).toBe('3')
     expect(init?.method).toBe('GET')
     expect(new Headers(init?.headers).get('authorization')).toBe('Bearer haszno_test_fixture')
+
+    fetch.mockResolvedValueOnce(Response.json({ version: '1' }))
+    const legacy = await client.callTool({ name: 'haszno_capabilities', arguments: {} })
+    expect(legacy.content).toEqual([{ type: 'text', text: JSON.stringify({ version: '1' }, null, 2) }])
+    expect(new URL(String(fetch.mock.lastCall?.[0])).pathname).toBe('/api/versions')
+
+    for (const [status, message] of [
+      [401, 'bolt-token'], [403, 'nem elérhető'], [404, 'skill eszközkatalógusát'], [500, 'most nem érhető el'],
+    ] as const) {
+      fetch.mockResolvedValueOnce(Response.json({ error: 'private error text' }, { status }))
+      const failure = await client.callTool({ name: 'haszno_capabilities', arguments: { query: 'kerékpár' } })
+      expect(failure).toMatchObject({ isError: true, content: [{ type: 'text', text: expect.stringContaining(message) }] })
+      expect(JSON.stringify(failure)).not.toContain('private error text')
+    }
   } finally {
     await client.close()
     await server.close()
