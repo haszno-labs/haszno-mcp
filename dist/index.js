@@ -6106,28 +6106,6 @@ function registerAdminTools(server, opts, whoami) {
       }
     );
     server.registerTool(
-      "haszno_admin_deploy_rollback",
-      {
-        title: "Rollback deployment",
-        description: "Team-internal: roll back to a previous deployment by its ID. Requires confirm: true. Do not share with shop users.",
-        inputSchema: {
-          deploymentId: z18.string().min(1).describe("Deployment ID to roll back to (from haszno_admin_deploy_status)."),
-          confirm: z18.boolean().optional().describe("Must be true to proceed.")
-        },
-        annotations: { destructiveHint: true }
-      },
-      async ({ deploymentId, confirm }) => {
-        const gate = requireConfirm2(confirm, `roll back to deployment "${deploymentId}"`);
-        if (gate) return gate;
-        try {
-          const data = await adminPost(`${ADMIN_BASE}/deploy/rollback`, { deploymentId }, opts);
-          return json5(data);
-        } catch (e) {
-          return mapError(e, "admin_deploy_rollback");
-        }
-      }
-    );
-    server.registerTool(
       "haszno_admin_request",
       {
         title: "Generic admin write request",
