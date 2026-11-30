@@ -481,7 +481,7 @@ export function registerAdminTools(
     {
       title: 'Deployment status',
       description:
-        'Team-internal current deployment status (active deployment, recent history). ' +
+        'Team-internal release status: live deployment, recent deployments and the latest release requests. ' +
         'Do not share with shop users.',
       inputSchema: {},
       annotations: { readOnlyHint: true },
@@ -535,14 +535,15 @@ export function registerAdminTools(
     server.registerTool(
       'haszno_admin_deploy',
       {
-        title: 'Trigger deployment',
+        title: 'Request a release',
         description:
-          'Team-internal: trigger a new deployment from a git ref. ' +
-          'Defaults to ref "main". Requires confirm: true. ' +
+          'Team-internal: queue a production release of main. The owner machine release timer picks it up within ' +
+          'about 5 minutes, builds locally, deploys and runs smoke checks (no Vercel build). Only release admins ' +
+          '(HASZNO_RELEASE_ADMINS) may call it; repeated requests return the pending one. Requires confirm: true. ' +
           'Do not share with shop users.',
         inputSchema: {
-          ref: z.string().default('main')
-            .describe('Git ref to deploy (branch, tag, or commit SHA). Defaults to "main".'),
+          ref: z.literal('main').default('main')
+            .describe('Only "main" is released.'),
           confirm: z.boolean().optional()
             .describe('Must be true to proceed.'),
         },
