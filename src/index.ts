@@ -38,6 +38,7 @@ import { registerManagerTools } from './tools/manager.js'
 import { registerShopTools } from './tools/shop.js'
 import { registerModulesTools } from './tools/modules.js'
 import { registerBookingTools } from './tools/booking.js'
+import { registerCapabilityTools } from './tools/capabilities.js'
 
 /** Read flat config from ~/.config/haszno/config.json with ~/.config/arfutar fallback. */
 function readHasznoConfig(): { apiUrl?: string; apiKey?: string; basicAuth?: string } {
@@ -172,6 +173,7 @@ async function main() {
   registerBlogTools(server, client)
   registerManagerTools(server, client)
   registerShopTools(server, httpOpts)
+  registerCapabilityTools(server, httpOpts)
   registerModulesTools(server, client)
   registerBookingTools(server, client)
 
