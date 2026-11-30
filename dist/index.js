@@ -5742,6 +5742,31 @@ function registerBookingTools(server, client) {
   );
 }
 
+// src/tools/capabilities.ts
+import { z as z18 } from "zod";
+function registerCapabilityTools(server, httpOpts) {
+  server.registerTool("haszno_capabilities", {
+    description: "Find up to five Haszno marketplace operations by Hungarian or English task. Returns scope, risk, and MCP/CLI choices without running them. When query is omitted, show API versions.",
+    inputSchema: {
+      query: z18.string().trim().min(1).max(160).optional(),
+      limit: z18.number().int().min(1).max(5).optional()
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false }
+  }, async ({ query, limit }) => {
+    const params = new URLSearchParams();
+    if (query) params.set("q", query);
+    if (limit !== void 0) params.set("limit", String(limit));
+    try {
+      const payload = await get(query ? `/api/agent/capabilities?${params}` : "/api/versions", httpOpts);
+      return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }] };
+    } catch (error) {
+      const status = error instanceof HasznoApiError ? error.status : null;
+      const hint = status === 401 ? "Ellen\u0151rizd a Haszno bolt-token hiteles\xEDt\xE9s\xE9t." : status === 403 ? "Ehhez a hiteles\xEDt\xE9shez a k\xE9pess\xE9gkeres\u0151 nem el\xE9rhet\u0151." : status === 404 ? "A szerver m\xE9g nem t\xE1mogatja a k\xE9pess\xE9gkeres\u0151t. Haszn\xE1ld a skill eszk\xF6zkatal\xF3gus\xE1t." : "A k\xE9pess\xE9gjegyz\xE9k most nem \xE9rhet\u0151 el.";
+      return { isError: true, content: [{ type: "text", text: hint }] };
+    }
+  });
+}
+
 // src/index.ts
 function readHasznoConfig() {
   const candidates = [
@@ -5845,6 +5870,7 @@ async function main() {
   registerBlogTools(server, client);
   registerManagerTools(server, client);
   registerShopTools(server, httpOpts);
+  registerCapabilityTools(server, httpOpts);
   registerModulesTools(server, client);
   registerBookingTools(server, client);
   registerUiResources(server);
