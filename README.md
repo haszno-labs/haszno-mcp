@@ -438,6 +438,61 @@ Peer dependencies (must be installed by the host application):
 
 ---
 
+## Admin tools (Haszno team)
+
+A set of tools is available exclusively to the Haszno team, exposing data from the
+admin console (visit analytics, error logs, team accounts, support conversations,
+background jobs, and deployments).
+
+### Admin credential
+
+Admin tools are **only registered** when an admin token is configured.  Admin tokens
+start with `haszno_adm_`.  Set the token via environment variable or config file:
+
+```bash
+# Environment variable (highest priority)
+export HASZNO_ADMIN_TOKEN=haszno_adm_…
+
+# Or add to ~/.config/haszno/config.json
+{
+  "adminToken": "haszno_adm_…"
+}
+```
+
+On startup the server calls `GET /api/support/admin/whoami` once to validate the
+token.  If the call fails (401) or the token is absent, **no admin tools appear in
+`tools/list`** and a warning is written to stderr.
+
+If the token is read-only (`readOnly: true` or `scope: "admin:read"` from whoami),
+the write tools are not registered.
+
+### Available admin tools
+
+| Tool | Type | Description |
+|---|---|---|
+| `haszno_admin_whoami` | read | Identity and permission scope of the active admin token |
+| `haszno_admin_summary` | read | Visit analytics summary (by audience verdict) |
+| `haszno_admin_visits` | read | Detailed visit log with filtering and pagination |
+| `haszno_admin_insights` | read | Site analytics: pages, geography, paths, bots |
+| `haszno_admin_errors` | read | Recorded errors grouped by failure type |
+| `haszno_admin_activity` | read | Latest activity / audit log |
+| `haszno_admin_team` | read | Team accounts and their status |
+| `haszno_admin_conversations` | read | Support inbox list |
+| `haszno_admin_conversation` | read | Full conversation with messages by ID |
+| `haszno_admin_get` | read | Generic GET to `/api/support/admin/*` or `/api/admin/*` |
+| `haszno_admin_jobs` | read | Available background jobs (slug, description) |
+| `haszno_admin_deploy_status` | read | Current deployment status |
+| `haszno_admin_run_job` | **write** | Trigger a background job by slug (`confirm: true` required) |
+| `haszno_admin_deploy` | **write** | Trigger a new deployment from a git ref |
+| `haszno_admin_deploy_promote` | **write** | Promote a deployment to production |
+| `haszno_admin_deploy_rollback` | **write** | Roll back to a previous deployment |
+| `haszno_admin_request` | **write** | Generic write to `/api/support/admin/*` or `/api/admin/*` |
+
+> **Important:** All admin tools are team-internal.  Never share their output with
+> shop users.  The admin token is never logged or echoed in any tool output.
+
+---
+
 ## Development
 
 ```bash
