@@ -38,9 +38,10 @@ import { registerManagerTools } from './tools/manager.js'
 import { registerShopTools } from './tools/shop.js'
 import { registerModulesTools } from './tools/modules.js'
 import { registerBookingTools } from './tools/booking.js'
+import { registerAdminTools, fetchAdminWhoami, isAdminToken, ADMIN_TOKEN_PREFIX } from './tools/admin.js'
 
 /** Read flat config from ~/.config/haszno/config.json with ~/.config/arfutar fallback. */
-function readHasznoConfig(): { apiUrl?: string; apiKey?: string; basicAuth?: string } {
+function readHasznoConfig(): { apiUrl?: string; apiKey?: string; basicAuth?: string; adminToken?: string } {
   const candidates = [
     path.join(os.homedir(), '.config', 'haszno', 'config.json'),
     path.join(os.homedir(), '.config', 'arfutar', 'config.json'),
@@ -52,6 +53,7 @@ function readHasznoConfig(): { apiUrl?: string; apiKey?: string; basicAuth?: str
           apiUrl?: string
           apiKey?: string
           basicAuth?: string
+          adminToken?: string
         }
       }
     } catch {
@@ -72,11 +74,19 @@ async function main() {
   let apiUrl = envApiUrl
   let basicAuth = envBasic
 
+  // Admin token: env HASZNO_ADMIN_TOKEN takes priority; fallback to config file.
+  let adminToken: string | undefined = process.env['HASZNO_ADMIN_TOKEN']
+
   if (!apiKey && !basicAuth) {
     const config = readHasznoConfig()
     if (!apiKey) apiKey = config.apiKey
     if (!basicAuth) basicAuth = config.basicAuth
     if (!apiUrl) apiUrl = config.apiUrl
+    if (!adminToken) adminToken = config.adminToken
+  } else if (!adminToken) {
+    // Even when user creds come from env, admin token may still be in config file.
+    const config = readHasznoConfig()
+    adminToken = config.adminToken
   }
 
   const httpOpts = { apiKey, basicAuth, baseUrl: apiUrl }
@@ -84,7 +94,7 @@ async function main() {
 
   const server = new McpServer({
     name: 'haszno',
-    version: '0.7.0',
+    version: '0.8.0',
   })
 
   // Patch registerTool so every handler runs inside the tool name context.
@@ -174,6 +184,24 @@ async function main() {
   registerShopTools(server, httpOpts)
   registerModulesTools(server, client)
   registerBookingTools(server, client)
+
+  // ── Admin tools — only when a valid admin token is configured ─────────────
+  // Admin token must start with "haszno_adm_".  A startup whoami call confirms
+  // the token is valid and determines whether the token is read-only (which
+  // gates write tools).  On 401 or network failure the tools are not registered
+  // and a warning is written to stderr.
+  if (adminToken && isAdminToken(adminToken)) {
+    const adminOpts = { adminToken, baseUrl: apiUrl }
+    const whoami = await fetchAdminWhoami(adminOpts)
+    if (whoami) {
+      registerAdminTools(server, adminOpts, whoami)
+    }
+  } else if (adminToken) {
+    // Token present but doesn't match the required prefix — warn, skip.
+    process.stderr.write(
+      `haszno-mcp: HASZNO_ADMIN_TOKEN is set but does not start with "${ADMIN_TOKEN_PREFIX}" — admin tools NOT registered\n`,
+    )
+  }
 
   // MCP Apps UI resources — ui://haszno/<domain>
   // Clients that support MCP Apps (Claude web, ChatGPT, VS Code ≥ 2026-01-26, …)
