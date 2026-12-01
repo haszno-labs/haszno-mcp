@@ -472,6 +472,7 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
   const repos = '/api/agent/repos'
   // PR writes have no idempotency key. Retrying after a lost response could duplicate the write.
   const repoWriteOpts = { ...o, maxRetries: 1 }
+  const repoCommitOpts = { ...repoWriteOpts, timeoutMs: 150_000 }
 
   return {
     health: {
@@ -660,8 +661,8 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
       listRuns: (repoId) => get(`${repos}/${repoId}/runs`, o),
       listChanges: (repoId) => get(`${repos}/${repoId}/changes`, o),
       getChange: (repoId, changeId) => get(`${repos}/${repoId}/changes/${changeId}`, o),
-      proposeChange: (repoId, body) => post(`${repos}/${repoId}/changes`, body, repoWriteOpts),
-      addCommit: (repoId, changeId, body) => post(`${repos}/${repoId}/changes/${changeId}/commits`, body, repoWriteOpts),
+      proposeChange: (repoId, body) => post(`${repos}/${repoId}/changes`, body, repoCommitOpts),
+      addCommit: (repoId, changeId, body) => post(`${repos}/${repoId}/changes/${changeId}/commits`, body, repoCommitOpts),
       comment: (repoId, changeId, body) => post(`${repos}/${repoId}/changes/${changeId}/comment`, body, repoWriteOpts),
     },
   }

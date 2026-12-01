@@ -638,6 +638,7 @@ export type RepoChange = {
 export type RepoChangeDetail = RepoChange & {
   mergeable: boolean | null
   checks: { name: string; status: string; conclusion: string | null }[]
+  checksUnavailable?: boolean
   comments: { author: string; body: string; createdAt: string }[]
   files: { path: string; status: string; additions: number; deletions: number }[]
 }

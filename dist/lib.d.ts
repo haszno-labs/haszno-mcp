@@ -628,6 +628,7 @@ type RepoChangeDetail = RepoChange & {
         status: string;
         conclusion: string | null;
     }[];
+    checksUnavailable?: boolean;
     comments: {
         author: string;
         body: string;

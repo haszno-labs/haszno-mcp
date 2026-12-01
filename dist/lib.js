@@ -2449,28 +2449,39 @@ var REPO_MERGE_POLICY = "A pull requestet kiz\xE1r\xF3lag ember vonhatja \xF6ssz
 var repoId = z5.number().int().positive().describe("A Haszn\xF3n bek\xF6t\xF6tt k\xF3dt\xE1r azonos\xEDt\xF3ja.");
 var changeId = z5.number().int().positive().describe("A Haszno-m\xF3dos\xEDt\xE1s azonos\xEDt\xF3ja.");
 var branch = z5.string().trim().regex(/^[A-Za-z0-9._\/-]{1,120}$/).refine((value) => !value.includes(".."), "\xC9rv\xE9nytelen \xE1gn\xE9v");
-var path2 = z5.string().trim().min(1).max(400).refine(
-  (value) => !value.includes("\\") && !value.includes("\0") && value.split("/").every((part) => part !== "" && part !== "." && part !== ".."),
+var path2 = z5.string().min(1).max(400).refine(
+  (value) => value === value.trim() && !value.includes("\\") && !value.includes("\0") && value.split("/").every((part) => part !== "" && part !== "." && part !== ".."),
   "\xC9rv\xE9nytelen f\xE1jl\xFAtvonal"
 );
 var writePath = path2.refine(
   (value) => !/^\.(git|github\/workflows)\//.test(value) && !/(^|\/)\.env(\..*)?$/.test(value),
   "Ezt a f\xE1jlt az \xFCgyn\xF6k nem m\xF3dos\xEDthatja"
 );
+var splitChange = "Bontsd a m\xF3dos\xEDt\xE1st t\xF6bb commitra.";
 var files = z5.array(z5.union([
-  z5.strictObject({ path: writePath, content: z5.string().max(1e6) }),
+  z5.strictObject({ path: writePath, content: z5.string() }),
   z5.strictObject({ path: writePath, delete: z5.literal(true) })
 ])).min(1).max(50).refine((items) => new Set(items.map((item) => item.path)).size === items.length, "Egy f\xE1jl csak egyszer szerepelhet").refine(
-  (items) => items.reduce((size, item) => size + ("content" in item ? Buffer.byteLength(item.content) : 0), 0) <= 5e6,
-  "A m\xF3dos\xEDt\xE1s t\xFAl nagy (legfeljebb 5 MB lehet)"
+  (items) => items.every((item) => !("content" in item) || Buffer.byteLength(item.content) <= 1e6),
+  `Egy f\xE1jl legfeljebb 1 000 000 b\xE1jt lehet UTF-8 k\xF3dol\xE1ssal. ${splitChange}`
+).refine(
+  (items) => items.reduce((size, item) => size + ("content" in item ? Buffer.byteLength(item.content) : 0), 0) <= 3e6,
+  `A f\xE1jlok \xF6sszesen legfeljebb 3 000 000 b\xE1jtot tehetnek ki UTF-8 k\xF3dol\xE1ssal. ${splitChange}`
 ).describe("Add meg a teljes \xFAj f\xE1jltartalmat a content mez\u0151ben, t\xF6rl\xE9shez pedig a delete mez\u0151 legyen true.");
 var message = z5.string().trim().min(3).max(500);
 var readOnly = { readOnlyHint: true, openWorldHint: true };
 var write = { readOnlyHint: false, idempotentHint: false, openWorldHint: true };
+var checkBeforeRetry = "Id\u0151t\xFAll\xE9p\xE9s ut\xE1n ellen\u0151rizd a m\xF3dos\xEDt\xE1s \xE1llapot\xE1t a haszno_repo_list_changes eszk\xF6zzel, miel\u0151tt \xFAjrapr\xF3b\xE1lod.";
 var description = (text) => `${text} ${REPO_MERGE_POLICY}`;
 var json3 = (value) => ({
   content: [{ type: "text", text: JSON.stringify(value, null, 2) }]
 });
+function validateCommitBody(body) {
+  if (Buffer.byteLength(JSON.stringify(body)) > 4e6) {
+    throw new Error(`A JSON-k\xE9r\xE9s t\xF6rzse legfeljebb 4 000 000 b\xE1jt lehet. ${splitChange}`);
+  }
+  return body;
+}
 function registerRepoTools(server, client) {
   server.registerTool("haszno_repo_list", {
     title: "Bek\xF6t\xF6tt k\xF3dt\xE1rak list\xE1z\xE1sa",
@@ -2513,11 +2524,18 @@ function registerRepoTools(server, client) {
     description: description("Megmutatja a pull request \xE1llapot\xE1t, az ellen\u0151rz\xE9seket, a hozz\xE1sz\xF3l\xE1sokat \xE9s az \xE9rintett f\xE1jlokat."),
     annotations: readOnly,
     inputSchema: { repoId, changeId }
-  }, async ({ repoId: repoId2, changeId: changeId2 }) => json3(await client.repos.getChange(repoId2, changeId2)));
+  }, async ({ repoId: repoId2, changeId: changeId2 }) => {
+    const change = await client.repos.getChange(repoId2, changeId2);
+    const result = json3(change);
+    if (change.checksUnavailable) {
+      result.content.push({ type: "text", text: "A GitHub-ellen\u0151rz\xE9sek nem \xE9rhet\u0151k el." });
+    }
+    return result;
+  });
   server.registerTool("haszno_repo_propose_change", {
     title: "Pull request nyit\xE1sa",
     description: description(
-      "A megadott f\xE1jlokb\xF3l commitot k\xE9sz\xEDt egy \xFAj, haszno/ el\u0151tag\xFA \xE1gon, \xE9s pull requestet nyit. Ha a k\xF3dt\xE1rn\xE1l a mergeDeploys \xE9rt\xE9ke true, a le\xEDr\xE1sban jelezd, hogy az \xF6sszevon\xE1s \xE9les\xEDt\xE9st ind\xEDt."
+      "A megadott f\xE1jlokb\xF3l commitot k\xE9sz\xEDt egy \xFAj, haszno/ el\u0151tag\xFA \xE1gon, \xE9s pull requestet nyit. Ha a k\xF3dt\xE1rn\xE1l a mergeDeploys \xE9rt\xE9ke true, a le\xEDr\xE1sban jelezd, hogy az \xF6sszevon\xE1s \xE9les\xEDt\xE9st ind\xEDt. " + checkBeforeRetry
     ),
     annotations: write,
     inputSchema: {
@@ -2530,13 +2548,13 @@ function registerRepoTools(server, client) {
       draft: z5.boolean().optional(),
       files
     }
-  }, async ({ repoId: repoId2, ...body }) => json3(await client.repos.proposeChange(repoId2, body)));
+  }, async ({ repoId: repoId2, ...body }) => json3(await client.repos.proposeChange(repoId2, validateCommitBody(body))));
   server.registerTool("haszno_repo_add_commit", {
     title: "\xDAj commit a v\xE1ltoztat\xE1si javaslathoz",
-    description: description("Commitot ad a nyitott pull request haszno/ el\u0151tag\xFA \xE1g\xE1hoz."),
+    description: description(`Commitot ad a nyitott pull request haszno/ el\u0151tag\xFA \xE1g\xE1hoz. ${checkBeforeRetry}`),
     annotations: write,
     inputSchema: { repoId, changeId, message, files }
-  }, async ({ repoId: repoId2, changeId: changeId2, ...body }) => json3(await client.repos.addCommit(repoId2, changeId2, body)));
+  }, async ({ repoId: repoId2, changeId: changeId2, ...body }) => json3(await client.repos.addCommit(repoId2, changeId2, validateCommitBody(body))));
   server.registerTool("haszno_repo_comment", {
     title: "Hozz\xE1sz\xF3l\xE1s a pull requesthez",
     description: description("Hozz\xE1sz\xF3l\xE1st k\xFCld a Haszn\xF3n kereszt\xFCl nyitott pull requesthez."),
@@ -2610,6 +2628,7 @@ function createShopTokenClient(opts) {
   const o = opts;
   const repos = "/api/agent/repos";
   const repoWriteOpts = { ...o, maxRetries: 1 };
+  const repoCommitOpts = { ...repoWriteOpts, timeoutMs: 15e4 };
   return {
     health: {
       check: () => get("/api/health", o)
@@ -2772,8 +2791,8 @@ function createShopTokenClient(opts) {
       listRuns: (repoId2) => get(`${repos}/${repoId2}/runs`, o),
       listChanges: (repoId2) => get(`${repos}/${repoId2}/changes`, o),
       getChange: (repoId2, changeId2) => get(`${repos}/${repoId2}/changes/${changeId2}`, o),
-      proposeChange: (repoId2, body) => post(`${repos}/${repoId2}/changes`, body, repoWriteOpts),
-      addCommit: (repoId2, changeId2, body) => post(`${repos}/${repoId2}/changes/${changeId2}/commits`, body, repoWriteOpts),
+      proposeChange: (repoId2, body) => post(`${repos}/${repoId2}/changes`, body, repoCommitOpts),
+      addCommit: (repoId2, changeId2, body) => post(`${repos}/${repoId2}/changes/${changeId2}/commits`, body, repoCommitOpts),
       comment: (repoId2, changeId2, body) => post(`${repos}/${repoId2}/changes/${changeId2}/comment`, body, repoWriteOpts)
     }
   };

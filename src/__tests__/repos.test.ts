@@ -10,7 +10,7 @@ const response = { fixture: true }
 const fetch = vi.fn<typeof globalThis.fetch>()
 const files = [
   { path: 'src/nézet.ts', content: '' },
-  { path: 'src/regi.ts', delete: true },
+  { path: 'src/regi.ts', delete: true as const },
 ]
 const proposal = {
   title: 'Nézet frissítése',
@@ -117,6 +117,9 @@ it('advertises exactly the repository tool set and the human merge policy', asyn
   for (const tool of tools) {
     expect(tool.description).toMatch(/kizárólag ember vonhatja össze a GitHubon/)
   }
+  for (const name of ['haszno_repo_propose_change', 'haszno_repo_add_commit']) {
+    expect(tools.find((tool) => tool.name === name)?.description).toMatch(/Időtúllépés.*haszno_repo_list_changes/)
+  }
 })
 
 it('returns the local skill without an HTTP request', async () => {
@@ -133,6 +136,8 @@ it.each([
   { path: 'src/nézet.ts', delete: false },
   { path: '../nézet.ts', content: 'új tartalom' },
   { path: '.github/workflows/deploy.yml', content: 'új tartalom' },
+  { path: ' src/nézet.ts', content: 'új tartalom' },
+  { path: 'src/nézet.ts\n', delete: true },
 ])('rejects invalid file changes before calling the API ($path)', async (file) => {
   const result = await client.callTool({
     name: 'haszno_repo_propose_change',
@@ -140,6 +145,103 @@ it.each([
   })
   expect(result.isError).toBe(true)
   expect(fetch).not.toHaveBeenCalled()
+})
+
+it('rejects whitespace around paths when reading files', async () => {
+  const result = await client.callTool({
+    name: 'haszno_repo_read_file',
+    arguments: { repoId: 7, path: 'src/nézet.ts ' },
+  })
+  expect(result.isError).toBe(true)
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+const maxFile = 'é'.repeat(500_000)
+const maxChange = ['a', 'b', 'c'].map((path) => ({ path, content: maxFile }))
+const jsonBoundary = [
+  { path: 'a', content: '\n'.repeat(1_000_000) },
+  { path: 'b', content: '\n'.repeat(1_000_000) },
+]
+
+it.each([
+  { limit: '1 000 000', files: [{ path: 'a', content: maxFile + 'a' }] },
+  { limit: '3 000 000', files: [...maxChange, { path: 'd', content: 'a' }] },
+  { limit: '4 000 000', files: jsonBoundary },
+])('rejects the $limit byte limit with split guidance before sending the write', async ({ limit, files }) => {
+  const result = await client.callTool({
+    name: 'haszno_repo_add_commit',
+    arguments: { repoId: 7, changeId: 13, message: commit.message, files },
+  })
+  expect(result.isError).toBe(true)
+  expect(result.content).toEqual([{ type: 'text', text: expect.stringContaining(limit) }])
+  expect(result.content).toEqual([{ type: 'text', text: expect.stringContaining('több commitra') }])
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it('accepts 1,000,000 bytes per file and 3,000,000 bytes in total', async () => {
+  const result = await client.callTool({
+    name: 'haszno_repo_propose_change',
+    arguments: { repoId: 7, title: proposal.title, files: maxChange },
+  })
+  expect(result.isError).toBeFalsy()
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('accepts exactly 4,000,000 serialized JSON bytes', async () => {
+  const body = { message: commit.message, files: [
+    jsonBoundary[0]!,
+    { path: 'b', content: '' },
+  ] }
+  const remaining = 4_000_000 - Buffer.byteLength(JSON.stringify(body))
+  body.files[1]!.content = '\n'.repeat(Math.floor(remaining / 2)) + 'a'.repeat(remaining % 2)
+  const result = await client.callTool({
+    name: 'haszno_repo_add_commit',
+    arguments: { repoId: 7, changeId: 13, ...body },
+  })
+  expect(result.isError).toBeFalsy()
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(Buffer.byteLength(String(fetch.mock.calls[0]?.[1]?.body))).toBe(4_000_000)
+})
+
+it('explains unavailable GitHub checks while preserving the JSON detail', async () => {
+  const detail = { checks: [], checksUnavailable: true }
+  fetch.mockResolvedValueOnce(Response.json(detail))
+  const result = await client.callTool({
+    name: 'haszno_repo_get_change', arguments: { repoId: 7, changeId: 13 },
+  })
+  expect(result.content).toEqual([
+    { type: 'text', text: JSON.stringify(detail, null, 2) },
+    { type: 'text', text: expect.stringMatching(/GitHub-ellenőrzések nem érhetők el/) },
+  ])
+})
+
+it('allows 150 seconds for both commit writes and does not retry timed-out writes', async () => {
+  vi.useFakeTimers()
+  try {
+    fetch.mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true })
+    }))
+    const api = createClient({ baseUrl, apiKey: 'haszno_test_fixture', fetch, noEnvFallback: true })
+    const writes = [
+      expect(api.repos.proposeChange(7, proposal)).rejects.toThrow(/abort/i),
+      expect(api.repos.addCommit(7, 13, commit)).rejects.toThrow(/abort/i),
+    ]
+    await vi.advanceTimersByTimeAsync(149_999)
+    expect(fetch.mock.calls.map(([, init]) => init?.signal?.aborted)).toEqual([false, false])
+    await vi.advanceTimersByTimeAsync(1)
+    await Promise.all(writes)
+    expect(fetch).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it.each(['github_token_invalid', 'github_not_connected'])('preserves the 409 %s API error', async (code) => {
+  const error = 'Csatlakoztasd a GitHub-fiókodat.'
+  fetch.mockResolvedValueOnce(Response.json({ error, code }, { status: 409 }))
+  const api = createClient({ baseUrl, apiKey: 'haszno_test_fixture', fetch, noEnvFallback: true })
+  await expect(api.repos.getChange(7, 13)).rejects.toMatchObject({ status: 409, code, message: error })
+  expect(fetch).toHaveBeenCalledTimes(1)
 })
 
 it('does not retry a PR write when the response is ambiguous', async () => {
