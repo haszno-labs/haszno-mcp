@@ -590,3 +590,66 @@ export interface ModuleActivateResult {
     amountHuf: number
   } | null
 }
+
+// Wire types for /api/agent/repos.
+export type CodeRepo = {
+  id: number
+  fullName: string
+  role: 'storefront' | 'backend' | 'other'
+  defaultBranch: string
+  mergeDeploys: boolean
+  note: string
+  htmlUrl: string
+  createdAt: string
+}
+
+export type ReposOverview = {
+  githubConnected: boolean
+  githubLogin: string | null
+  repos: CodeRepo[]
+  policy: string
+}
+
+export type RepoTree = {
+  ref: string
+  truncated: boolean
+  entries: { path: string; type: 'file' | 'dir'; size: number | null }[]
+}
+
+export type RepoFile = { path: string; ref: string; sha: string; size: number; content: string; truncated: boolean }
+export type RepoSearchResult = { items: { path: string; htmlUrl: string }[]; total: number }
+export type RepoRuns = {
+  runs: { id: number; name: string; branch: string; status: string; conclusion: string | null; htmlUrl: string; createdAt: string }[]
+}
+
+export type RepoChange = {
+  id: number
+  repoId: number
+  branch: string
+  baseBranch: string
+  prNumber: number
+  prUrl: string
+  title: string
+  status: 'open' | 'merged' | 'closed'
+  createdAt: string
+  updatedAt: string
+}
+
+export type RepoChangeDetail = RepoChange & {
+  mergeable: boolean | null
+  checks: { name: string; status: string; conclusion: string | null }[]
+  comments: { author: string; body: string; createdAt: string }[]
+  files: { path: string; status: string; additions: number; deletions: number }[]
+}
+
+export type FileChange = { path: string; content: string } | { path: string; delete: true }
+export type ProposeChangeInput = {
+  title: string
+  body?: string
+  branch?: string
+  baseBranch?: string
+  commitMessage?: string
+  draft?: boolean
+  files: FileChange[]
+}
+export type AddCommitInput = { message: string; files: FileChange[] }

@@ -558,6 +558,108 @@ interface ModuleActivateResult {
         amountHuf: number;
     } | null;
 }
+type CodeRepo = {
+    id: number;
+    fullName: string;
+    role: 'storefront' | 'backend' | 'other';
+    defaultBranch: string;
+    mergeDeploys: boolean;
+    note: string;
+    htmlUrl: string;
+    createdAt: string;
+};
+type ReposOverview = {
+    githubConnected: boolean;
+    githubLogin: string | null;
+    repos: CodeRepo[];
+    policy: string;
+};
+type RepoTree = {
+    ref: string;
+    truncated: boolean;
+    entries: {
+        path: string;
+        type: 'file' | 'dir';
+        size: number | null;
+    }[];
+};
+type RepoFile = {
+    path: string;
+    ref: string;
+    sha: string;
+    size: number;
+    content: string;
+    truncated: boolean;
+};
+type RepoSearchResult = {
+    items: {
+        path: string;
+        htmlUrl: string;
+    }[];
+    total: number;
+};
+type RepoRuns = {
+    runs: {
+        id: number;
+        name: string;
+        branch: string;
+        status: string;
+        conclusion: string | null;
+        htmlUrl: string;
+        createdAt: string;
+    }[];
+};
+type RepoChange = {
+    id: number;
+    repoId: number;
+    branch: string;
+    baseBranch: string;
+    prNumber: number;
+    prUrl: string;
+    title: string;
+    status: 'open' | 'merged' | 'closed';
+    createdAt: string;
+    updatedAt: string;
+};
+type RepoChangeDetail = RepoChange & {
+    mergeable: boolean | null;
+    checks: {
+        name: string;
+        status: string;
+        conclusion: string | null;
+    }[];
+    comments: {
+        author: string;
+        body: string;
+        createdAt: string;
+    }[];
+    files: {
+        path: string;
+        status: string;
+        additions: number;
+        deletions: number;
+    }[];
+};
+type FileChange = {
+    path: string;
+    content: string;
+} | {
+    path: string;
+    delete: true;
+};
+type ProposeChangeInput = {
+    title: string;
+    body?: string;
+    branch?: string;
+    baseBranch?: string;
+    commitMessage?: string;
+    draft?: boolean;
+    files: FileChange[];
+};
+type AddCommitInput = {
+    message: string;
+    files: FileChange[];
+};
 
 /**
  * Haszno HTTP client — vendored into haszno-mcp.
@@ -963,6 +1065,31 @@ interface HasznoClient {
             to: string;
         }): Promise<unknown>;
     };
+    /** Repository reads and PR operations. Requires a Haszno shop Bearer token. */
+    repos: {
+        list(): Promise<ReposOverview>;
+        tree(repoId: number, params?: {
+            ref?: string;
+            path?: string;
+        }): Promise<RepoTree>;
+        readFile(repoId: number, params: {
+            path: string;
+            ref?: string;
+        }): Promise<RepoFile>;
+        search(repoId: number, q: string): Promise<RepoSearchResult>;
+        listRuns(repoId: number): Promise<RepoRuns>;
+        listChanges(repoId: number): Promise<{
+            changes: RepoChange[];
+        }>;
+        getChange(repoId: number, changeId: number): Promise<RepoChangeDetail>;
+        proposeChange(repoId: number, body: ProposeChangeInput): Promise<RepoChange>;
+        addCommit(repoId: number, changeId: number, body: AddCommitInput): Promise<RepoChange>;
+        comment(repoId: number, changeId: number, body: {
+            body: string;
+        }): Promise<{
+            ok: true;
+        }>;
+    };
 }
 declare function createClient(opts?: HttpOptions): HasznoClient;
 
@@ -1025,6 +1152,8 @@ declare function registerModulesTools(server: McpServer, client: HasznoClient): 
 
 declare function registerBookingTools(server: McpServer, client: HasznoClient): void;
 
+declare function registerRepoTools(server: McpServer, client: HasznoClient): void;
+
 /**
  * AsyncLocalStorage-based tool name context for the MCP server.
  *
@@ -1051,4 +1180,4 @@ interface ServerWithRegisterTool {
  */
 declare function patchForToolContext(server: ServerWithRegisterTool): void;
 
-export { type HasznoClient, type HttpOptions, createClient, patchForToolContext, registerBookingTools, registerJobTools, registerModulesTools, registerShopTools };
+export { type HasznoClient, type HttpOptions, createClient, patchForToolContext, registerBookingTools, registerJobTools, registerModulesTools, registerRepoTools, registerShopTools };

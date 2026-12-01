@@ -3,14 +3,14 @@
 // src/index.ts
 import * as fs4 from "fs";
 import * as os3 from "os";
-import * as path3 from "path";
+import * as path4 from "path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
 // src/client/error.ts
 var HasznoApiError = class extends Error {
-  constructor(status, message, code, requestId) {
-    super(message);
+  constructor(status, message2, code, requestId) {
+    super(message2);
     this.status = status;
     this.name = "HasznoApiError";
     this.code = code;
@@ -85,9 +85,9 @@ function buildAuthHeader(opts) {
 async function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
-async function request(method, path4, body, opts) {
+async function request(method, path5, body, opts) {
   const baseUrl = (opts.baseUrl ?? (opts.noEnvFallback ? void 0 : process.env["HASZNO_API_URL"] ?? process.env["ARFUTAR_API_URL"]) ?? "https://haszno.com").replace(/\/$/, "");
-  const url = `${baseUrl}${path4}`;
+  const url = `${baseUrl}${path5}`;
   const fetchFn = opts.fetch ?? fetch;
   const maxRetries = opts.maxRetries ?? 3;
   const retryDelayMs = opts.retryDelayMs ?? 500;
@@ -124,17 +124,17 @@ async function request(method, path4, body, opts) {
       continue;
     }
     if (!response.ok) {
-      let message = `HTTP ${response.status}`;
+      let message2 = `HTTP ${response.status}`;
       let code;
       let requestId = response.headers.get("x-request-id") ?? void 0;
       try {
-        const json5 = await response.json();
-        if (json5.error) message = json5.error;
-        if (json5.code) code = json5.code;
-        if (json5.requestId) requestId = json5.requestId;
+        const json6 = await response.json();
+        if (json6.error) message2 = json6.error;
+        if (json6.code) code = json6.code;
+        if (json6.requestId) requestId = json6.requestId;
       } catch {
       }
-      throw new HasznoApiError(response.status, message, code, requestId);
+      throw new HasznoApiError(response.status, message2, code, requestId);
     }
     const text = await response.text();
     if (!text) return void 0;
@@ -143,20 +143,20 @@ async function request(method, path4, body, opts) {
   if (lastError instanceof HasznoApiError) throw lastError;
   throw new Error(`Network error after ${maxRetries} attempts: ${String(lastError)}`);
 }
-function get(path4, opts) {
-  return request("GET", path4, void 0, opts);
+function get(path5, opts) {
+  return request("GET", path5, void 0, opts);
 }
-function post(path4, body, opts) {
-  return request("POST", path4, body, opts);
+function post(path5, body, opts) {
+  return request("POST", path5, body, opts);
 }
-function put(path4, body, opts) {
-  return request("PUT", path4, body, opts);
+function put(path5, body, opts) {
+  return request("PUT", path5, body, opts);
 }
-function patch(path4, body, opts) {
-  return request("PATCH", path4, body, opts);
+function patch(path5, body, opts) {
+  return request("PATCH", path5, body, opts);
 }
-function del(path4, opts) {
-  return request("DELETE", path4, void 0, opts);
+function del(path5, opts) {
+  return request("DELETE", path5, void 0, opts);
 }
 
 // src/client/index.ts
@@ -183,7 +183,7 @@ var LegacyKeyNotSupportedError = class extends Error {
   }
 };
 function detectShopToken(opts) {
-  const key = opts.apiKey ?? process.env["HASZNO_API_TOKEN"] ?? process.env["HASZNO_API_KEY"] ?? process.env["ARFUTAR_API_KEY"];
+  const key = opts.noEnvFallback ? opts.apiKey : opts.apiKey ?? process.env["HASZNO_API_TOKEN"] ?? process.env["HASZNO_API_KEY"] ?? process.env["ARFUTAR_API_KEY"];
   return isShopToken(key) ? key : void 0;
 }
 function notSupported(op) {
@@ -205,6 +205,8 @@ function createClient(opts = {}) {
 }
 function createShopTokenClient(opts) {
   const o = opts;
+  const repos = "/api/agent/repos";
+  const repoWriteOpts = { ...o, maxRetries: 1 };
   return {
     health: {
       check: () => get("/api/health", o)
@@ -348,6 +350,28 @@ function createShopTokenClient(opts) {
       addClosure: (body) => post("/api/agent/booking/exceptions", body, o),
       publish: (body) => post("/api/agent/booking/publish", body, o),
       listAppointments: (params) => get(`/api/agent/booking/appointments?from=${params.from}&to=${params.to}`, o)
+    },
+    repos: {
+      list: () => get(repos, o),
+      tree: (repoId2, { ref, path: path5 } = {}) => {
+        const query = new URLSearchParams();
+        if (ref !== void 0) query.set("ref", ref);
+        if (path5 !== void 0) query.set("path", path5);
+        const suffix = query.size ? `?${query}` : "";
+        return get(`${repos}/${repoId2}/tree${suffix}`, o);
+      },
+      readFile: (repoId2, { path: path5, ref }) => {
+        const query = new URLSearchParams({ path: path5 });
+        if (ref !== void 0) query.set("ref", ref);
+        return get(`${repos}/${repoId2}/file?${query}`, o);
+      },
+      search: (repoId2, q) => get(`${repos}/${repoId2}/search?${new URLSearchParams({ q })}`, o),
+      listRuns: (repoId2) => get(`${repos}/${repoId2}/runs`, o),
+      listChanges: (repoId2) => get(`${repos}/${repoId2}/changes`, o),
+      getChange: (repoId2, changeId2) => get(`${repos}/${repoId2}/changes/${changeId2}`, o),
+      proposeChange: (repoId2, body) => post(`${repos}/${repoId2}/changes`, body, repoWriteOpts),
+      addCommit: (repoId2, changeId2, body) => post(`${repos}/${repoId2}/changes/${changeId2}/commits`, body, repoWriteOpts),
+      comment: (repoId2, changeId2, body) => post(`${repos}/${repoId2}/changes/${changeId2}/comment`, body, repoWriteOpts)
     }
   };
 }
@@ -543,6 +567,18 @@ function createLegacyClient(opts) {
       addClosure: notSupportedLegacy("booking.addClosure"),
       publish: notSupportedLegacy("booking.publish"),
       listAppointments: notSupportedLegacy("booking.listAppointments")
+    },
+    repos: {
+      list: notSupportedLegacy("repos.list"),
+      tree: notSupportedLegacy("repos.tree"),
+      readFile: notSupportedLegacy("repos.readFile"),
+      search: notSupportedLegacy("repos.search"),
+      listRuns: notSupportedLegacy("repos.listRuns"),
+      listChanges: notSupportedLegacy("repos.listChanges"),
+      getChange: notSupportedLegacy("repos.getChange"),
+      proposeChange: notSupportedLegacy("repos.proposeChange"),
+      addCommit: notSupportedLegacy("repos.addCommit"),
+      comment: notSupportedLegacy("repos.comment")
     }
   };
 }
@@ -760,8 +796,8 @@ import { z as z2 } from "zod";
 function json(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
 }
-function mkErr(message) {
-  return { content: [{ type: "text", text: message }], isError: true };
+function mkErr(message2) {
+  return { content: [{ type: "text", text: message2 }], isError: true };
 }
 function handleErr(e, action) {
   if (e instanceof ShopTokenNotSupportedError) {
@@ -2073,8 +2109,8 @@ import { z as z8 } from "zod";
 function json2(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
 }
-function mkErr2(message) {
-  return { content: [{ type: "text", text: message }], isError: true };
+function mkErr2(message2) {
+  return { content: [{ type: "text", text: message2 }], isError: true };
 }
 function registerAccountTools(server, client) {
   server.registerTool(
@@ -2905,11 +2941,11 @@ var rulesHtml = buildHtmlPage({
 
 // src/ui/register.ts
 var MCP_APP_MIME = "text/html;profile=mcp-app";
-function registerUiResource(server, name, uri, description, html) {
+function registerUiResource(server, name, uri, description2, html) {
   server.registerResource(
     name,
     uri,
-    { description, mimeType: MCP_APP_MIME },
+    { description: description2, mimeType: MCP_APP_MIME },
     async () => ({
       contents: [{ uri, mimeType: MCP_APP_MIME, text: html }]
     })
@@ -3461,8 +3497,8 @@ import { z as z14 } from "zod";
 function json3(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
 }
-function mkErr3(message) {
-  return { content: [{ type: "text", text: message }], isError: true };
+function mkErr3(message2) {
+  return { content: [{ type: "text", text: message2 }], isError: true };
 }
 function mapApiError(e, context) {
   if (e instanceof HasznoApiError) {
@@ -3543,15 +3579,15 @@ async function putRawBinary(apiPath, bytes, mimeType, extraHeaders, opts) {
     body: bytes
   });
   if (!response.ok) {
-    let message = `HTTP ${response.status}`;
+    let message2 = `HTTP ${response.status}`;
     let code;
     try {
       const data = await response.json();
-      if (data.error) message = data.error;
+      if (data.error) message2 = data.error;
       if (data.code) code = data.code;
     } catch {
     }
-    throw new HasznoApiError(response.status, message, code);
+    throw new HasznoApiError(response.status, message2, code);
   }
   const text = await response.text();
   if (!text) return void 0;
@@ -3565,15 +3601,15 @@ async function getRawBinary(apiPath, opts) {
     headers: buildAuthHeaders2(opts)
   });
   if (!response.ok) {
-    let message = `HTTP ${response.status}`;
+    let message2 = `HTTP ${response.status}`;
     let code;
     try {
       const data = await response.json();
-      if (data.error) message = data.error;
+      if (data.error) message2 = data.error;
       if (data.code) code = data.code;
     } catch {
     }
-    throw new HasznoApiError(response.status, message, code);
+    throw new HasznoApiError(response.status, message2, code);
   }
   const arrayBuffer = await response.arrayBuffer();
   return Buffer.from(arrayBuffer);
@@ -4010,8 +4046,8 @@ POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
 function json4(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
 }
-function mkErr4(message) {
-  return { content: [{ type: "text", text: message }], isError: true };
+function mkErr4(message2) {
+  return { content: [{ type: "text", text: message2 }], isError: true };
 }
 function mapApiError2(e, context) {
   if (e instanceof HasznoApiError) {
@@ -4037,10 +4073,10 @@ function buildBearerHeaders(opts) {
   }
   return headers;
 }
-async function uploadRawBinary(path4, bytes, mimeType, opts) {
+async function uploadRawBinary(path5, bytes, mimeType, opts) {
   const baseUrl = (opts.baseUrl ?? (opts.noEnvFallback ? void 0 : process.env["HASZNO_API_URL"] ?? process.env["ARFUTAR_API_URL"]) ?? "https://haszno.com").replace(/\/$/, "");
   const fetchFn = opts.fetch ?? fetch;
-  const response = await fetchFn(`${baseUrl}${path4}`, {
+  const response = await fetchFn(`${baseUrl}${path5}`, {
     method: "POST",
     headers: {
       ...buildBearerHeaders(opts),
@@ -4049,13 +4085,13 @@ async function uploadRawBinary(path4, bytes, mimeType, opts) {
     body: bytes
   });
   if (!response.ok) {
-    let message = `HTTP ${response.status}`;
+    let message2 = `HTTP ${response.status}`;
     try {
       const data = await response.json();
-      if (data.error) message = data.error;
+      if (data.error) message2 = data.error;
     } catch {
     }
-    throw new HasznoApiError(response.status, message);
+    throw new HasznoApiError(response.status, message2);
   }
   const text = await response.text();
   if (!text) return void 0;
@@ -4712,8 +4748,8 @@ function registerShopTools(server, opts, flags = {}) {
     },
     async (args) => {
       try {
-        const path4 = `/api/v1/shop/my/reservations/${args.id}/${args.action}`;
-        const result = await post(path4, {}, opts);
+        const path5 = `/api/v1/shop/my/reservations/${args.id}/${args.action}`;
+        const result = await post(path5, {}, opts);
         return json4(result);
       } catch (e) {
         return mapApiError2(e, `respond_reservation(${args.action})`);
@@ -5742,14 +5778,133 @@ function registerBookingTools(server, client) {
   );
 }
 
-// src/tools/capabilities.ts
+// src/tools/repos.ts
 import { z as z18 } from "zod";
+var REPO_MERGE_POLICY = "A pull requestet kiz\xE1r\xF3lag ember vonhatja \xF6ssze a GitHubon.";
+var repoId = z18.number().int().positive().describe("A Haszn\xF3n bek\xF6t\xF6tt k\xF3dt\xE1r azonos\xEDt\xF3ja.");
+var changeId = z18.number().int().positive().describe("A Haszno-m\xF3dos\xEDt\xE1s azonos\xEDt\xF3ja.");
+var branch = z18.string().trim().regex(/^[A-Za-z0-9._\/-]{1,120}$/).refine((value) => !value.includes(".."), "\xC9rv\xE9nytelen \xE1gn\xE9v");
+var path3 = z18.string().trim().min(1).max(400).refine(
+  (value) => !value.includes("\\") && !value.includes("\0") && value.split("/").every((part) => part !== "" && part !== "." && part !== ".."),
+  "\xC9rv\xE9nytelen f\xE1jl\xFAtvonal"
+);
+var writePath = path3.refine(
+  (value) => !/^\.(git|github\/workflows)\//.test(value) && !/(^|\/)\.env(\..*)?$/.test(value),
+  "Ezt a f\xE1jlt az \xFCgyn\xF6k nem m\xF3dos\xEDthatja"
+);
+var files = z18.array(z18.union([
+  z18.strictObject({ path: writePath, content: z18.string().max(1e6) }),
+  z18.strictObject({ path: writePath, delete: z18.literal(true) })
+])).min(1).max(50).refine((items) => new Set(items.map((item) => item.path)).size === items.length, "Egy f\xE1jl csak egyszer szerepelhet").refine(
+  (items) => items.reduce((size, item) => size + ("content" in item ? Buffer.byteLength(item.content) : 0), 0) <= 5e6,
+  "A m\xF3dos\xEDt\xE1s t\xFAl nagy (legfeljebb 5 MB lehet)"
+).describe("Add meg a teljes \xFAj f\xE1jltartalmat a content mez\u0151ben, t\xF6rl\xE9shez pedig a delete mez\u0151 legyen true.");
+var message = z18.string().trim().min(3).max(500);
+var readOnly = { readOnlyHint: true, openWorldHint: true };
+var write = { readOnlyHint: false, idempotentHint: false, openWorldHint: true };
+var description = (text) => `${text} ${REPO_MERGE_POLICY}`;
+var json5 = (value) => ({
+  content: [{ type: "text", text: JSON.stringify(value, null, 2) }]
+});
+function registerRepoTools(server, client) {
+  server.registerTool("haszno_repo_list", {
+    title: "Bek\xF6t\xF6tt k\xF3dt\xE1rak list\xE1z\xE1sa",
+    description: description("Felsorolja a bolthoz kapcsolt GitHub-k\xF3dt\xE1rakat \xE9s a kapcsolat \xE1llapot\xE1t."),
+    annotations: readOnly,
+    inputSchema: {}
+  }, async () => json5(await client.repos.list()));
+  server.registerTool("haszno_repo_tree", {
+    title: "K\xF3dt\xE1r f\xE1jlf\xE1ja",
+    description: description("List\xE1zza a k\xF3dt\xE1r f\xE1jljait \xE9s mapp\xE1it a megadott \xE1gon, illetve mapp\xE1ban, ha megadod."),
+    annotations: readOnly,
+    inputSchema: { repoId, ref: branch.optional(), path: path3.optional() }
+  }, async ({ repoId: repoId2, ...params }) => json5(await client.repos.tree(repoId2, params)));
+  server.registerTool("haszno_repo_read_file", {
+    title: "F\xE1jl olvas\xE1sa a k\xF3dt\xE1rb\xF3l",
+    description: description("Visszaadja a f\xE1jl tartalm\xE1t, \xE9s jelzi, ha a m\xE9retkorl\xE1t miatt csonkolta."),
+    annotations: readOnly,
+    inputSchema: { repoId, path: path3, ref: branch.optional() }
+  }, async ({ repoId: repoId2, ...params }) => json5(await client.repos.readFile(repoId2, params)));
+  server.registerTool("haszno_repo_search", {
+    title: "Keres\xE9s a k\xF3dban",
+    description: description("Keres a megadott k\xF3dt\xE1r k\xF3dj\xE1ban, \xE9s visszaadja a tal\xE1latok el\xE9r\xE9si \xFAtj\xE1t."),
+    annotations: readOnly,
+    inputSchema: { repoId, q: z18.string().trim().min(2).max(200).describe("Keres\u0151kifejez\xE9s.") }
+  }, async ({ repoId: repoId2, q }) => json5(await client.repos.search(repoId2, q)));
+  server.registerTool("haszno_repo_list_runs", {
+    title: "GitHub Actions-fut\xE1sok list\xE1z\xE1sa",
+    description: description("List\xE1zza a k\xF3dt\xE1r GitHub Actions-fut\xE1sait \xE9s az eredm\xE9ny\xFCket."),
+    annotations: readOnly,
+    inputSchema: { repoId }
+  }, async ({ repoId: repoId2 }) => json5(await client.repos.listRuns(repoId2)));
+  server.registerTool("haszno_repo_list_changes", {
+    title: "V\xE1ltoztat\xE1si javaslatok list\xE1z\xE1sa",
+    description: description("List\xE1zza a Haszn\xF3n kereszt\xFCl nyitott pull requesteket \xE9s az \xE1llapotukat."),
+    annotations: readOnly,
+    inputSchema: { repoId }
+  }, async ({ repoId: repoId2 }) => json5(await client.repos.listChanges(repoId2)));
+  server.registerTool("haszno_repo_get_change", {
+    title: "V\xE1ltoztat\xE1si javaslat r\xE9szletei",
+    description: description("Megmutatja a pull request \xE1llapot\xE1t, az ellen\u0151rz\xE9seket, a hozz\xE1sz\xF3l\xE1sokat \xE9s az \xE9rintett f\xE1jlokat."),
+    annotations: readOnly,
+    inputSchema: { repoId, changeId }
+  }, async ({ repoId: repoId2, changeId: changeId2 }) => json5(await client.repos.getChange(repoId2, changeId2)));
+  server.registerTool("haszno_repo_propose_change", {
+    title: "Pull request nyit\xE1sa",
+    description: description(
+      "A megadott f\xE1jlokb\xF3l commitot k\xE9sz\xEDt egy \xFAj, haszno/ el\u0151tag\xFA \xE1gon, \xE9s pull requestet nyit. Ha a k\xF3dt\xE1rn\xE1l a mergeDeploys \xE9rt\xE9ke true, a le\xEDr\xE1sban jelezd, hogy az \xF6sszevon\xE1s \xE9les\xEDt\xE9st ind\xEDt."
+    ),
+    annotations: write,
+    inputSchema: {
+      repoId,
+      title: z18.string().trim().min(3).max(200),
+      body: z18.string().trim().max(2e4).optional(),
+      branch: branch.optional().describe("\xC1gn\xE9v ut\xF3tagja. A Haszno adja hozz\xE1 a haszno/ el\u0151tagot \xE9s az egyedi azonos\xEDt\xF3t."),
+      baseBranch: branch.optional().describe("C\xE9l\xE1g. Alap\xE9rtelmez\xE9sben a k\xF3dt\xE1r alap\xE9rtelmezett \xE1ga."),
+      commitMessage: message.optional(),
+      draft: z18.boolean().optional(),
+      files
+    }
+  }, async ({ repoId: repoId2, ...body }) => json5(await client.repos.proposeChange(repoId2, body)));
+  server.registerTool("haszno_repo_add_commit", {
+    title: "\xDAj commit a v\xE1ltoztat\xE1si javaslathoz",
+    description: description("Commitot ad a nyitott pull request haszno/ el\u0151tag\xFA \xE1g\xE1hoz."),
+    annotations: write,
+    inputSchema: { repoId, changeId, message, files }
+  }, async ({ repoId: repoId2, changeId: changeId2, ...body }) => json5(await client.repos.addCommit(repoId2, changeId2, body)));
+  server.registerTool("haszno_repo_comment", {
+    title: "Hozz\xE1sz\xF3l\xE1s a pull requesthez",
+    description: description("Hozz\xE1sz\xF3l\xE1st k\xFCld a Haszn\xF3n kereszt\xFCl nyitott pull requesthez."),
+    annotations: { ...write, destructiveHint: false },
+    inputSchema: { repoId, changeId, body: z18.string().trim().min(1).max(2e4) }
+  }, async ({ repoId: repoId2, changeId: changeId2, body }) => json5(await client.repos.comment(repoId2, changeId2, { body })));
+  server.registerTool("haszno_repo_skill", {
+    title: "\xDAtmutat\xF3 a k\xF3dt\xE1rak haszn\xE1lat\xE1hoz",
+    description: description("Bemutatja a k\xF3dolvas\xE1st, a v\xE1ltoztat\xE1si javaslat elk\xE9sz\xEDt\xE9s\xE9t \xE9s a pull request \xE1tad\xE1s\xE1t."),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: {}
+  }, async () => ({
+    content: [{
+      type: "text",
+      text: [
+        "1. A haszno_repo_list megmutatja a bek\xF6t\xF6tt k\xF3dt\xE1rakat. A k\xF3dt\xE1rak API-m\u0171veleteihez Haszno bolt-token kell.",
+        "2. A haszno_repo_tree, a haszno_repo_search \xE9s a haszno_repo_read_file seg\xEDts\xE9g\xE9vel n\xE9zd \xE1t a k\xF3dot.",
+        "3. A haszno_repo_propose_change seg\xEDts\xE9g\xE9vel nyiss pull requestet haszno/ el\u0151tag\xFA \xE1gon. A .git/, a .github/workflows/ \xE9s a .env* f\xE1jlok m\xF3dos\xEDt\xE1sa tilos. Ha a mergeDeploys \xE9rt\xE9ke true, a PR le\xEDr\xE1s\xE1ban jelezd, hogy az \xF6sszevon\xE1s \xE9les\xEDt\xE9st ind\xEDt.",
+        "4. A haszno_repo_get_change \xE9s a haszno_repo_list_runs seg\xEDts\xE9g\xE9vel ellen\u0151rizd az \xE1llapotot. A haszno_repo_add_commit ugyanarra az \xE1gra tesz \xFAj commitot, a haszno_repo_comment hozz\xE1sz\xF3l\xE1st k\xFCld.",
+        `5. Add \xE1t a pull request linkj\xE9t \xE9s az ellen\u0151rz\xE9sek eredm\xE9ny\xE9t. ${REPO_MERGE_POLICY}`
+      ].join("\n\n")
+    }]
+  }));
+}
+
+// src/tools/capabilities.ts
+import { z as z19 } from "zod";
 function registerCapabilityTools(server, httpOpts) {
   server.registerTool("haszno_capabilities", {
     description: "Find up to five Haszno marketplace operations by Hungarian or English task. Returns scope, risk, and MCP/CLI choices without running them. With no query, show API versions (limit is ignored).",
     inputSchema: {
-      query: z18.string().trim().min(1).max(160).optional(),
-      limit: z18.number().int().min(1).max(5).optional()
+      query: z19.string().trim().min(1).max(160).optional(),
+      limit: z19.number().int().min(1).max(5).optional()
     },
     annotations: { readOnlyHint: true, destructiveHint: false }
   }, async ({ query, limit }) => {
@@ -5772,8 +5927,8 @@ function registerCapabilityTools(server, httpOpts) {
 // src/index.ts
 function readHasznoConfig() {
   const candidates = [
-    path3.join(os3.homedir(), ".config", "haszno", "config.json"),
-    path3.join(os3.homedir(), ".config", "arfutar", "config.json")
+    path4.join(os3.homedir(), ".config", "haszno", "config.json"),
+    path4.join(os3.homedir(), ".config", "arfutar", "config.json")
   ];
   for (const file of candidates) {
     try {
@@ -5817,15 +5972,18 @@ async function main() {
       orders: ["haszno_orders_list", "haszno_orders_get"],
       shop: ["haszno_shop_*"],
       booking: ["haszno_booking_*"],
+      repos: ["haszno_repo_*"],
       notes: [
         "haszno_proposals_approve / reject / rollback are NOT available \u2014 requires human session",
         "haszno_auth_revoke_token revokes this token (irreversible)",
-        "Write tools need a write-scope token; check tokenScope in haszno_account_whoami"
+        "Write tools need a write-scope token; check tokenScope in haszno_account_whoami",
+        REPO_MERGE_POLICY
       ]
     } : {
       all: "All tools available based on server configuration",
+      repos: ["haszno_repo_skill"],
       notes: [
-        "Legacy key / Basic: all tool namespaces work",
+        "A k\xF3dt\xE1rak API-m\u0171veleteihez Haszno bolt-token kell.",
         "Per-shop Bearer (haszno_) is the preferred credential for external agents"
       ]
     },
@@ -5875,6 +6033,7 @@ async function main() {
   registerCapabilityTools(server, httpOpts);
   registerModulesTools(server, client);
   registerBookingTools(server, client);
+  registerRepoTools(server, client);
   registerUiResources(server);
   const transport = new StdioServerTransport();
   await server.connect(transport);
