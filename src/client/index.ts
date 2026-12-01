@@ -68,6 +68,15 @@ import type {
   ModulePriceList,
   ShopModuleList,
   ModuleActivateResult,
+  ReposOverview,
+  RepoTree,
+  RepoFile,
+  RepoSearchResult,
+  RepoRuns,
+  RepoChange,
+  RepoChangeDetail,
+  ProposeChangeInput,
+  AddCommitInput,
 } from './types.js'
 
 export type { HttpOptions }
@@ -400,6 +409,20 @@ export interface HasznoClient {
     /** GET /api/agent/booking/appointments?from=…&to=… — list appointments */
     listAppointments(params: { from: string; to: string }): Promise<unknown>
   }
+
+  /** Repository reads and PR operations. Requires a Haszno shop Bearer token. */
+  repos: {
+    list(): Promise<ReposOverview>
+    tree(repoId: number, params?: { ref?: string; path?: string }): Promise<RepoTree>
+    readFile(repoId: number, params: { path: string; ref?: string }): Promise<RepoFile>
+    search(repoId: number, q: string): Promise<RepoSearchResult>
+    listRuns(repoId: number): Promise<RepoRuns>
+    listChanges(repoId: number): Promise<{ changes: RepoChange[] }>
+    getChange(repoId: number, changeId: number): Promise<RepoChangeDetail>
+    proposeChange(repoId: number, body: ProposeChangeInput): Promise<RepoChange>
+    addCommit(repoId: number, changeId: number, body: AddCommitInput): Promise<RepoChange>
+    comment(repoId: number, changeId: number, body: { body: string }): Promise<{ ok: true }>
+  }
 }
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
@@ -409,11 +432,9 @@ export interface HasznoClient {
  * Checks opts.apiKey and the same env-var chain as http.ts buildAuthHeader.
  */
 function detectShopToken(opts: HttpOptions): string | undefined {
-  const key =
-    opts.apiKey ??
-    process.env['HASZNO_API_TOKEN'] ??
-    process.env['HASZNO_API_KEY'] ??
-    process.env['ARFUTAR_API_KEY']
+  const key = opts.noEnvFallback
+    ? opts.apiKey
+    : (opts.apiKey ?? process.env['HASZNO_API_TOKEN'] ?? process.env['HASZNO_API_KEY'] ?? process.env['ARFUTAR_API_KEY'])
   return isShopToken(key) ? key : undefined
 }
 
@@ -448,6 +469,10 @@ export function createClient(opts: HttpOptions = {}): HasznoClient {
  */
 function createShopTokenClient(opts: HttpOptions): HasznoClient {
   const o = opts
+  const repos = '/api/agent/repos'
+  // PR writes have no idempotency key. Retrying after a lost response could duplicate the write.
+  const repoWriteOpts = { ...o, maxRetries: 1 }
+  const repoCommitOpts = { ...repoWriteOpts, timeoutMs: 150_000 }
 
   return {
     health: {
@@ -616,6 +641,29 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
       publish: (body) => post('/api/agent/booking/publish', body, o),
       listAppointments: (params) =>
         get(`/api/agent/booking/appointments?from=${params.from}&to=${params.to}`, o),
+    },
+
+    repos: {
+      list: () => get(repos, o),
+      tree: (repoId, { ref, path } = {}) => {
+        const query = new URLSearchParams()
+        if (ref !== undefined) query.set('ref', ref)
+        if (path !== undefined) query.set('path', path)
+        const suffix = query.size ? `?${query}` : ''
+        return get(`${repos}/${repoId}/tree${suffix}`, o)
+      },
+      readFile: (repoId, { path, ref }) => {
+        const query = new URLSearchParams({ path })
+        if (ref !== undefined) query.set('ref', ref)
+        return get(`${repos}/${repoId}/file?${query}`, o)
+      },
+      search: (repoId, q) => get(`${repos}/${repoId}/search?${new URLSearchParams({ q })}`, o),
+      listRuns: (repoId) => get(`${repos}/${repoId}/runs`, o),
+      listChanges: (repoId) => get(`${repos}/${repoId}/changes`, o),
+      getChange: (repoId, changeId) => get(`${repos}/${repoId}/changes/${changeId}`, o),
+      proposeChange: (repoId, body) => post(`${repos}/${repoId}/changes`, body, repoCommitOpts),
+      addCommit: (repoId, changeId, body) => post(`${repos}/${repoId}/changes/${changeId}/commits`, body, repoCommitOpts),
+      comment: (repoId, changeId, body) => post(`${repos}/${repoId}/changes/${changeId}/comment`, body, repoWriteOpts),
     },
   }
 }
@@ -837,6 +885,19 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
       addClosure: notSupportedLegacy('booking.addClosure'),
       publish: notSupportedLegacy('booking.publish'),
       listAppointments: notSupportedLegacy('booking.listAppointments'),
+    },
+
+    repos: {
+      list: notSupportedLegacy('repos.list'),
+      tree: notSupportedLegacy('repos.tree'),
+      readFile: notSupportedLegacy('repos.readFile'),
+      search: notSupportedLegacy('repos.search'),
+      listRuns: notSupportedLegacy('repos.listRuns'),
+      listChanges: notSupportedLegacy('repos.listChanges'),
+      getChange: notSupportedLegacy('repos.getChange'),
+      proposeChange: notSupportedLegacy('repos.proposeChange'),
+      addCommit: notSupportedLegacy('repos.addCommit'),
+      comment: notSupportedLegacy('repos.comment'),
     },
   }
 }
