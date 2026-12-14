@@ -170,6 +170,46 @@ describe('registerAccountTools', () => {
     registerAccountTools(stub.server, client)
   })
 
+  describe('haszno_account_doctor', () => {
+    it.each(['read', 'write', 'mcp:read mcp:write', null])('reports only verified scope %s, without identity data', async (tokenScope) => {
+      vi.mocked(client.auth.me).mockResolvedValueOnce({ ...mockWhoAmI, tokenScope })
+      const result = await stub.getToolCb('haszno_account_doctor')({})
+      expect(isError(result)).toBe(false)
+      expect(parseResult(result)).toEqual({ ok: true, health: 'ok', auth: 'verified', tokenScope })
+      expect(client.health.check).toHaveBeenCalledTimes(1)
+      expect(client.auth.me).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([401, 403, 500])('distinguishes auth HTTP %i without exposing upstream details', async (status) => {
+      vi.mocked(client.auth.me).mockRejectedValueOnce(new HasznoApiError(status, 'secret'))
+      const result = await stub.getToolCb('haszno_account_doctor')({})
+      expect(isError(result)).toBe(true)
+      expect(parseResult(result)).toMatchObject({
+        ok: false, health: 'ok', auth: status === 401 ? 'unauthorized' : status === 403 ? 'forbidden' : 'unknown',
+        next: expect.any(String),
+      })
+      expect(JSON.stringify(result)).not.toContain('secret')
+    })
+
+    it.each([Response.json({ ok: false }), new Response('secret')])('stops before identity on invalid health', async (response) => {
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(response)
+      registerAccountTools(stub.server, createClient({ baseUrl: 'https://fixture.example', fetch, noEnvFallback: true }))
+      const result = await stub.getToolCb('haszno_account_doctor')({})
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(isError(result)).toBe(true)
+      expect(parseResult(result)).toMatchObject({ ok: false, health: 'failed', auth: 'skipped' })
+      expect(JSON.stringify(result)).not.toContain('secret')
+    })
+
+    it.each([{}, { ...mockWhoAmI, tokenScope: 'secret' }, { ...mockWhoAmI, id: 0 }])('rejects malformed identity', async (identity) => {
+      vi.mocked(client.auth.me).mockResolvedValueOnce(identity as WhoAmI)
+      const result = await stub.getToolCb('haszno_account_doctor')({})
+      expect(isError(result)).toBe(true)
+      expect(parseResult(result)).toMatchObject({ ok: false, health: 'ok', auth: 'unknown' })
+      expect(JSON.stringify(result)).not.toContain('secret')
+    })
+  })
+
   // ── haszno_ping ────────────────────────────────────────────────────────────
 
   describe('haszno_ping', () => {

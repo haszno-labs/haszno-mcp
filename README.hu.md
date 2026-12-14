@@ -114,6 +114,7 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 ## Eszközök (tool-ok)
 
 ### Fiók (`haszno_account_*`)
+- `haszno_account_doctor` — először az API elérhetőségét, majd a hitelesítést ellenőrzi. Nem ír ki fiókadatokat vagy nyers hibákat. Sikertelen állapotellenőrzésnél kihagyja a hitelesítést, a 401 és 403 hibához külön útmutatást ad.
 - `haszno_ping` — kapcsolat ellenőrzése a nyilvános API-val; a hitelesítéshez és a token jogosultságának ellenőrzéséhez használd a `haszno_account_whoami` eszközt
 - `haszno_account_get_settings` — árszabályok lekérése
 - `haszno_account_update_settings` — árszabályok frissítése

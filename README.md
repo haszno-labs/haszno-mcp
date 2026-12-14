@@ -119,6 +119,7 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 - `haszno_auth_revoke_token` — permanently revokes the current Bearer token; Bearer only; requires `confirm: true`
 
 ### Account (`haszno_account_*`, `haszno_ping`)
+- `haszno_account_doctor` — diagnose health, then authentication. Returns status and scope without identity or raw error details. A failed health check skips authentication; 401 and 403 have separate recovery guidance.
 - `haszno_ping` — check public API connectivity; use `haszno_account_whoami` to verify credentials and token scope
 - `haszno_account_get_settings` — fetch pricing rules
 - `haszno_account_update_settings` — update pricing rules
