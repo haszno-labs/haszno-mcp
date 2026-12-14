@@ -16,6 +16,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { HasznoApiError } from '../client/error.js'
 import type { HasznoClient } from '../client/index.js'
 
 /** Wraps any value as a compact JSON text content block. */
@@ -36,17 +37,19 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Ping / health check',
       description:
-        'Verifies that the Haszno API is reachable and responding. ' +
-        'Call this before any other tool to confirm connectivity, or whenever you want to check whether the backend is up. ' +
-        'Returns { ok: true } on success.',
+        'Checks whether the public Haszno health endpoint is reachable. Returns { ok: true } on success. ' +
+        'This does not verify credentials; use haszno_account_whoami to check your credentials and scope.',
       annotations: { readOnlyHint: true, destructiveHint: false },
     },
     async () => {
+      const urlHint = 'Check that HASZNO_API_URL or the configured base URL points to the Haszno server, without an /api suffix.'
       try {
         const result = await client.health.check()
-        return json(result)
+        return result?.ok === true ? json(result) : mkErr(`Ping failed: unexpected health response. ${urlHint}`)
       } catch (e) {
-        return mkErr(`Ping failed: ${String(e)}`)
+        const detail = e instanceof HasznoApiError ? ` (HTTP ${e.status})`
+          : e instanceof SyntaxError ? ' (invalid health response)' : ''
+        return mkErr(`Ping failed${detail}. ${urlHint}`)
       }
     },
   )

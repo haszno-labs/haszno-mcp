@@ -114,7 +114,7 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 ## Eszközök (tool-ok)
 
 ### Fiók (`haszno_account_*`)
-- `haszno_ping` — kapcsolat ellenőrzése
+- `haszno_ping` — kapcsolat ellenőrzése a nyilvános API-val; a hitelesítéshez és a token jogosultságának ellenőrzéséhez használd a `haszno_account_whoami` eszközt
 - `haszno_account_get_settings` — árszabályok lekérése
 - `haszno_account_update_settings` — árszabályok frissítése
 - `haszno_account_get_stats` — bolt összefoglalója

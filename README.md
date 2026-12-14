@@ -119,7 +119,7 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 - `haszno_auth_revoke_token` — permanently revokes the current Bearer token; Bearer only; requires `confirm: true`
 
 ### Account (`haszno_account_*`, `haszno_ping`)
-- `haszno_ping` — check connectivity
+- `haszno_ping` — check public API connectivity; use `haszno_account_whoami` to verify credentials and token scope
 - `haszno_account_get_settings` — fetch pricing rules
 - `haszno_account_update_settings` — update pricing rules
 - `haszno_account_get_stats` — shop summary
