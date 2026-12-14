@@ -85,7 +85,9 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
           return failed('ok', 'unauthorized', 'Check local credentials or sign in again. Do not paste credentials into chat.')
         if (error instanceof HasznoApiError && error.status === 403)
           return failed('ok', 'forbidden', 'Stop and ask the shop owner to check access. Do not switch credentials.')
-        return failed('ok', 'unknown', 'Could not verify the identity response. Check the API version and retry later.')
+        if (error instanceof z.ZodError || error instanceof SyntaxError)
+          return failed('ok', 'unknown', 'Unexpected identity response. Check the API version and configured base URL.')
+        return failed('ok', 'unknown', 'Identity check unavailable. Check connectivity and retry later.')
       }
     },
   )

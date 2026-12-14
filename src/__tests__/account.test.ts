@@ -180,13 +180,17 @@ describe('registerAccountTools', () => {
       expect(client.auth.me).toHaveBeenCalledTimes(1)
     })
 
-    it.each([401, 403, 500])('distinguishes auth HTTP %i without exposing upstream details', async (status) => {
+    it.each([
+      [401, 'unauthorized', 'sign in again'],
+      [403, 'forbidden', 'Do not switch credentials'],
+      [429, 'unknown', 'retry later'],
+      [500, 'unknown', 'retry later'],
+    ] as const)('distinguishes auth HTTP %i without exposing upstream details', async (status, auth, next) => {
       vi.mocked(client.auth.me).mockRejectedValueOnce(new HasznoApiError(status, 'secret'))
       const result = await stub.getToolCb('haszno_account_doctor')({})
       expect(isError(result)).toBe(true)
       expect(parseResult(result)).toMatchObject({
-        ok: false, health: 'ok', auth: status === 401 ? 'unauthorized' : status === 403 ? 'forbidden' : 'unknown',
-        next: expect.any(String),
+        ok: false, health: 'ok', auth, next: expect.stringContaining(next),
       })
       expect(JSON.stringify(result)).not.toContain('secret')
     })
@@ -205,7 +209,9 @@ describe('registerAccountTools', () => {
       vi.mocked(client.auth.me).mockResolvedValueOnce(identity as WhoAmI)
       const result = await stub.getToolCb('haszno_account_doctor')({})
       expect(isError(result)).toBe(true)
-      expect(parseResult(result)).toMatchObject({ ok: false, health: 'ok', auth: 'unknown' })
+      expect(parseResult(result)).toMatchObject({
+        ok: false, health: 'ok', auth: 'unknown', next: expect.stringContaining('Unexpected identity'),
+      })
       expect(JSON.stringify(result)).not.toContain('secret')
     })
   })
