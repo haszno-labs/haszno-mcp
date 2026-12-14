@@ -2081,15 +2081,17 @@ function registerAccountTools(server, client) {
     "haszno_ping",
     {
       title: "Ping / health check",
-      description: "Verifies that the Haszno API is reachable and responding. Call this before any other tool to confirm connectivity, or whenever you want to check whether the backend is up. Returns { ok: true } on success.",
+      description: "Checks whether the public Haszno health endpoint is reachable. Returns { ok: true } on success. This does not verify credentials; use haszno_account_whoami to check your credentials and scope.",
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
     async () => {
+      const urlHint = "Check that HASZNO_API_URL or the configured base URL points to the Haszno server, without an /api suffix.";
       try {
         const result = await client.health.check();
-        return json2(result);
+        return result?.ok === true ? json2(result) : mkErr2(`Ping failed: unexpected health response. ${urlHint}`);
       } catch (e) {
-        return mkErr2(`Ping failed: ${String(e)}`);
+        const detail = e instanceof HasznoApiError ? ` (HTTP ${e.status})` : e instanceof SyntaxError ? " (invalid health response)" : "";
+        return mkErr2(`Ping failed${detail}. ${urlHint}`);
       }
     }
   );

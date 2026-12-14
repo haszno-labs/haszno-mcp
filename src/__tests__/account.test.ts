@@ -33,7 +33,7 @@ vi.mock('node:fs', async (importOriginal) => {
 })
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { HasznoClient, Settings, Stats, Impact, Supplier, WhoAmI } from '../client/index.js'
-import { HasznoApiError } from '../client/index.js'
+import { createClient, HasznoApiError } from '../client/index.js'
 import { registerAccountTools } from '../tools/account.js'
 
 // ─── Stub server that captures tool registrations ────────────────────────────
@@ -186,6 +186,24 @@ describe('registerAccountTools', () => {
       expect(isError(result)).toBe(true)
       const { content } = result as { content: Array<{ text: string }> }
       expect(content[0].text).toContain('Ping failed')
+    })
+
+    it.each([
+      ['unrelated JSON', () => Response.json({ message: 'private upstream detail' })],
+      ['unhealthy response', () => Response.json({ ok: false })],
+      ['HTML response', () => new Response('<html>private upstream detail</html>')],
+      ['missing endpoint', () => Response.json({ error: 'private upstream detail' }, { status: 404 })],
+    ] as const)('reports %s as a failed health check without exposing upstream details', async (_label, respond) => {
+      const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => respond())
+      registerAccountTools(stub.server, createClient({ baseUrl: 'https://fixture.example', fetch, noEnvFallback: true }))
+
+      const result = await stub.getToolCb('haszno_ping')({})
+      expect(result).toMatchObject({
+        isError: true,
+        content: [{ type: 'text', text: expect.stringContaining('HASZNO_API_URL') }],
+      })
+      expect(JSON.stringify(result)).not.toContain('private upstream detail')
+      expect(fetch).toHaveBeenCalledWith('https://fixture.example/api/health', expect.objectContaining({ method: 'GET' }))
     })
   })
 
