@@ -2106,8 +2106,9 @@ function registerAccountTools(server, client) {
       const failed = (health, auth, next) => ({ ...json2({ ok: false, health, auth, next }), isError: true });
       try {
         if ((await client.health.check())?.ok !== true) return failed("failed", "skipped", urlHint);
-      } catch {
-        return failed("failed", "skipped", urlHint);
+      } catch (error) {
+        const transient = error instanceof HasznoApiError ? error.status === 429 || error.status >= 500 : !(error instanceof SyntaxError);
+        return failed("failed", "skipped", transient ? "Check connectivity and retry later. " + urlHint : urlHint);
       }
       try {
         const identity = z8.object({

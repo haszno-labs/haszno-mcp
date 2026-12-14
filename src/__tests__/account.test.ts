@@ -171,7 +171,7 @@ describe('registerAccountTools', () => {
   })
 
   describe('haszno_account_doctor', () => {
-    it.each(['read', 'write', 'mcp:read mcp:write', null])('reports only verified scope %s, without identity data', async (tokenScope) => {
+    it.each(['read', 'write', 'mcp:read', 'mcp:write', 'mcp:read mcp:write', 'mcp:write mcp:read', null])('reports only verified scope %s, without identity data', async (tokenScope) => {
       vi.mocked(client.auth.me).mockResolvedValueOnce({ ...mockWhoAmI, tokenScope })
       const result = await stub.getToolCb('haszno_account_doctor')({})
       expect(isError(result)).toBe(false)
@@ -192,6 +192,15 @@ describe('registerAccountTools', () => {
       expect(parseResult(result)).toMatchObject({
         ok: false, health: 'ok', auth, next: expect.stringContaining(next),
       })
+      expect(JSON.stringify(result)).not.toContain('secret')
+    })
+
+    it.each([new Error('secret'), new HasznoApiError(429, 'secret'), new HasznoApiError(503, 'secret')])('suggests retry for transient health failures', async (error) => {
+      vi.mocked(client.health.check).mockRejectedValueOnce(error)
+      const result = await stub.getToolCb('haszno_account_doctor')({})
+      expect(client.auth.me).not.toHaveBeenCalled()
+      expect(isError(result)).toBe(true)
+      expect(parseResult(result)).toMatchObject({ auth: 'skipped', next: expect.stringContaining('retry later') })
       expect(JSON.stringify(result)).not.toContain('secret')
     })
 

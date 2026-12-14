@@ -68,8 +68,11 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
         ({ ...json({ ok: false, health, auth, next }), isError: true as const })
       try {
         if ((await client.health.check())?.ok !== true) return failed('failed', 'skipped', urlHint)
-      } catch {
-        return failed('failed', 'skipped', urlHint)
+      } catch (error) {
+        const transient = error instanceof HasznoApiError
+          ? error.status === 429 || error.status >= 500
+          : !(error instanceof SyntaxError)
+        return failed('failed', 'skipped', transient ? 'Check connectivity and retry later. ' + urlHint : urlHint)
       }
 
       // Only return allowlisted fields, never server messages or identity data.
