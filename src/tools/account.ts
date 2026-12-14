@@ -66,13 +66,13 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
     async () => {
       const failed = (health: 'failed' | 'ok', auth: 'skipped' | 'unauthorized' | 'forbidden' | 'unknown', next: string) =>
         ({ ...json({ ok: false, health, auth, next }), isError: true as const })
+      const retryable = (error: unknown) => error instanceof HasznoApiError
+        ? error.status === 408 || error.status === 429 || error.status >= 500
+        : !(error instanceof SyntaxError || error instanceof z.ZodError)
       try {
         if ((await client.health.check())?.ok !== true) return failed('failed', 'skipped', urlHint)
       } catch (error) {
-        const transient = error instanceof HasznoApiError
-          ? error.status === 429 || error.status >= 500
-          : !(error instanceof SyntaxError)
-        return failed('failed', 'skipped', transient ? 'Check connectivity and retry later. ' + urlHint : urlHint)
+        return failed('failed', 'skipped', retryable(error) ? 'Check connectivity and retry later. ' + urlHint : urlHint)
       }
 
       // Only return allowlisted fields, never server messages or identity data.
@@ -88,7 +88,7 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
           return failed('ok', 'unauthorized', 'Check local credentials or sign in again. Do not paste credentials into chat.')
         if (error instanceof HasznoApiError && error.status === 403)
           return failed('ok', 'forbidden', 'Stop and ask the shop owner to check access. Do not switch credentials.')
-        if (error instanceof z.ZodError || error instanceof SyntaxError)
+        if (!retryable(error))
           return failed('ok', 'unknown', 'Unexpected identity response. Check the API version and configured base URL.')
         return failed('ok', 'unknown', 'Identity check unavailable. Check connectivity and retry later.')
       }

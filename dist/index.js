@@ -2104,11 +2104,11 @@ function registerAccountTools(server, client) {
     },
     async () => {
       const failed = (health, auth, next) => ({ ...json2({ ok: false, health, auth, next }), isError: true });
+      const retryable = (error) => error instanceof HasznoApiError ? error.status === 408 || error.status === 429 || error.status >= 500 : !(error instanceof SyntaxError || error instanceof z8.ZodError);
       try {
         if ((await client.health.check())?.ok !== true) return failed("failed", "skipped", urlHint);
       } catch (error) {
-        const transient = error instanceof HasznoApiError ? error.status === 429 || error.status >= 500 : !(error instanceof SyntaxError);
-        return failed("failed", "skipped", transient ? "Check connectivity and retry later. " + urlHint : urlHint);
+        return failed("failed", "skipped", retryable(error) ? "Check connectivity and retry later. " + urlHint : urlHint);
       }
       try {
         const identity = z8.object({
@@ -2122,7 +2122,7 @@ function registerAccountTools(server, client) {
           return failed("ok", "unauthorized", "Check local credentials or sign in again. Do not paste credentials into chat.");
         if (error instanceof HasznoApiError && error.status === 403)
           return failed("ok", "forbidden", "Stop and ask the shop owner to check access. Do not switch credentials.");
-        if (error instanceof z8.ZodError || error instanceof SyntaxError)
+        if (!retryable(error))
           return failed("ok", "unknown", "Unexpected identity response. Check the API version and configured base URL.");
         return failed("ok", "unknown", "Identity check unavailable. Check connectivity and retry later.");
       }

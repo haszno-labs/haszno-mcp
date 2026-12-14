@@ -183,6 +183,9 @@ describe('registerAccountTools', () => {
     it.each([
       [401, 'unauthorized', 'sign in again'],
       [403, 'forbidden', 'Do not switch credentials'],
+      [404, 'unknown', 'API version'],
+      [405, 'unknown', 'API version'],
+      [408, 'unknown', 'retry later'],
       [429, 'unknown', 'retry later'],
       [500, 'unknown', 'retry later'],
     ] as const)('distinguishes auth HTTP %i without exposing upstream details', async (status, auth, next) => {
@@ -195,7 +198,7 @@ describe('registerAccountTools', () => {
       expect(JSON.stringify(result)).not.toContain('secret')
     })
 
-    it.each([new Error('secret'), new HasznoApiError(429, 'secret'), new HasznoApiError(503, 'secret')])('suggests retry for transient health failures', async (error) => {
+    it.each([new Error('secret'), new HasznoApiError(408, 'secret'), new HasznoApiError(429, 'secret'), new HasznoApiError(503, 'secret')])('suggests retry for transient health failures', async (error) => {
       vi.mocked(client.health.check).mockRejectedValueOnce(error)
       const result = await stub.getToolCb('haszno_account_doctor')({})
       expect(client.auth.me).not.toHaveBeenCalled()
@@ -210,7 +213,10 @@ describe('registerAccountTools', () => {
       const result = await stub.getToolCb('haszno_account_doctor')({})
       expect(fetch).toHaveBeenCalledTimes(1)
       expect(isError(result)).toBe(true)
-      expect(parseResult(result)).toMatchObject({ ok: false, health: 'failed', auth: 'skipped' })
+      expect(parseResult(result)).toMatchObject({
+        ok: false, health: 'failed', auth: 'skipped', next: expect.stringContaining('HASZNO_API_URL'),
+      })
+      expect(JSON.stringify(result)).not.toContain('retry later')
       expect(JSON.stringify(result)).not.toContain('secret')
     })
 
