@@ -35,6 +35,7 @@
  */
 export { registerShopTools } from './tools/shop.js'
 export { registerJobTools } from './tools/jobs.js'
+export { registerExternalJobTools } from './tools/external-jobs.js'
 export { registerModulesTools } from './tools/modules.js'
 export { registerBookingTools } from './tools/booking.js'
 export { createClient } from './client/index.js'

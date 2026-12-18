@@ -28,6 +28,8 @@ declare function registerJobTools(server: McpServer, opts: HttpOptions, flags?: 
     remote?: boolean;
 }): void;
 
+declare function registerExternalJobTools(server: McpServer, opts: HttpOptions): void;
+
 /** All money values are whole forints. `costNet` is VAT-exclusive; prices are gross. */
 interface MarginResult {
     priceGross: number;
@@ -1117,4 +1119,4 @@ interface ServerWithRegisterTool {
  */
 declare function patchForToolContext(server: ServerWithRegisterTool): void;
 
-export { type HasznoClient, type HttpOptions, createClient, patchForToolContext, registerBookingTools, registerJobTools, registerModulesTools, registerShopTools };
+export { type HasznoClient, type HttpOptions, createClient, patchForToolContext, registerBookingTools, registerExternalJobTools, registerJobTools, registerModulesTools, registerShopTools };
