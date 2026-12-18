@@ -168,7 +168,7 @@ function json(value) {
 function fail(e, context) {
   let text = `${context}: ${String(e)}`;
   if (e instanceof HasznoApiError) {
-    const hint = e.status === 401 ? " \u2014 Haszno API-kulcs kell (haszno_\u2026 token)." : e.status === 403 ? " \u2014 ehhez \xEDr\xE1si jog\xFA token kell (scope: write)." : e.status === 402 ? " \u2014 az AI-\u0171rlapkit\xF6lt\xE9s a Haszno \xC1ll\xE1s Plusz r\xE9sze; a felhaszn\xE1l\xF3 a haszno.com-on v\xE1laszthat csomagot." : e.code === "no_profile" ? " \u2014 el\u0151bb kell \xE1ll\xE1sprofil: haszno_shop_job_profile_save, majd haszno_shop_job_cv_upload." : e.status === 410 ? " \u2014 az \xE1ll\xE1s lej\xE1rt, keress m\xE1sikat." : e.status === 429 ? " \u2014 t\xFAl sok k\xE9r\xE9s, pr\xF3b\xE1ld \xFAjra k\xE9s\u0151bb." : "";
+    const hint = e.code === "no_profile" ? " \u2014 el\u0151bb kell \xE1ll\xE1sprofil: haszno_shop_job_profile_save, majd haszno_shop_job_cv_upload." : e.code === "plan_required" ? " \u2014 az AI-\u0171rlapkit\xF6lt\xE9s a Haszno \xC1ll\xE1s Plusz r\xE9sze; a felhaszn\xE1l\xF3 a haszno.com-on v\xE1laszthat csomagot." : e.status === 401 ? " \u2014 Haszno API-kulcs kell (haszno_\u2026 token)." : e.status === 403 ? " \u2014 nincs jogosults\xE1g; \xEDr\xE1si m\u0171velethez \xEDr\xE1si jog\xFA token kell (scope: write)." : e.status === 402 ? " \u2014 az AI-\u0171rlapkit\xF6lt\xE9s a Haszno \xC1ll\xE1s Plusz r\xE9sze; a felhaszn\xE1l\xF3 a haszno.com-on v\xE1laszthat csomagot." : e.status === 410 ? " \u2014 az \xE1ll\xE1s lej\xE1rt, keress m\xE1sikat." : e.status === 429 ? " \u2014 t\xFAl sok k\xE9r\xE9s, pr\xF3b\xE1ld \xFAjra k\xE9s\u0151bb." : "";
     text = `${context}: [${e.status}] ${e.message}${hint}`;
   }
   return { content: [{ type: "text", text }], isError: true };
@@ -300,7 +300,7 @@ function registerExternalJobTools(server, opts) {
         company: z.string().max(200).optional(),
         status: z.enum(["kitoltve", "bekuldve"])
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
     },
     async (args) => {
       try {

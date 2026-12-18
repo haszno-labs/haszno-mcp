@@ -72,6 +72,8 @@ describe('external job tools', () => {
     expect(ok.calls[0].url).toContain('/api/v1/shop/jobs/autofill/applications')
     const denied = setup(403, { error: 'read token' })
     expect(text(await denied.tool('haszno_job_report_application')({ url: 'https://e.com', status: 'kitoltve' }))).toContain('írási jogú')
+    const noProfile = setup(404, { error: 'Előbb hozd létre a Haszno állásprofilodat.', code: 'no_profile' })
+    expect(text(await noProfile.tool('haszno_job_apply_packet')({ externalJobId: 1 }))).toContain('haszno_shop_job_profile_save')
   })
 
   it('form answers and the applications list hit their routes', async () => {

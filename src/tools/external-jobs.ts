@@ -25,10 +25,11 @@ function fail(e: unknown, context: string): { content: Array<{ type: 'text'; tex
   let text = `${context}: ${String(e)}`
   if (e instanceof HasznoApiError) {
     const hint =
-      e.status === 401 ? ' — Haszno API-kulcs kell (haszno_… token).' :
-      e.status === 403 ? ' — ehhez írási jogú token kell (scope: write).' :
-      e.status === 402 ? ' — az AI-űrlapkitöltés a Haszno Állás Plusz része; a felhasználó a haszno.com-on választhat csomagot.' :
       e.code === 'no_profile' ? ' — előbb kell állásprofil: haszno_shop_job_profile_save, majd haszno_shop_job_cv_upload.' :
+      e.code === 'plan_required' ? ' — az AI-űrlapkitöltés a Haszno Állás Plusz része; a felhasználó a haszno.com-on választhat csomagot.' :
+      e.status === 401 ? ' — Haszno API-kulcs kell (haszno_… token).' :
+      e.status === 403 ? ' — nincs jogosultság; írási művelethez írási jogú token kell (scope: write).' :
+      e.status === 402 ? ' — az AI-űrlapkitöltés a Haszno Állás Plusz része; a felhasználó a haszno.com-on választhat csomagot.' :
       e.status === 410 ? ' — az állás lejárt, keress másikat.' :
       e.status === 429 ? ' — túl sok kérés, próbáld újra később.' : ''
     text = `${context}: [${e.status}] ${e.message}${hint}`
@@ -189,7 +190,7 @@ export function registerExternalJobTools(server: McpServer, opts: HttpOptions): 
         company: z.string().max(200).optional(),
         status: z.enum(['kitoltve', 'bekuldve']),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
     async (args) => {
       try {
