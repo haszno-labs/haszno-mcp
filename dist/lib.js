@@ -352,7 +352,7 @@ function registerJobTools(server, opts, flags = {}) {
     "haszno_shop_job_profile_update",
     {
       title: "Fill in the job-seeker profile (\xD6n\xE9letrajzom)",
-      description: "Fills in or changes fields of the user's job-seeker profile \u2014 the page https://haszno.com/shop/oneletrajzom, which picks the new values up by itself. Only the fields you pass change; nothing else is touched. Prefer this over haszno_shop_job_profile_save, which replaces the whole profile. skills and desiredSectors replace their lists: read the profile first (haszno_shop_job_profile_get) to add to them. It never changes consent or autoApply \u2014 those stay the user's own switches on the page. When no profile exists yet, pass consent:true with fullName and email \u2014 only after the user agreed that advertisers see the profile when they apply. PATCH /api/v1/shop/jobs/profile \u2192 { profile }.",
+      description: "Fills in or changes fields of the user's job-seeker profile \u2014 the page https://haszno.com/shop/oneletrajzom, which picks the new values up by itself. Only the fields you pass change; nothing else is touched. Prefer this over haszno_shop_job_profile_save, which replaces the whole profile. skills and desiredSectors replace their lists: read the profile first (haszno_shop_job_profile_get) to add to them. It never changes consent or autoApply \u2014 those stay the user's own switches on the page. Only an existing profile can be filled (404 otherwise): the user creates it and gives the data-sharing consent on the page. PATCH /api/v1/shop/jobs/profile \u2192 { profile }.",
       inputSchema: {
         fullName: z.string().min(2).max(120).optional().describe("Full name (2\u2013120 characters)"),
         email: z.string().email().optional().describe("Contact e-mail address"),
@@ -360,8 +360,7 @@ function registerJobTools(server, opts, flags = {}) {
         headline: z.string().max(160).optional().describe('Short headline, e.g. "Frontend fejleszt\u0151, 5 \xE9v tapasztalat" (\u2264160)'),
         about: z.string().max(2e3).optional().describe("About text in Hungarian: experience and what the user is looking for (\u22642000)"),
         skills: z.array(z.string().min(1).max(40)).max(30).optional().describe("Skills, replaces the list (\u226430, each \u226440 characters)"),
-        desiredSectors: z.array(z.string().min(1).max(40)).max(30).optional().describe(SECTOR_HINT + " Replaces the list."),
-        consent: z.boolean().optional().describe("Only to create a missing profile: the user consented to share it with advertisers when applying.")
+        desiredSectors: z.array(z.string().min(1).max(40)).max(30).optional().describe(SECTOR_HINT + " Replaces the list.")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
     },
@@ -371,7 +370,6 @@ function registerJobTools(server, opts, flags = {}) {
         for (const key of ["fullName", "email", "phone", "headline", "about", "skills", "desiredSectors"]) {
           if (args[key] !== void 0) body[key] = args[key];
         }
-        if (args.consent === true) body["consent"] = true;
         if (Object.keys(body).length === 0) {
           return { content: [{ type: "text", text: "Pass at least one field to change (e.g. headline, about, skills)." }], isError: true };
         }

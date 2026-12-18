@@ -342,8 +342,8 @@ export function registerJobTools(
         'Prefer this over haszno_shop_job_profile_save, which replaces the whole profile. ' +
         'skills and desiredSectors replace their lists: read the profile first (haszno_shop_job_profile_get) to add to them. ' +
         'It never changes consent or autoApply — those stay the user\'s own switches on the page. ' +
-        'When no profile exists yet, pass consent:true with fullName and email — only after the user agreed that advertisers ' +
-        'see the profile when they apply. PATCH /api/v1/shop/jobs/profile → { profile }.',
+        'Only an existing profile can be filled (404 otherwise): the user creates it and gives the data-sharing consent ' +
+        'on the page. PATCH /api/v1/shop/jobs/profile → { profile }.',
       inputSchema: {
         fullName: z.string().min(2).max(120).optional().describe('Full name (2–120 characters)'),
         email: z.string().email().optional().describe('Contact e-mail address'),
@@ -352,7 +352,6 @@ export function registerJobTools(
         about: z.string().max(2000).optional().describe('About text in Hungarian: experience and what the user is looking for (≤2000)'),
         skills: z.array(z.string().min(1).max(40)).max(30).optional().describe('Skills, replaces the list (≤30, each ≤40 characters)'),
         desiredSectors: z.array(z.string().min(1).max(40)).max(30).optional().describe(SECTOR_HINT + ' Replaces the list.'),
-        consent: z.boolean().optional().describe('Only to create a missing profile: the user consented to share it with advertisers when applying.'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
@@ -362,7 +361,6 @@ export function registerJobTools(
         for (const key of ['fullName', 'email', 'phone', 'headline', 'about', 'skills', 'desiredSectors'] as const) {
           if (args[key] !== undefined) body[key] = args[key]
         }
-        if (args.consent === true) body['consent'] = true
         if (Object.keys(body).length === 0) {
           return { content: [{ type: 'text' as const, text: 'Pass at least one field to change (e.g. headline, about, skills).' }], isError: true }
         }
