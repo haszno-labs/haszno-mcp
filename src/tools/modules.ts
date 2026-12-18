@@ -238,8 +238,15 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
     },
     async (args) => {
       const view = await client.modules.manifest()
-      const out = args.moduleId ? view.modules.find((m) => m.id === args.moduleId) ?? null : view
-      return { content: [{ type: 'text', text: JSON.stringify(out, null, 2) }] }
+      if (!args.moduleId) return { content: [{ type: 'text', text: JSON.stringify(view, null, 2) }] }
+      const found = Array.isArray(view?.modules) ? view.modules.find((m) => m.id === args.moduleId) : undefined
+      if (!found) {
+        const error = Array.isArray(view?.modules)
+          ? `Module ${args.moduleId} is not in the manifest the server returned.`
+          : 'The server returned a manifest without a modules list.'
+        return { content: [{ type: 'text', text: JSON.stringify({ error }, null, 2) }], isError: true }
+      }
+      return { content: [{ type: 'text', text: JSON.stringify(found, null, 2) }] }
     },
   )
 
@@ -256,7 +263,7 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
         'give the link to the owner; the module turns on after payment. Never say a module is on when on=false. ' +
         'The result includes the module manifest and the next step for editing it. ' +
         'Requires a write-scope shop token of the owner (tulajdonos).',
-      annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: false },
       inputSchema: {
         moduleId: z.enum(MODULE_IDS).describe('The module to switch on.'),
       },

@@ -527,9 +527,10 @@ function createLegacyClient(opts) {
       activate: (moduleId) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
       cancel: (moduleId) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
       resume: (moduleId) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
-      manifest: () => get("/api/agent/modules", o),
-      enable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/enable`, null, o),
-      disable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/disable`, null, o)
+      // /api/agent/* needs a Bearer shop token (requireBearerToken): a legacy key fails fast with a clear hint.
+      manifest: notSupportedLegacy("modules.manifest"),
+      enable: notSupportedLegacy("modules.enable"),
+      disable: notSupportedLegacy("modules.disable")
     },
     // booking.* requires a shop token (haszno_…). All /api/agent/booking/* routes
     // use requireBearerToken and do not accept x-api-key or Basic credentials.
@@ -5468,8 +5469,13 @@ function registerModulesTools(server, client) {
     },
     async (args) => {
       const view = await client.modules.manifest();
-      const out = args.moduleId ? view.modules.find((m) => m.id === args.moduleId) ?? null : view;
-      return { content: [{ type: "text", text: JSON.stringify(out, null, 2) }] };
+      if (!args.moduleId) return { content: [{ type: "text", text: JSON.stringify(view, null, 2) }] };
+      const found = Array.isArray(view?.modules) ? view.modules.find((m) => m.id === args.moduleId) : void 0;
+      if (!found) {
+        const error = Array.isArray(view?.modules) ? `Module ${args.moduleId} is not in the manifest the server returned.` : "The server returned a manifest without a modules list.";
+        return { content: [{ type: "text", text: JSON.stringify({ error }, null, 2) }], isError: true };
+      }
+      return { content: [{ type: "text", text: JSON.stringify(found, null, 2) }] };
     }
   );
   server.registerTool(
@@ -5477,7 +5483,7 @@ function registerModulesTools(server, client) {
     {
       title: "Switch a module on",
       description: "Switches a Haszno module on for this shop: its menu appears in the Haszno app at once (the owner sees it live). Free modules (webshop, dropshipping_supplier, restaurant) and paid modules during the account trial turn on immediately. A paid module without a trial is NOT switched on: the result has on=false and a checkout link \u2014 give the link to the owner; the module turns on after payment. Never say a module is on when on=false. The result includes the module manifest and the next step for editing it. Requires a write-scope shop token of the owner (tulajdonos).",
-      annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: false },
       inputSchema: {
         moduleId: z16.enum(MODULE_IDS).describe("The module to switch on.")
       }
