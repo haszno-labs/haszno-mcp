@@ -123,6 +123,17 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 - `haszno_account_list_suppliers` — saját beszállítók listája
 - `haszno_account_configure` — API hitelesítés mentése
 
+### Modulok (`haszno_modules_*`)
+
+A Haszno app menüje a bekapcsolt modulokat követi: amit az agent bekapcsol, annak a menüje azonnal megjelenik.
+
+| Eszköz | Mit csinál |
+|---|---|
+| `haszno_modules_manifest` | Minden modul: be van-e kapcsolva, milyen oldalakat ad a menühöz, és milyen CLI-paranccsal / MCP-eszközzel szerkeszthető |
+| `haszno_modules_enable` | Bekapcsolás (ingyenes és próbaidős modul azonnal; fizetős modulnál fizetési link, `on: false`) |
+| `haszno_modules_disable` | Kikapcsolás (`confirm: true`); kifizetett időszak a végéig fut |
+| `haszno_modules_list_prices` / `_list_my` / `_activate` / `_cancel` / `_resume` | Árlista és előfizetés-kezelés |
+
 ### Partnerkatakógus (`haszno_catalog_*`)
 - `haszno_catalog_list_categories` — kategóriák
 - `haszno_catalog_list_suppliers` — partner beszállítók böngészése

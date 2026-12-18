@@ -534,16 +534,70 @@ interface ModulePriceList {
     modules: ModulePrice[];
 }
 type ModuleSubscriptionStatus = 'pending' | 'active' | 'cancelled' | 'ended';
+/** One row of GET /api/shop/modules/my (api/src/billing/modules.ts listShopModules). */
 interface ModuleSubscription {
     moduleId: string;
-    status: ModuleSubscriptionStatus;
-    activatedAt: string | null;
-    expiresAt: string | null;
+    status: ModuleSubscriptionStatus | 'none' | 'trial';
+    billable: boolean;
+    priceHuf: number;
+    paidThroughAt: string | null;
     cancelledAt: string | null;
+    /** The module's menu is shown in the Haszno app. */
+    inWorkspace: boolean;
 }
 interface ShopModuleList {
-    isOwner: boolean;
-    modules: ModuleSubscription[];
+    items: ModuleSubscription[];
+    monthlyTotalHuf: number;
+    trialEndsAt?: string | null;
+}
+/** GET /api/agent/modules — one module with its live state and how an agent edits it. */
+interface AgentModule {
+    id: string;
+    label: string;
+    summary: string;
+    /** Menu pages that appear in the Haszno app while the module is on. */
+    menu: {
+        path: string;
+        label: string;
+    }[];
+    home: string;
+    edit: {
+        cli: string[];
+        mcpTools: string[];
+        api: string[];
+        firstSteps: string[];
+    };
+    on: boolean;
+    subscription: {
+        status: string;
+        billable: boolean;
+        priceHuf: number;
+        paidThroughAt: string | null;
+    } | null;
+}
+interface AgentModulesView {
+    workspace: {
+        mode: 'demo' | 'production';
+        modulesChosen: boolean;
+        modules: string[];
+    };
+    trialEndsAt: string | null;
+    modules: AgentModule[];
+    nextStep: string;
+}
+interface AgentModuleSwitchResult {
+    moduleId: string;
+    status: string;
+    on: boolean;
+    message: string;
+    checkout?: {
+        redirectUrl: string;
+        orderRef: string;
+        provider: string;
+        amountHuf: number;
+    } | null;
+    manifest?: Omit<AgentModule, 'on' | 'subscription'>;
+    nextStep?: string | null;
 }
 interface ModuleActivateResult {
     status: ModuleSubscriptionStatus;
@@ -918,6 +972,12 @@ interface HasznoClient {
             moduleId: string;
             status: string;
         }>;
+        /** Every module with its menu state and how an agent edits it. GET /api/agent/modules */
+        manifest(): Promise<AgentModulesView>;
+        /** Switch a module on (menu appears in the app). POST /api/agent/modules/:moduleId/enable */
+        enable(moduleId: string): Promise<AgentModuleSwitchResult>;
+        /** Switch a module off (menu leaves the app). POST /api/agent/modules/:moduleId/disable */
+        disable(moduleId: string): Promise<AgentModuleSwitchResult>;
     };
     /**
      * Booking module configuration — all routes call /api/agent/booking/*.
@@ -976,6 +1036,12 @@ declare function createClient(opts?: HttpOptions): HasznoClient;
  *   haszno_modules_activate      — start activation (billable: returns checkout URL; free: activates immediately)
  *   haszno_modules_cancel        — cancel a currently-active module subscription
  *   haszno_modules_resume        — resume a cancelled-but-not-yet-ended subscription
+ *   haszno_modules_manifest      — every module: is its menu on, what it adds, which tools/commands edit it
+ *   haszno_modules_enable        — switch a module on: its menu appears in the Haszno app at once
+ *   haszno_modules_disable       — switch a module off: its menu leaves the app
+ *
+ * manifest / enable / disable use the agent API (/api/agent/modules) and are the ones to use when the owner asks
+ * „kapcsold be a webshopot”: one call, and the owner sees the menu change live in the app.
  *
  * Auth model:
  *   list_prices  — public, no Bearer required
