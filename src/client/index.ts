@@ -828,9 +828,10 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
       activate: (moduleId) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
       cancel: (moduleId) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
       resume: (moduleId) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
-      manifest: () => get('/api/agent/modules', o),
-      enable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/enable`, null, o),
-      disable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/disable`, null, o),
+      // /api/agent/* needs a Bearer shop token (requireBearerToken): a legacy key fails fast with a clear hint.
+      manifest: notSupportedLegacy('modules.manifest'),
+      enable: notSupportedLegacy('modules.enable'),
+      disable: notSupportedLegacy('modules.disable'),
     },
 
     // booking.* requires a shop token (haszno_…). All /api/agent/booking/* routes

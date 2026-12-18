@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { HasznoClient } from '../client/index.js'
-import { createClient } from '../client/index.js'
+import { createClient, LegacyKeyNotSupportedError } from '../client/index.js'
 import { registerModulesTools } from '../tools/modules.js'
 
 type ToolResult = { content: { type: string; text: string }[] }
@@ -48,6 +48,7 @@ describe('agent module tools', () => {
     const { call } = setup()
     expect(JSON.parse((await call('haszno_modules_manifest')).content[0]!.text)).toMatchObject({ nextStep: 'go' })
     expect(JSON.parse((await call('haszno_modules_manifest', { moduleId: 'webshop' })).content[0]!.text)).toMatchObject({ id: 'webshop', on: true })
+    expect(JSON.parse((await call('haszno_modules_manifest', { moduleId: 'fitness' })).content[0]!.text)).toHaveProperty('error')
   })
 
   it('enable calls the agent API', async () => {
@@ -80,5 +81,16 @@ describe('client routes', () => {
       'https://fixture.example/api/agent/modules/webshop/enable',
       'https://fixture.example/api/agent/modules/restaurant/disable',
     ])
+  })
+})
+
+describe('legacy key', () => {
+  it('rejects the agent module methods without an HTTP call', async () => {
+    const fn = vi.fn()
+    const client = createClient({ apiKey: 'legacy-api-key-no-prefix', fetch: fn as unknown as typeof fetch })
+    await expect(client.modules.manifest()).rejects.toBeInstanceOf(LegacyKeyNotSupportedError)
+    await expect(client.modules.enable('webshop')).rejects.toBeInstanceOf(LegacyKeyNotSupportedError)
+    await expect(client.modules.disable('webshop')).rejects.toBeInstanceOf(LegacyKeyNotSupportedError)
+    expect(fn).not.toHaveBeenCalled()
   })
 })
