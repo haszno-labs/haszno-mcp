@@ -21,18 +21,18 @@ function json(value: unknown): { content: Array<{ type: 'text'; text: string }> 
   return { content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }] }
 }
 
-function fail(e: unknown, context: string): { content: Array<{ type: 'text'; text: string }>; isError: true } {
+function fail(e: unknown, context: string, opts: { write?: boolean } = {}): { content: Array<{ type: 'text'; text: string }>; isError: true } {
   let text = `${context}: ${String(e)}`
   if (e instanceof HasznoApiError) {
     const hint =
-      e.code === 'no_profile' ? ' — előbb kell állásprofil: haszno_shop_job_profile_save, majd haszno_shop_job_cv_upload.' :
+      e.code === 'no_profile' ? ' — előbb kell állásprofil: haszno_shop_job_profile_save, majd haszno_shop_job_cv_upload (a felhasználó adataival és jóváhagyásával).' :
       e.code === 'plan_required' ? ' — az AI-űrlapkitöltés a Haszno Állás Plusz része; a felhasználó a haszno.com-on választhat csomagot.' :
       e.status === 401 ? ' — Haszno API-kulcs kell (haszno_… token).' :
-      e.status === 403 ? ' — nincs jogosultság; írási művelethez írási jogú token kell (scope: write).' :
-      e.status === 402 ? ' — az AI-űrlapkitöltés a Haszno Állás Plusz része; a felhasználó a haszno.com-on választhat csomagot.' :
+      e.status === 403 && opts.write ? ' — írási művelethez írási jogú token kell (scope: write), ha a hiba nem mást mond.' :
       e.status === 410 ? ' — az állás lejárt, keress másikat.' :
       e.status === 429 ? ' — túl sok kérés, próbáld újra később.' : ''
-    text = `${context}: [${e.status}] ${e.message}${hint}`
+    const meta = [e.code ? `code: ${e.code}` : '', e.requestId ? `requestId: ${e.requestId}` : ''].filter(Boolean).join(', ')
+    text = `${context}: [${e.status}] ${e.message}${hint}${meta ? ` (${meta})` : ''}`
   }
   return { content: [{ type: 'text' as const, text }], isError: true }
 }
@@ -167,9 +167,10 @@ export function registerExternalJobTools(server: McpServer, opts: HttpOptions): 
     },
     async (args) => {
       try {
-        return json(await post('/api/v1/shop/jobs/autofill/answers', args, opts))
+        // One attempt, no automatic retry (maxRetries counts attempts): a lost response would spend the user's daily AI quota twice.
+        return json(await post('/api/v1/shop/jobs/autofill/answers', args, { ...opts, maxRetries: 1 }))
       } catch (e) {
-        return fail(e, 'job_form_answers')
+        return fail(e, 'job_form_answers', { write: true })
       }
     },
   )
@@ -194,9 +195,10 @@ export function registerExternalJobTools(server: McpServer, opts: HttpOptions): 
     },
     async (args) => {
       try {
-        return json(await post('/api/v1/shop/jobs/autofill/applications', { ...args, via: 'kozvetlen' }, opts))
+        // One attempt (maxRetries counts attempts), no retry for a write in the user's name (the server upserts per user+URL anyway).
+        return json(await post('/api/v1/shop/jobs/autofill/applications', { ...args, via: 'kozvetlen' }, { ...opts, maxRetries: 1 }))
       } catch (e) {
-        return fail(e, 'job_report_application')
+        return fail(e, 'job_report_application', { write: true })
       }
     },
   )

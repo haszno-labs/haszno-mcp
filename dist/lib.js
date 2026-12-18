@@ -165,11 +165,12 @@ import { z } from "zod";
 function json(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
 }
-function fail(e, context) {
+function fail(e, context, opts = {}) {
   let text = `${context}: ${String(e)}`;
   if (e instanceof HasznoApiError) {
-    const hint = e.code === "no_profile" ? " \u2014 el\u0151bb kell \xE1ll\xE1sprofil: haszno_shop_job_profile_save, majd haszno_shop_job_cv_upload." : e.code === "plan_required" ? " \u2014 az AI-\u0171rlapkit\xF6lt\xE9s a Haszno \xC1ll\xE1s Plusz r\xE9sze; a felhaszn\xE1l\xF3 a haszno.com-on v\xE1laszthat csomagot." : e.status === 401 ? " \u2014 Haszno API-kulcs kell (haszno_\u2026 token)." : e.status === 403 ? " \u2014 nincs jogosults\xE1g; \xEDr\xE1si m\u0171velethez \xEDr\xE1si jog\xFA token kell (scope: write)." : e.status === 402 ? " \u2014 az AI-\u0171rlapkit\xF6lt\xE9s a Haszno \xC1ll\xE1s Plusz r\xE9sze; a felhaszn\xE1l\xF3 a haszno.com-on v\xE1laszthat csomagot." : e.status === 410 ? " \u2014 az \xE1ll\xE1s lej\xE1rt, keress m\xE1sikat." : e.status === 429 ? " \u2014 t\xFAl sok k\xE9r\xE9s, pr\xF3b\xE1ld \xFAjra k\xE9s\u0151bb." : "";
-    text = `${context}: [${e.status}] ${e.message}${hint}`;
+    const hint = e.code === "no_profile" ? " \u2014 el\u0151bb kell \xE1ll\xE1sprofil: haszno_shop_job_profile_save, majd haszno_shop_job_cv_upload (a felhaszn\xE1l\xF3 adataival \xE9s j\xF3v\xE1hagy\xE1s\xE1val)." : e.code === "plan_required" ? " \u2014 az AI-\u0171rlapkit\xF6lt\xE9s a Haszno \xC1ll\xE1s Plusz r\xE9sze; a felhaszn\xE1l\xF3 a haszno.com-on v\xE1laszthat csomagot." : e.status === 401 ? " \u2014 Haszno API-kulcs kell (haszno_\u2026 token)." : e.status === 403 && opts.write ? " \u2014 \xEDr\xE1si m\u0171velethez \xEDr\xE1si jog\xFA token kell (scope: write), ha a hiba nem m\xE1st mond." : e.status === 410 ? " \u2014 az \xE1ll\xE1s lej\xE1rt, keress m\xE1sikat." : e.status === 429 ? " \u2014 t\xFAl sok k\xE9r\xE9s, pr\xF3b\xE1ld \xFAjra k\xE9s\u0151bb." : "";
+    const meta = [e.code ? `code: ${e.code}` : "", e.requestId ? `requestId: ${e.requestId}` : ""].filter(Boolean).join(", ");
+    text = `${context}: [${e.status}] ${e.message}${hint}${meta ? ` (${meta})` : ""}`;
   }
   return { content: [{ type: "text", text }], isError: true };
 }
@@ -282,9 +283,9 @@ function registerExternalJobTools(server, opts) {
     },
     async (args) => {
       try {
-        return json(await post("/api/v1/shop/jobs/autofill/answers", args, opts));
+        return json(await post("/api/v1/shop/jobs/autofill/answers", args, { ...opts, maxRetries: 1 }));
       } catch (e) {
-        return fail(e, "job_form_answers");
+        return fail(e, "job_form_answers", { write: true });
       }
     }
   );
@@ -304,9 +305,9 @@ function registerExternalJobTools(server, opts) {
     },
     async (args) => {
       try {
-        return json(await post("/api/v1/shop/jobs/autofill/applications", { ...args, via: "kozvetlen" }, opts));
+        return json(await post("/api/v1/shop/jobs/autofill/applications", { ...args, via: "kozvetlen" }, { ...opts, maxRetries: 1 }));
       } catch (e) {
-        return fail(e, "job_report_application");
+        return fail(e, "job_report_application", { write: true });
       }
     }
   );
