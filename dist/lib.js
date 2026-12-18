@@ -460,23 +460,7 @@ function registerJobTools(server, opts, flags = {}) {
     opts = { ...opts, noEnvFallback: true };
   }
   registerExternalJobTools(server, opts);
-  const DESIRED_SECTORS = [
-    "it",
-    "ertekesites",
-    "ugyfelszolgalat",
-    "adminisztracio",
-    "penzugy",
-    "marketing",
-    "vendeglatas",
-    "epitoipar",
-    "gyartas",
-    "logisztika",
-    "egeszsegugy",
-    "oktatas",
-    "mezogazdasag",
-    "szepsegipar",
-    "egyeb"
-  ];
+  const SECTOR_HINT = "Desired job sector ids, e.g. it, ai, ertekesites, ugyfelszolgalat, adminisztracio, penzugy, marketing, vendeglatas, epitoipar, gyartas, logisztika, egeszsegugy, oktatas, egyeb. Call haszno_shop_job_profile_sectors for the full current list.";
   server.registerTool(
     "haszno_shop_job_profile_get",
     {
@@ -505,9 +489,7 @@ function registerJobTools(server, opts, flags = {}) {
         headline: z2.string().max(160).optional().describe("Short professional headline (\u2264160 characters)"),
         about: z2.string().max(2e3).optional().describe("About / bio text (\u22642000 characters)"),
         skills: z2.array(z2.string().max(40)).max(30).optional().describe("List of skills (up to 30 items, each \u226440 characters)"),
-        desiredSectors: z2.array(z2.enum(DESIRED_SECTORS)).optional().describe(
-          "Desired job sectors. Valid values: it, ertekesites, ugyfelszolgalat, adminisztracio, penzugy, marketing, vendeglatas, epitoipar, gyartas, logisztika, egeszsegugy, oktatas, mezogazdasag, szepsegipar, egyeb"
-        ),
+        desiredSectors: z2.array(z2.string().min(1).max(40)).max(30).optional().describe(SECTOR_HINT),
         consent: z2.boolean().describe(
           "Must be true: confirms the user consents to sharing their profile data with advertisers when applying for jobs. Required on the first save; must stay true on subsequent saves."
         ),
@@ -534,6 +516,52 @@ function registerJobTools(server, opts, flags = {}) {
         return json2(result);
       } catch (e) {
         return mapApiError(e, "job_profile_save");
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_shop_job_profile_update",
+    {
+      title: "Fill in the job-seeker profile (\xD6n\xE9letrajzom)",
+      description: "Fills in or changes fields of the user's job-seeker profile \u2014 the page https://haszno.com/shop/oneletrajzom, which picks the new values up by itself. Only the fields you pass change; nothing else is touched. Prefer this over haszno_shop_job_profile_save, which replaces the whole profile. skills and desiredSectors replace their lists: read the profile first (haszno_shop_job_profile_get) to add to them. It never changes consent or autoApply \u2014 those stay the user's own switches on the page. Only an existing profile can be filled (404 otherwise): the user creates it and gives the data-sharing consent on the page. PATCH /api/v1/shop/jobs/profile \u2192 { profile }.",
+      inputSchema: {
+        fullName: z2.string().min(2).max(120).optional().describe("Full name (2\u2013120 characters)"),
+        email: z2.string().email().optional().describe("Contact e-mail address"),
+        phone: z2.string().max(50).nullable().optional().describe("Phone number; null clears it"),
+        headline: z2.string().max(160).optional().describe('Short headline, e.g. "Frontend fejleszt\u0151, 5 \xE9v tapasztalat" (\u2264160)'),
+        about: z2.string().max(2e3).optional().describe("About text in Hungarian: experience and what the user is looking for (\u22642000)"),
+        skills: z2.array(z2.string().min(1).max(40)).max(30).optional().describe("Skills, replaces the list (\u226430, each \u226440 characters)"),
+        desiredSectors: z2.array(z2.string().min(1).max(40)).max(30).optional().describe(SECTOR_HINT + " Replaces the list.")
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+    },
+    async (args) => {
+      try {
+        const body = {};
+        for (const key of ["fullName", "email", "phone", "headline", "about", "skills", "desiredSectors"]) {
+          if (args[key] !== void 0) body[key] = args[key];
+        }
+        if (Object.keys(body).length === 0) {
+          return { content: [{ type: "text", text: "Pass at least one field to change (e.g. headline, about, skills)." }], isError: true };
+        }
+        return json2(await patch("/api/v1/shop/jobs/profile", body, opts));
+      } catch (e) {
+        return mapApiError(e, "job_profile_update");
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_shop_job_profile_sectors",
+    {
+      title: "List job-seeker profile sectors",
+      description: "Valid desiredSectors ids with their Hungarian labels. GET /api/v1/shop/jobs/profile/sectors \u2192 { sectors: [{ value, label }] }.",
+      annotations: { readOnlyHint: true, destructiveHint: false }
+    },
+    async () => {
+      try {
+        return json2(await get("/api/v1/shop/jobs/profile/sectors", opts));
+      } catch (e) {
+        return mapApiError(e, "job_profile_sectors");
       }
     }
   );

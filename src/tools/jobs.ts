@@ -7,6 +7,8 @@
  * Job-seeker (applicant) side:
  *   haszno_shop_job_profile_get       — GET    /shop/jobs/profile
  *   haszno_shop_job_profile_save      — PUT    /shop/jobs/profile
+ *   haszno_shop_job_profile_update    — PATCH  /shop/jobs/profile (only the given fields; the Önéletrajzom page)
+ *   haszno_shop_job_profile_sectors   — GET    /shop/jobs/profile/sectors
  *   haszno_shop_job_profile_delete    — DELETE /shop/jobs/profile
  *   haszno_shop_job_cv_upload         — PUT    /shop/jobs/profile/cv (raw PDF)
  *   haszno_shop_job_cv_get            — GET    /shop/jobs/profile/cv (download own CV)
@@ -246,11 +248,10 @@ export function registerJobTools(
 
   registerExternalJobTools(server, opts)
 
-  const DESIRED_SECTORS = [
-    'it', 'ertekesites', 'ugyfelszolgalat', 'adminisztracio', 'penzugy',
-    'marketing', 'vendeglatas', 'epitoipar', 'gyartas', 'logisztika',
-    'egeszsegugy', 'oktatas', 'mezogazdasag', 'szepsegipar', 'egyeb',
-  ] as const
+  // The API validates sectors against its taxonomy, which grows; haszno_shop_job_profile_sectors lists the current set.
+  const SECTOR_HINT =
+    'Desired job sector ids, e.g. it, ai, ertekesites, ugyfelszolgalat, adminisztracio, penzugy, marketing, vendeglatas, ' +
+    'epitoipar, gyartas, logisztika, egeszsegugy, oktatas, egyeb. Call haszno_shop_job_profile_sectors for the full current list.'
 
   // ─── haszno_shop_job_profile_get ──────────────────────────────────────────
 
@@ -298,10 +299,7 @@ export function registerJobTools(
         headline: z.string().max(160).optional().describe('Short professional headline (≤160 characters)'),
         about: z.string().max(2000).optional().describe('About / bio text (≤2000 characters)'),
         skills: z.array(z.string().max(40)).max(30).optional().describe('List of skills (up to 30 items, each ≤40 characters)'),
-        desiredSectors: z.array(z.enum(DESIRED_SECTORS)).optional().describe(
-          'Desired job sectors. Valid values: it, ertekesites, ugyfelszolgalat, adminisztracio, penzugy, ' +
-          'marketing, vendeglatas, epitoipar, gyartas, logisztika, egeszsegugy, oktatas, mezogazdasag, szepsegipar, egyeb',
-        ),
+        desiredSectors: z.array(z.string().min(1).max(40)).max(30).optional().describe(SECTOR_HINT),
         consent: z.boolean().describe(
           'Must be true: confirms the user consents to sharing their profile data with advertisers when applying for jobs. ' +
           'Required on the first save; must stay true on subsequent saves.',
@@ -331,6 +329,65 @@ export function registerJobTools(
         return json(result)
       } catch (e) {
         return mapApiError(e, 'job_profile_save')
+      }
+    },
+  )
+
+  // ─── haszno_shop_job_profile_update ──────────────────────────────────────
+
+  server.registerTool(
+    'haszno_shop_job_profile_update',
+    {
+      title: 'Fill in the job-seeker profile (Önéletrajzom)',
+      description:
+        'Fills in or changes fields of the user\'s job-seeker profile — the page https://haszno.com/shop/oneletrajzom, ' +
+        'which picks the new values up by itself. Only the fields you pass change; nothing else is touched. ' +
+        'Prefer this over haszno_shop_job_profile_save, which replaces the whole profile. ' +
+        'skills and desiredSectors replace their lists: read the profile first (haszno_shop_job_profile_get) to add to them. ' +
+        'It never changes consent or autoApply — those stay the user\'s own switches on the page. ' +
+        'Only an existing profile can be filled (404 otherwise): the user creates it and gives the data-sharing consent ' +
+        'on the page. PATCH /api/v1/shop/jobs/profile → { profile }.',
+      inputSchema: {
+        fullName: z.string().min(2).max(120).optional().describe('Full name (2–120 characters)'),
+        email: z.string().email().optional().describe('Contact e-mail address'),
+        phone: z.string().max(50).nullable().optional().describe('Phone number; null clears it'),
+        headline: z.string().max(160).optional().describe('Short headline, e.g. "Frontend fejlesztő, 5 év tapasztalat" (≤160)'),
+        about: z.string().max(2000).optional().describe('About text in Hungarian: experience and what the user is looking for (≤2000)'),
+        skills: z.array(z.string().min(1).max(40)).max(30).optional().describe('Skills, replaces the list (≤30, each ≤40 characters)'),
+        desiredSectors: z.array(z.string().min(1).max(40)).max(30).optional().describe(SECTOR_HINT + ' Replaces the list.'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    async (args) => {
+      try {
+        const body: Record<string, unknown> = {}
+        for (const key of ['fullName', 'email', 'phone', 'headline', 'about', 'skills', 'desiredSectors'] as const) {
+          if (args[key] !== undefined) body[key] = args[key]
+        }
+        if (Object.keys(body).length === 0) {
+          return { content: [{ type: 'text' as const, text: 'Pass at least one field to change (e.g. headline, about, skills).' }], isError: true }
+        }
+        return json(await patch('/api/v1/shop/jobs/profile', body, opts))
+      } catch (e) {
+        return mapApiError(e, 'job_profile_update')
+      }
+    },
+  )
+
+  // ─── haszno_shop_job_profile_sectors ─────────────────────────────────────
+
+  server.registerTool(
+    'haszno_shop_job_profile_sectors',
+    {
+      title: 'List job-seeker profile sectors',
+      description: 'Valid desiredSectors ids with their Hungarian labels. GET /api/v1/shop/jobs/profile/sectors → { sectors: [{ value, label }] }.',
+      annotations: { readOnlyHint: true, destructiveHint: false },
+    },
+    async () => {
+      try {
+        return json(await get('/api/v1/shop/jobs/profile/sectors', opts))
+      } catch (e) {
+        return mapApiError(e, 'job_profile_sectors')
       }
     },
   )

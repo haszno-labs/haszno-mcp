@@ -230,6 +230,36 @@ describe('registerJobTools', () => {
     })
   })
 
+  // ─── haszno_shop_job_profile_update ────────────────────────────────────────
+
+  describe('haszno_shop_job_profile_update', () => {
+    it('sends only the given fields with PATCH', async () => {
+      const { fn, calls } = makeFetch(200, { profile: { headline: 'Fejlesztő' } })
+      registerJobTools(stub.server, makeOpts(fn))
+      const result = await stub.getToolCb('haszno_shop_job_profile_update')({ headline: 'Fejlesztő', skills: ['TS'], desiredSectors: ['ai'] })
+      expect(isError(result)).toBe(false)
+      expect(calls[0].method).toBe('PATCH')
+      expect(calls[0].url).toContain('/api/v1/shop/jobs/profile')
+      expect(calls[0].body).toEqual({ headline: 'Fejlesztő', skills: ['TS'], desiredSectors: ['ai'] })
+    })
+
+    it('refuses an empty change without calling the API', async () => {
+      const { fn, calls } = makeFetch(200, {})
+      registerJobTools(stub.server, makeOpts(fn))
+      const result = await stub.getToolCb('haszno_shop_job_profile_update')({})
+      expect(isError(result)).toBe(true)
+      expect(calls).toHaveLength(0)
+    })
+
+    it('lists sectors', async () => {
+      const { fn, calls } = makeFetch(200, { sectors: [{ value: 'it', label: 'IT / fejlesztés' }] })
+      registerJobTools(stub.server, makeOpts(fn))
+      const result = await stub.getToolCb('haszno_shop_job_profile_sectors')({})
+      expect(isError(result)).toBe(false)
+      expect(calls[0].url).toContain('/api/v1/shop/jobs/profile/sectors')
+    })
+  })
+
   // ─── haszno_shop_job_cv_upload (local mode) ────────────────────────────────
 
   describe('haszno_shop_job_cv_upload (local mode)', () => {
