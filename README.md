@@ -233,6 +233,8 @@ haszno_propose_action({
 **Job-seeker (applicant) side**
 - `haszno_shop_job_profile_get` — get the authenticated user's job-seeker profile (or null if none)
 - `haszno_shop_job_profile_save` — create or update the job-seeker profile; consent must be true; autoApply only on explicit user request
+- `haszno_shop_job_profile_update` — fill in only the given fields of the profile (the Önéletrajzom page); never changes consent or autoApply
+- `haszno_shop_job_profile_sectors` — valid `desiredSectors` ids with labels
 - `haszno_shop_job_cv_upload` — upload a CV as PDF (local: filePath or base64; remote: base64 only); validates %PDF- magic and 4 MB limit
 - `haszno_shop_job_matches` — list active Haszno job-offer ads scored against the user's profile (excludes own ads and already-applied ads)
 - `haszno_shop_job_apply` — apply for a job ad; maps error codes (auto_apply_disabled, profile_required, already_applied, 429 daily cap) to actionable messages
