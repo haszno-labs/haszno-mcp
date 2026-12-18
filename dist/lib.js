@@ -2003,7 +2003,7 @@ function registerModulesTools(server, client) {
     "haszno_modules_list_my",
     {
       title: "My active modules",
-      description: "Returns the workspace modules currently active (or pending activation) for this shop. Shows module id, subscription status (pending/active/cancelled/ended), billing period, and expiry. Requires a shop Bearer token (haszno_\u2026).",
+      description: "Returns the module subscriptions of this shop (items[]): module id, subscription status (none/pending/trial/active/cancelled/ended), paidThroughAt, and inWorkspace (its menu is shown in the app). Requires a shop Bearer token (haszno_\u2026).",
       annotations: { readOnlyHint: true, openWorldHint: false },
       inputSchema: {}
     },
@@ -2114,6 +2114,56 @@ function registerModulesTools(server, client) {
           }
         ]
       };
+    }
+  );
+  server.registerTool(
+    "haszno_modules_manifest",
+    {
+      title: "Modules: menu state and how to edit each",
+      description: "Lists every Haszno module (webshop, dropshipping_supplier, fitness, booking_salon, booking_clinic, booking_other, restaurant) with: whether it is on (its menu is shown in the Haszno app), what it is for, the app pages it adds, and how to edit it \u2014 CLI commands, MCP tools, agent API routes and first steps. Also returns the workspace mode (demo/production) and a nextStep hint. Pass moduleId to get one module only. Call this first when the owner asks to switch on or build a module.",
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      inputSchema: {
+        moduleId: z3.enum(MODULE_IDS).optional().describe("Only this module.")
+      }
+    },
+    async (args) => {
+      const view = await client.modules.manifest();
+      const out = args.moduleId ? view.modules.find((m) => m.id === args.moduleId) ?? null : view;
+      return { content: [{ type: "text", text: JSON.stringify(out, null, 2) }] };
+    }
+  );
+  server.registerTool(
+    "haszno_modules_enable",
+    {
+      title: "Switch a module on",
+      description: "Switches a Haszno module on for this shop: its menu appears in the Haszno app at once (the owner sees it live). Free modules (webshop, dropshipping_supplier, restaurant) and paid modules during the account trial turn on immediately. A paid module without a trial is NOT switched on: the result has on=false and a checkout link \u2014 give the link to the owner; the module turns on after payment. Never say a module is on when on=false. The result includes the module manifest and the next step for editing it. Requires a write-scope shop token of the owner (tulajdonos).",
+      annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: false },
+      inputSchema: {
+        moduleId: z3.enum(MODULE_IDS).describe("The module to switch on.")
+      }
+    },
+    async (args) => {
+      const result = await client.modules.enable(args.moduleId);
+      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+    }
+  );
+  server.registerTool(
+    "haszno_modules_disable",
+    {
+      title: "Switch a module off",
+      description: "Switches a Haszno module off: its menu leaves the Haszno app. A free module and a trial end at once; a paid, already paid-for module is cancelled and stays until the end of its paid period (on=true in the result). The module data is kept. Requires confirm: true and the owner (tulajdonos) write-scope token.",
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+      inputSchema: {
+        moduleId: z3.enum(MODULE_IDS).describe("The module to switch off."),
+        confirm: z3.literal(true).describe("Must be exactly true \u2014 only after the owner asked for it.")
+      }
+    },
+    async (args) => {
+      if (args.confirm !== true) {
+        return { content: [{ type: "text", text: "Confirm required: set confirm: true after the owner asked to switch the module off." }] };
+      }
+      const result = await client.modules.disable(args.moduleId);
+      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     }
   );
 }
@@ -2613,7 +2663,10 @@ function createShopTokenClient(opts) {
       listMy: () => get("/api/shop/modules/my", o),
       activate: (moduleId) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
       cancel: (moduleId) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
-      resume: (moduleId) => post(`/api/shop/modules/${moduleId}/resume`, null, o)
+      resume: (moduleId) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
+      manifest: () => get("/api/agent/modules", o),
+      enable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/enable`, null, o),
+      disable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/disable`, null, o)
     },
     // /api/agent/booking/* — booking module; Bearer haszno_… required
     booking: {
@@ -2807,7 +2860,10 @@ function createLegacyClient(opts) {
       listMy: () => get("/api/shop/modules/my", o),
       activate: (moduleId) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
       cancel: (moduleId) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
-      resume: (moduleId) => post(`/api/shop/modules/${moduleId}/resume`, null, o)
+      resume: (moduleId) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
+      manifest: () => get("/api/agent/modules", o),
+      enable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/enable`, null, o),
+      disable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/disable`, null, o)
     },
     // booking.* requires a shop token (haszno_…). All /api/agent/booking/* routes
     // use requireBearerToken and do not accept x-api-key or Basic credentials.
