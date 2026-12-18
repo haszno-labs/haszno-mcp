@@ -2128,8 +2128,13 @@ function registerModulesTools(server, client) {
     },
     async (args) => {
       const view = await client.modules.manifest();
-      const out = args.moduleId ? (view?.modules ?? []).find((m) => m.id === args.moduleId) ?? { error: `Module ${args.moduleId} is not in the manifest the server returned.` } : view;
-      return { content: [{ type: "text", text: JSON.stringify(out, null, 2) }] };
+      if (!args.moduleId) return { content: [{ type: "text", text: JSON.stringify(view, null, 2) }] };
+      const found = Array.isArray(view?.modules) ? view.modules.find((m) => m.id === args.moduleId) : void 0;
+      if (!found) {
+        const error = Array.isArray(view?.modules) ? `Module ${args.moduleId} is not in the manifest the server returned.` : "The server returned a manifest without a modules list.";
+        return { content: [{ type: "text", text: JSON.stringify({ error }, null, 2) }], isError: true };
+      }
+      return { content: [{ type: "text", text: JSON.stringify(found, null, 2) }] };
     }
   );
   server.registerTool(

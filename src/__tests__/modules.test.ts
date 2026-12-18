@@ -48,7 +48,9 @@ describe('agent module tools', () => {
     const { call } = setup()
     expect(JSON.parse((await call('haszno_modules_manifest')).content[0]!.text)).toMatchObject({ nextStep: 'go' })
     expect(JSON.parse((await call('haszno_modules_manifest', { moduleId: 'webshop' })).content[0]!.text)).toMatchObject({ id: 'webshop', on: true })
-    expect(JSON.parse((await call('haszno_modules_manifest', { moduleId: 'fitness' })).content[0]!.text)).toHaveProperty('error')
+    const missing = await call('haszno_modules_manifest', { moduleId: 'fitness' }) as ToolResult & { isError?: boolean }
+    expect(missing.isError).toBe(true)
+    expect(JSON.parse(missing.content[0]!.text)).toHaveProperty('error')
   })
 
   it('enable calls the agent API', async () => {
