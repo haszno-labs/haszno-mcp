@@ -230,6 +230,14 @@ haszno_propose_action({
 
 > **Requires a shop token** (`haszno_…`). Applying sends the user's stored CV and contact data to the advertiser — it is a write action in the user's name. Apply only to jobs that genuinely match the user's profile; never mass-apply; respect the 20/day cap; report every application back to the user. CV content and applicants' personal data are sensitive — do not share with other services or logs.
 
+**Job board (any Haszno API token; postings from LinkedIn, Himalayas, arbeitnow, …)**
+- `haszno_jobs_search` — search live postings: location (countries, remote), salary (original currency + HUF estimate), Haszno Trust Score (score, level, scam warning); filters q, country, remote, sector, withSalary, posted, trust/minTrust, sort
+- `haszno_job_get` — one posting with its description and the trust-score breakdown
+- `haszno_job_apply_packet` — the signed-in user's profile, saved cover letter and CV metadata, to fill the form on the posting's own site (e.g. Claude Code or Codex with a browser tool); the CV file comes from `haszno_shop_job_cv_get`
+- `haszno_job_form_answers` — AI answers for the employer form's fields from the user's profile and CV (Állás Plusz)
+- `haszno_job_report_application` — record the application as `kitoltve` or `bekuldve` (write token; only after the site confirmed it)
+- `haszno_job_external_applications` — the user's applications to board postings
+
 **Job-seeker (applicant) side**
 - `haszno_shop_job_profile_get` — get the authenticated user's job-seeker profile (or null if none)
 - `haszno_shop_job_profile_save` — create or update the job-seeker profile; consent must be true; autoApply only on explicit user request

@@ -29,6 +29,7 @@ import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { get, post, put, patch, del, type HttpOptions, SHOP_TOKEN_PREFIX } from '../client/http.js'
 import { HasznoApiError } from '../client/error.js'
+import { registerExternalJobTools } from './external-jobs.js'
 
 // ── Shared helpers ─────────────────────────────────────────────────────────────
 
@@ -244,6 +245,8 @@ export function registerJobTools(
   if (flags.remote) {
     opts = { ...opts, noEnvFallback: true }
   }
+
+  registerExternalJobTools(server, opts)
 
   // The API validates sectors against its taxonomy, which grows; haszno_shop_job_profile_sectors lists the current set.
   const SECTOR_HINT =
@@ -639,7 +642,8 @@ export function registerJobTools(
         '(autoApply). If the API returns auto_apply_disabled (403), stop and tell the user how to enable it ' +
         'at https://haszno.com/shop/oneletrajzom. Never try to work around this.\n' +
         '- The agent may set autoApply via haszno_shop_job_profile_save ONLY when the user explicitly asks.\n' +
-        '- External remote jobs (Himalayas/Jobicy feed) cannot be applied to through Haszno.\n' +
+        '- Job-board postings (LinkedIn, Himalayas, arbeitnow… — haszno_jobs_search) are applied to on their own site: ' +
+        'use haszno_job_apply_packet and haszno_job_report_application instead.\n' +
         'POST /api/v1/shop/ads/{adId}/applications → 201 { application }.',
       inputSchema: {
         adId: z.number().int().positive().describe('ID of the Haszno job-offer ad to apply to'),

@@ -1,6 +1,6 @@
 // src/tools/shop.ts
 import * as fs2 from "fs";
-import { z as z2 } from "zod";
+import { z as z3 } from "zod";
 
 // src/client/error.ts
 var HasznoApiError = class extends Error {
@@ -123,10 +123,10 @@ async function request(method, path2, body, opts) {
       let code;
       let requestId = response.headers.get("x-request-id") ?? void 0;
       try {
-        const json3 = await response.json();
-        if (json3.error) message = json3.error;
-        if (json3.code) code = json3.code;
-        if (json3.requestId) requestId = json3.requestId;
+        const json4 = await response.json();
+        if (json4.error) message = json4.error;
+        if (json4.code) code = json4.code;
+        if (json4.requestId) requestId = json4.requestId;
       } catch {
       }
       throw new HasznoApiError(response.status, message, code, requestId);
@@ -158,8 +158,178 @@ function del(path2, opts) {
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
+import { z as z2 } from "zod";
+
+// src/tools/external-jobs.ts
 import { z } from "zod";
 function json(value) {
+  return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
+}
+function fail(e, context, opts = {}) {
+  let text = `${context}: ${String(e)}`;
+  if (e instanceof HasznoApiError) {
+    const hint = e.code === "no_profile" ? " \u2014 el\u0151bb kell \xE1ll\xE1sprofil: haszno_shop_job_profile_save, majd haszno_shop_job_cv_upload (a felhaszn\xE1l\xF3 adataival \xE9s j\xF3v\xE1hagy\xE1s\xE1val)." : e.code === "plan_required" ? " \u2014 az AI-\u0171rlapkit\xF6lt\xE9s a Haszno \xC1ll\xE1s Plusz r\xE9sze; a felhaszn\xE1l\xF3 a haszno.com-on v\xE1laszthat csomagot." : e.status === 401 ? " \u2014 Haszno API-kulcs kell (haszno_\u2026 token)." : e.status === 403 && opts.write ? " \u2014 \xEDr\xE1si m\u0171velethez \xEDr\xE1si jog\xFA token kell (scope: write), ha a hiba nem m\xE1st mond." : e.status === 410 ? " \u2014 az \xE1ll\xE1s lej\xE1rt, keress m\xE1sikat." : e.status === 429 ? " \u2014 t\xFAl sok k\xE9r\xE9s, pr\xF3b\xE1ld \xFAjra k\xE9s\u0151bb." : "";
+    const meta = [e.code ? `code: ${e.code}` : "", e.requestId ? `requestId: ${e.requestId}` : ""].filter(Boolean).join(", ");
+    text = `${context}: [${e.status}] ${e.message}${hint}${meta ? ` (${meta})` : ""}`;
+  }
+  return { content: [{ type: "text", text }], isError: true };
+}
+var SECTORS = "it, ertekesites, ugyfelszolgalat, adminisztracio, penzugy, marketing, vendeglatas, epitoipar, gyartas, logisztika, egeszsegugy, oktatas, mezogazdasag, szepsegipar, ai, mernok, menedzsment, jog, forditas, takaritas, egyeb";
+function registerExternalJobTools(server, opts) {
+  server.registerTool(
+    "haszno_jobs_search",
+    {
+      title: "Search Haszno job postings",
+      description: "Searches the Haszno job board (haszno.com/hu/allasok: ~20k live postings from LinkedIn, Himalayas, arbeitnow, \u2026). Each item: id, title, company, location {text, countries (ISO2), regions, worldwide, remote}, salary {min, max, currency, period, hufMin, hufMax} or null when the posting shows no pay, trust {score 0\u2013100, level high(80\u2013100)/medium(55\u201379)/low(0\u201354), warning (scam signals)}, sector, employment, postedAt, source, sourceUrl (where the application is submitted), hasznoUrl, applyCount. Any Haszno API token works (read scope is enough). Postings come from public sources: check trust.warning before recommending one. GET /api/v1/shop/agent/jobs",
+      inputSchema: {
+        q: z.string().max(200).optional().describe("Text in the job title or company name"),
+        country: z.string().regex(/^[A-Za-z]{2}$/).optional().describe("ISO2 country code, e.g. HU, SK, DE. Worldwide postings also match."),
+        remote: z.boolean().optional().describe("Only remote postings"),
+        sector: z.string().regex(/^[a-z_]{2,30}$/).optional().describe(`Field (szakter\xFClet): ${SECTORS}`),
+        employment: z.string().max(40).optional().describe("Employment type as on the board, e.g. full_time, part_time, contract"),
+        withSalary: z.boolean().optional().describe("Only postings that state pay"),
+        posted: z.enum(["24h", "3d", "7d", "30d"]).optional().describe("Posted within"),
+        trust: z.enum(["high", "medium", "low"]).optional().describe("Haszno Trust Score level"),
+        minTrust: z.number().int().min(0).max(100).optional().describe("Minimum Haszno Trust Score"),
+        sort: z.enum(["recent", "salary_desc", "trust_desc"]).optional().describe("Order (default: newest first)"),
+        page: z.number().int().min(1).max(1e3).optional(),
+        pageSize: z.number().int().min(1).max(50).optional().describe("Results per page (default 20, max 50)")
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true }
+    },
+    async (args) => {
+      try {
+        const qs = new URLSearchParams();
+        const set = (k, v) => {
+          if (v !== void 0 && v !== null && v !== "") qs.set(k, String(v));
+        };
+        set("q", args.q);
+        set("country", args.country?.toUpperCase());
+        if (args.remote) qs.set("remote", "1");
+        set("sector", args.sector);
+        set("employment", args.employment);
+        if (args.withSalary) qs.set("salary", "1");
+        set("posted", args.posted);
+        set("trust", args.trust);
+        set("minTrust", args.minTrust);
+        set("sort", args.sort);
+        set("page", args.page);
+        set("pageSize", args.pageSize);
+        const suffix = qs.toString() ? `?${qs}` : "";
+        return json(await get(`/api/v1/shop/agent/jobs${suffix}`, opts));
+      } catch (e) {
+        return fail(e, "jobs_search");
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_job_get",
+    {
+      title: "Get one Haszno job posting",
+      description: "One posting from the Haszno job board with its description, summaryHu, salary (+HUF estimate) and the Haszno Trust Score breakdown (trust.points, trust.penalties). 410 = expired. GET /api/v1/shop/agent/jobs/{id}",
+      inputSchema: { id: z.number().int().positive().describe("Job id from haszno_jobs_search") },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true }
+    },
+    async (args) => {
+      try {
+        return json(await get(`/api/v1/shop/agent/jobs/${args.id}`, opts));
+      } catch (e) {
+        return fail(e, "job_get");
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_job_apply_packet",
+    {
+      title: "Get the application packet for a job",
+      description: "For a signed-in user: their Haszno job profile (name split into first/last, e-mail, phone, headline, skills, form extras), the saved cover letter for this job, CV metadata, and whether \xC1ll\xE1s Plusz is required/active. Use it to fill the application form on the job's sourceUrl yourself (e.g. with a browser tool); download the CV with haszno_shop_job_cv_get. Haszno does not submit anything. Contains personal data: never paste it anywhere but the employer's own form. GET /api/v1/shop/jobs/autofill/packet?externalJobId=\u2026",
+      inputSchema: {
+        externalJobId: z.number().int().positive().optional().describe("Job id from haszno_jobs_search"),
+        url: z.string().url().max(2e3).optional().describe("Or the application page URL (matched to a posting when possible)")
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false }
+    },
+    async (args) => {
+      if (args.externalJobId == null && !args.url) return fail("externalJobId vagy url kell.", "job_apply_packet");
+      try {
+        const qs = new URLSearchParams();
+        if (args.externalJobId != null) qs.set("externalJobId", String(args.externalJobId));
+        if (args.url) qs.set("url", args.url);
+        return json(await get(`/api/v1/shop/jobs/autofill/packet?${qs}`, opts));
+      } catch (e) {
+        return fail(e, "job_apply_packet");
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_job_form_answers",
+    {
+      title: "AI answers for an application form",
+      description: "Send the employer form's fields (id, label, type, options, required) and get answers written from the user's profile and CV. \xC1ll\xE1s Plusz feature (402 plan_required when plans are on); 60 calls/day. Review every answer before typing it in; leave a field empty when the answer has low confidence and ask the user. POST /api/v1/shop/jobs/autofill/answers",
+      inputSchema: {
+        externalJobId: z.number().int().positive().optional(),
+        url: z.string().url().max(2e3).describe("The application page URL"),
+        pageTitle: z.string().max(200).optional(),
+        fields: z.array(z.object({
+          id: z.string().min(1).max(80),
+          label: z.string().max(300),
+          type: z.enum(["text", "textarea", "email", "tel", "url", "number", "date", "select", "radio", "checkbox"]),
+          options: z.array(z.string().max(200)).max(60).optional(),
+          required: z.boolean().optional(),
+          maxLength: z.number().int().positive().max(1e5).optional()
+        })).min(1).max(60)
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+    },
+    async (args) => {
+      try {
+        return json(await post("/api/v1/shop/jobs/autofill/answers", args, { ...opts, maxRetries: 1 }));
+      } catch (e) {
+        return fail(e, "job_form_answers", { write: true });
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_job_report_application",
+    {
+      title: "Record an application to a job",
+      description: `Records in the user's Haszno account that they applied: status "kitoltve" (form filled, not sent) or "bekuldve" (submitted). Report "bekuldve" only after the employer's site confirmed the submission, and only for applications the user asked for \u2014 never mass-apply. Needs a write-scope token. POST /api/v1/shop/jobs/autofill/applications`,
+      inputSchema: {
+        externalJobId: z.number().int().positive().optional().describe("Job id from haszno_jobs_search"),
+        url: z.string().url().max(2e3).describe("The application page URL"),
+        title: z.string().max(300).optional(),
+        company: z.string().max(200).optional(),
+        status: z.enum(["kitoltve", "bekuldve"])
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+    },
+    async (args) => {
+      try {
+        return json(await post("/api/v1/shop/jobs/autofill/applications", { ...args, via: "kozvetlen" }, { ...opts, maxRetries: 1 }));
+      } catch (e) {
+        return fail(e, "job_report_application", { write: true });
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_job_external_applications",
+    {
+      title: "List my applications to board postings",
+      description: "The user's applications to Haszno job-board postings (recorded by an agent or the Haszno Kit\xF6lt\u0151 extension): id, externalJobId, url, title, company, status (kitoltve/bekuldve), via, createdAt. GET /api/v1/shop/my/external-applications",
+      annotations: { readOnlyHint: true, destructiveHint: false }
+    },
+    async () => {
+      try {
+        return json(await get("/api/v1/shop/my/external-applications", opts));
+      } catch (e) {
+        return fail(e, "job_external_applications");
+      }
+    }
+  );
+}
+
+// src/tools/jobs.ts
+function json2(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
 }
 function mkErr(message) {
@@ -289,6 +459,7 @@ function registerJobTools(server, opts, flags = {}) {
   if (flags.remote) {
     opts = { ...opts, noEnvFallback: true };
   }
+  registerExternalJobTools(server, opts);
   const SECTOR_HINT = "Desired job sector ids, e.g. it, ai, ertekesites, ugyfelszolgalat, adminisztracio, penzugy, marketing, vendeglatas, epitoipar, gyartas, logisztika, egeszsegugy, oktatas, egyeb. Call haszno_shop_job_profile_sectors for the full current list.";
   server.registerTool(
     "haszno_shop_job_profile_get",
@@ -300,7 +471,7 @@ function registerJobTools(server, opts, flags = {}) {
     async () => {
       try {
         const result = await get("/api/v1/shop/jobs/profile", opts);
-        return json(result);
+        return json2(result);
       } catch (e) {
         return mapApiError(e, "job_profile_get");
       }
@@ -312,17 +483,17 @@ function registerJobTools(server, opts, flags = {}) {
       title: "Save / update job-seeker profile",
       description: `Creates or updates the authenticated user's job-seeker profile. On the FIRST save, consent must be true (the user consents to sharing their data with advertisers when they apply). autoApply controls whether agent (token-authenticated) applications are allowed. The agent may set autoApply ONLY when the user explicitly asks for it in the conversation. If the API returns auto_apply_disabled (403) on a later apply call, tell the user to enable "Automatikus jelentkez\xE9s \xFCgyn\xF6kkel" at https://haszno.com/shop/oneletrajzom. PUT /api/v1/shop/jobs/profile \u2192 { profile }.`,
       inputSchema: {
-        fullName: z.string().min(2).max(120).describe("Full name (2\u2013120 characters)"),
-        email: z.string().email().describe("Contact e-mail address"),
-        phone: z.string().optional().describe("Phone number (optional)"),
-        headline: z.string().max(160).optional().describe("Short professional headline (\u2264160 characters)"),
-        about: z.string().max(2e3).optional().describe("About / bio text (\u22642000 characters)"),
-        skills: z.array(z.string().max(40)).max(30).optional().describe("List of skills (up to 30 items, each \u226440 characters)"),
-        desiredSectors: z.array(z.string().min(1).max(40)).max(30).optional().describe(SECTOR_HINT),
-        consent: z.boolean().describe(
+        fullName: z2.string().min(2).max(120).describe("Full name (2\u2013120 characters)"),
+        email: z2.string().email().describe("Contact e-mail address"),
+        phone: z2.string().optional().describe("Phone number (optional)"),
+        headline: z2.string().max(160).optional().describe("Short professional headline (\u2264160 characters)"),
+        about: z2.string().max(2e3).optional().describe("About / bio text (\u22642000 characters)"),
+        skills: z2.array(z2.string().max(40)).max(30).optional().describe("List of skills (up to 30 items, each \u226440 characters)"),
+        desiredSectors: z2.array(z2.string().min(1).max(40)).max(30).optional().describe(SECTOR_HINT),
+        consent: z2.boolean().describe(
           "Must be true: confirms the user consents to sharing their profile data with advertisers when applying for jobs. Required on the first save; must stay true on subsequent saves."
         ),
-        autoApply: z.boolean().optional().describe(
+        autoApply: z2.boolean().optional().describe(
           "When true, allows agent (token-authenticated) applications on the user's behalf. Set this ONLY when the user explicitly asks to enable automatic agent applications. Default: false."
         )
       },
@@ -342,7 +513,7 @@ function registerJobTools(server, opts, flags = {}) {
         if (args.desiredSectors !== void 0) body["desiredSectors"] = args.desiredSectors;
         if (args.autoApply !== void 0) body["autoApply"] = args.autoApply;
         const result = await put("/api/v1/shop/jobs/profile", body, opts);
-        return json(result);
+        return json2(result);
       } catch (e) {
         return mapApiError(e, "job_profile_save");
       }
@@ -354,13 +525,13 @@ function registerJobTools(server, opts, flags = {}) {
       title: "Fill in the job-seeker profile (\xD6n\xE9letrajzom)",
       description: "Fills in or changes fields of the user's job-seeker profile \u2014 the page https://haszno.com/shop/oneletrajzom, which picks the new values up by itself. Only the fields you pass change; nothing else is touched. Prefer this over haszno_shop_job_profile_save, which replaces the whole profile. skills and desiredSectors replace their lists: read the profile first (haszno_shop_job_profile_get) to add to them. It never changes consent or autoApply \u2014 those stay the user's own switches on the page. Only an existing profile can be filled (404 otherwise): the user creates it and gives the data-sharing consent on the page. PATCH /api/v1/shop/jobs/profile \u2192 { profile }.",
       inputSchema: {
-        fullName: z.string().min(2).max(120).optional().describe("Full name (2\u2013120 characters)"),
-        email: z.string().email().optional().describe("Contact e-mail address"),
-        phone: z.string().max(50).nullable().optional().describe("Phone number; null clears it"),
-        headline: z.string().max(160).optional().describe('Short headline, e.g. "Frontend fejleszt\u0151, 5 \xE9v tapasztalat" (\u2264160)'),
-        about: z.string().max(2e3).optional().describe("About text in Hungarian: experience and what the user is looking for (\u22642000)"),
-        skills: z.array(z.string().min(1).max(40)).max(30).optional().describe("Skills, replaces the list (\u226430, each \u226440 characters)"),
-        desiredSectors: z.array(z.string().min(1).max(40)).max(30).optional().describe(SECTOR_HINT + " Replaces the list.")
+        fullName: z2.string().min(2).max(120).optional().describe("Full name (2\u2013120 characters)"),
+        email: z2.string().email().optional().describe("Contact e-mail address"),
+        phone: z2.string().max(50).nullable().optional().describe("Phone number; null clears it"),
+        headline: z2.string().max(160).optional().describe('Short headline, e.g. "Frontend fejleszt\u0151, 5 \xE9v tapasztalat" (\u2264160)'),
+        about: z2.string().max(2e3).optional().describe("About text in Hungarian: experience and what the user is looking for (\u22642000)"),
+        skills: z2.array(z2.string().min(1).max(40)).max(30).optional().describe("Skills, replaces the list (\u226430, each \u226440 characters)"),
+        desiredSectors: z2.array(z2.string().min(1).max(40)).max(30).optional().describe(SECTOR_HINT + " Replaces the list.")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
     },
@@ -373,7 +544,7 @@ function registerJobTools(server, opts, flags = {}) {
         if (Object.keys(body).length === 0) {
           return { content: [{ type: "text", text: "Pass at least one field to change (e.g. headline, about, skills)." }], isError: true };
         }
-        return json(await patch("/api/v1/shop/jobs/profile", body, opts));
+        return json2(await patch("/api/v1/shop/jobs/profile", body, opts));
       } catch (e) {
         return mapApiError(e, "job_profile_update");
       }
@@ -388,7 +559,7 @@ function registerJobTools(server, opts, flags = {}) {
     },
     async () => {
       try {
-        return json(await get("/api/v1/shop/jobs/profile/sectors", opts));
+        return json2(await get("/api/v1/shop/jobs/profile/sectors", opts));
       } catch (e) {
         return mapApiError(e, "job_profile_sectors");
       }
@@ -404,7 +575,7 @@ function registerJobTools(server, opts, flags = {}) {
     async () => {
       try {
         const result = await del("/api/v1/shop/jobs/profile", opts);
-        return json(result);
+        return json2(result);
       } catch (e) {
         return mapApiError(e, "job_profile_delete");
       }
@@ -419,7 +590,7 @@ function registerJobTools(server, opts, flags = {}) {
         annotations: { readOnlyHint: true, destructiveHint: false }
       },
       async () => {
-        return json({
+        return json2({
           notice: "Remote MCP mode: az \xF6n\xE9letrajz nem t\xF6lthet\u0151 le b\xE1jtonk\xE9nt a hosted MCP v\xE9gponton kereszt\xFCl. A PDF megtekint\xE9s\xE9hez nyisd meg a profil oldalt: https://haszno.com/shop/oneletrajzom"
         });
       }
@@ -431,7 +602,7 @@ function registerJobTools(server, opts, flags = {}) {
         title: "Download own CV to a local file",
         description: "Downloads the authenticated user's own CV PDF to a local file. Provide savePath for the destination (e.g. /tmp/my-cv.pdf). If savePath is omitted, the file is saved to the system temp directory. Returns the saved file path and size. CV content is personal data \u2014 do not paste it into other services or logs. GET /api/v1/shop/jobs/profile/cv \u2192 PDF (binary).",
         inputSchema: {
-          savePath: z.string().optional().describe("Absolute path where the PDF will be saved (e.g. /tmp/my-cv.pdf). Defaults to a temp file.")
+          savePath: z2.string().optional().describe("Absolute path where the PDF will be saved (e.g. /tmp/my-cv.pdf). Defaults to a temp file.")
         },
         annotations: { readOnlyHint: true, destructiveHint: false }
       },
@@ -444,7 +615,7 @@ function registerJobTools(server, opts, flags = {}) {
           } catch (e) {
             return mkErr(`job_cv_get: Nem siker\xFClt menteni a f\xE1jlt (${dest}): ${String(e)}`);
           }
-          return json({ savedPath: dest, sizeBytes: pdfBuffer.length });
+          return json2({ savedPath: dest, sizeBytes: pdfBuffer.length });
         } catch (e) {
           return mapApiError(e, "job_cv_get");
         }
@@ -458,8 +629,8 @@ function registerJobTools(server, opts, flags = {}) {
         title: "Upload CV (remote mode \u2014 base64 only)",
         description: "Uploads a PDF CV for the authenticated user's job-seeker profile. Remote MCP mode: only base64-encoded PDF data is accepted. The PDF must start with the %PDF- magic bytes. Maximum size: 4 MB. A profile with consent:true must already exist (create one with haszno_shop_job_profile_save first). Returns { profile } with updated cvFileName, cvSize, cvUpdatedAt. CV content is personal data \u2014 do not paste it into other services or logs.",
         inputSchema: {
-          base64: z.string().describe("Base64-encoded PDF data (without the data: URI prefix)."),
-          fileName: z.string().min(1).max(255).describe('File name for the CV (e.g. "cv.pdf").')
+          base64: z2.string().describe("Base64-encoded PDF data (without the data: URI prefix)."),
+          fileName: z2.string().min(1).max(255).describe('File name for the CV (e.g. "cv.pdf").')
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
       },
@@ -484,7 +655,7 @@ function registerJobTools(server, opts, flags = {}) {
             { "X-File-Name": encodeURIComponent(args.fileName) },
             opts
           );
-          return json(result);
+          return json2(result);
         } catch (e) {
           return mapApiError(e, "cv_upload");
         }
@@ -497,9 +668,9 @@ function registerJobTools(server, opts, flags = {}) {
         title: "Upload CV (local or base64)",
         description: `Uploads a PDF CV for the authenticated user's job-seeker profile. Provide either an absolute local file path ("filePath") OR base64-encoded data ("base64" + "fileName"). The PDF must start with the %PDF- magic bytes. Maximum size: 4 MB. A profile with consent:true must already exist (create one with haszno_shop_job_profile_save first). Returns { profile } with updated cvFileName, cvSize, cvUpdatedAt. CV content is personal data \u2014 do not paste it into other services or logs.`,
         inputSchema: {
-          filePath: z.string().optional().describe("Absolute path to a local PDF file (e.g. /home/user/cv.pdf). Provide this OR base64/fileName."),
-          base64: z.string().optional().describe("Base64-encoded PDF data (without the data: URI prefix). Provide together with fileName."),
-          fileName: z.string().min(1).max(255).optional().describe('File name for the CV when using base64 (e.g. "cv.pdf"). Also used as the display name when filePath is provided.')
+          filePath: z2.string().optional().describe("Absolute path to a local PDF file (e.g. /home/user/cv.pdf). Provide this OR base64/fileName."),
+          base64: z2.string().optional().describe("Base64-encoded PDF data (without the data: URI prefix). Provide together with fileName."),
+          fileName: z2.string().min(1).max(255).optional().describe('File name for the CV when using base64 (e.g. "cv.pdf"). Also used as the display name when filePath is provided.')
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
       },
@@ -541,7 +712,7 @@ function registerJobTools(server, opts, flags = {}) {
             { "X-File-Name": encodeURIComponent(displayName) },
             opts
           );
-          return json(result);
+          return json2(result);
         } catch (e) {
           return mapApiError(e, "cv_upload");
         }
@@ -554,7 +725,7 @@ function registerJobTools(server, opts, flags = {}) {
       title: "Get job matches for my profile",
       description: "Returns active Haszno job-offer ads scored against the authenticated user's profile. Excludes the user's own ads and ads already applied to. Each match includes: adId, title, sector, employment, workMode, location, wage, wagePeriod, wageType, excerpt, score (match score), matchedSkills, url (/shop/hirdetes/<id>), createdAt. Requires a profile to be set up first (haszno_shop_job_profile_save). GET /api/v1/shop/jobs/matches?limit=\u2026",
       inputSchema: {
-        limit: z.number().int().min(1).max(50).optional().describe("Number of matches to return (1\u201350, default 20)")
+        limit: z2.number().int().min(1).max(50).optional().describe("Number of matches to return (1\u201350, default 20)")
       },
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
@@ -564,7 +735,7 @@ function registerJobTools(server, opts, flags = {}) {
         if (args.limit != null) qs.set("limit", String(args.limit));
         const suffix = qs.toString() ? `?${qs}` : "";
         const result = await get(`/api/v1/shop/jobs/matches${suffix}`, opts);
-        return json(result);
+        return json2(result);
       } catch (e) {
         return mapApiError(e, "job_matches");
       }
@@ -583,11 +754,11 @@ Product rules:
 - Report every application made back to the user.
 - Token (agent) applications only work after the user has enabled "Automatikus jelentkez\xE9s \xFCgyn\xF6kkel" (autoApply). If the API returns auto_apply_disabled (403), stop and tell the user how to enable it at https://haszno.com/shop/oneletrajzom. Never try to work around this.
 - The agent may set autoApply via haszno_shop_job_profile_save ONLY when the user explicitly asks.
-- External remote jobs (Himalayas/Jobicy feed) cannot be applied to through Haszno.
+- Job-board postings (LinkedIn, Himalayas, arbeitnow\u2026 \u2014 haszno_jobs_search) are applied to on their own site: use haszno_job_apply_packet and haszno_job_report_application instead.
 POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
       inputSchema: {
-        adId: z.number().int().positive().describe("ID of the Haszno job-offer ad to apply to"),
-        message: z.string().max(2e3).optional().describe("Optional cover message to the advertiser (\u22642000 characters)")
+        adId: z2.number().int().positive().describe("ID of the Haszno job-offer ad to apply to"),
+        message: z2.string().max(2e3).optional().describe("Optional cover message to the advertiser (\u22642000 characters)")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
     },
@@ -596,7 +767,7 @@ POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
         const body = {};
         if (args.message !== void 0) body["message"] = args.message;
         const result = await post(`/api/v1/shop/ads/${args.adId}/applications`, body, opts);
-        return json(result);
+        return json2(result);
       } catch (e) {
         return mapApplyError(e, args.adId);
       }
@@ -612,7 +783,7 @@ POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
     async () => {
       try {
         const result = await get("/api/v1/shop/my/applications", opts);
-        return json(result);
+        return json2(result);
       } catch (e) {
         return mapApiError(e, "job_my_applications");
       }
@@ -624,14 +795,14 @@ POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
       title: "Withdraw a job application",
       description: "Withdraws (cancels) a previously submitted job application. POST /api/v1/shop/my/applications/{id}/withdraw \u2192 { application }. The application status will reflect the withdrawal.",
       inputSchema: {
-        id: z.number().int().positive().describe("Application ID (from haszno_shop_job_my_applications)")
+        id: z2.number().int().positive().describe("Application ID (from haszno_shop_job_my_applications)")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
     },
     async (args) => {
       try {
         const result = await post(`/api/v1/shop/my/applications/${args.id}/withdraw`, {}, opts);
-        return json(result);
+        return json2(result);
       } catch (e) {
         return mapApiError(e, "job_withdraw");
       }
@@ -643,8 +814,8 @@ POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
       title: "List applicants for my job ads",
       description: `Returns applications received for the authenticated user's job-offer ads. Filter by adId to see applicants for a specific ad, or by status to narrow results. Each item includes: id, adId, adTitle, name, email, phone, headline, message, status, employerNote, via ("web"|"agent"), hasCv, cvFileName, cvSize, createdAt, readAt, withdrawnAt, statusChangedAt. Also returns counts: { total, unread }. CV content and applicants' personal data (name, email, phone) are sensitive \u2014 do not paste them into other services or logs. GET /api/v1/shop/my/job-applications?adId=&status= \u2192 { items: ReceivedApplication[], counts }.`,
       inputSchema: {
-        adId: z.number().int().positive().optional().describe("Filter by a specific job ad ID"),
-        status: z.string().optional().describe('Filter by application status (e.g. "uj", "megnezve", "behivva", "elutasitva", "felveve")')
+        adId: z2.number().int().positive().optional().describe("Filter by a specific job ad ID"),
+        status: z2.string().optional().describe('Filter by application status (e.g. "uj", "megnezve", "behivva", "elutasitva", "felveve")')
       },
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
@@ -655,7 +826,7 @@ POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
         if (args.status) qs.set("status", args.status);
         const suffix = qs.toString() ? `?${qs}` : "";
         const result = await get(`/api/v1/shop/my/job-applications${suffix}`, opts);
-        return json(result);
+        return json2(result);
       } catch (e) {
         return mapApiError(e, "job_applicants_list");
       }
@@ -667,9 +838,9 @@ POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
       title: "Update the status or note on an applicant",
       description: 'Updates the status and/or employer note on a received job application (advertiser side). Status values: "uj" (new), "megnezve" (seen), "behivva" (invited to interview), "elutasitva" (rejected), "felveve" (hired). employerNote is a private note visible only to the advertiser (\u22642000 characters). PATCH /api/v1/shop/my/job-applications/{id} \u2192 { application }.',
       inputSchema: {
-        id: z.number().int().positive().describe("Application ID (from haszno_shop_job_applicants_list)"),
-        status: z.enum(["uj", "megnezve", "behivva", "elutasitva", "felveve"]).optional().describe("New application status"),
-        employerNote: z.string().max(2e3).optional().describe("Private employer note (\u22642000 characters, visible only to you)")
+        id: z2.number().int().positive().describe("Application ID (from haszno_shop_job_applicants_list)"),
+        status: z2.enum(["uj", "megnezve", "behivva", "elutasitva", "felveve"]).optional().describe("New application status"),
+        employerNote: z2.string().max(2e3).optional().describe("Private employer note (\u22642000 characters, visible only to you)")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
     },
@@ -682,7 +853,7 @@ POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
           return mkErr("job_applicant_update: Adj meg legal\xE1bb egyet: status vagy employerNote.");
         }
         const result = await patch(`/api/v1/shop/my/job-applications/${args.id}`, body, opts);
-        return json(result);
+        return json2(result);
       } catch (e) {
         return mapApiError(e, "job_applicant_update");
       }
@@ -695,12 +866,12 @@ POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
         title: "Download applicant CV (remote mode)",
         description: "Remote MCP mode: the applicant's CV cannot be streamed as bytes through the hosted MCP endpoint. To view or download the CV, open the application in the Haszno advertiser panel: https://haszno.com/shop/palyazatok. CV content and applicants' personal data are sensitive \u2014 do not share them with other services.",
         inputSchema: {
-          id: z.number().int().positive().describe("Application ID (from haszno_shop_job_applicants_list)")
+          id: z2.number().int().positive().describe("Application ID (from haszno_shop_job_applicants_list)")
         },
         annotations: { readOnlyHint: true, destructiveHint: false }
       },
       async () => {
-        return json({
+        return json2({
           notice: "Remote MCP mode: a p\xE1ly\xE1z\xF3 \xF6n\xE9letrajza nem t\xF6lthet\u0151 le b\xE1jtonk\xE9nt a hosted MCP v\xE9gponton kereszt\xFCl. A PDF megtekint\xE9s\xE9hez nyisd meg a hirdet\u0151fel\xFCletet: https://haszno.com/shop/palyazatok"
         });
       }
@@ -712,8 +883,8 @@ POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
         title: "Download applicant CV to a local file",
         description: "Downloads a job applicant's CV PDF to a local file (advertiser side). Provide savePath for the destination (e.g. /tmp/applicant-cv.pdf). If savePath is omitted, the file is saved to the system temp directory. Returns the saved file path and size. CV content and applicants' personal data are sensitive \u2014 do not paste them into other services or logs. GET /api/v1/shop/my/job-applications/{id}/cv \u2192 PDF (binary).",
         inputSchema: {
-          id: z.number().int().positive().describe("Application ID (from haszno_shop_job_applicants_list)"),
-          savePath: z.string().optional().describe("Absolute path where the PDF will be saved (e.g. /tmp/cv.pdf). Defaults to a temp file.")
+          id: z2.number().int().positive().describe("Application ID (from haszno_shop_job_applicants_list)"),
+          savePath: z2.string().optional().describe("Absolute path where the PDF will be saved (e.g. /tmp/cv.pdf). Defaults to a temp file.")
         },
         annotations: { readOnlyHint: true, destructiveHint: false }
       },
@@ -726,7 +897,7 @@ POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
           } catch (e) {
             return mkErr(`job_applicant_cv_download: Nem siker\xFClt menteni a f\xE1jlt (${dest}): ${String(e)}`);
           }
-          return json({ savedPath: dest, sizeBytes: pdfBuffer.length });
+          return json2({ savedPath: dest, sizeBytes: pdfBuffer.length });
         } catch (e) {
           return mapApiError(e, "job_applicant_cv_download");
         }
@@ -736,7 +907,7 @@ POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
 }
 
 // src/tools/shop.ts
-function json2(value) {
+function json3(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
 }
 function mkErr2(message) {
@@ -818,7 +989,7 @@ function registerShopTools(server, opts, flags = {}) {
     async () => {
       try {
         const result = await get("/api/v1/shop/taxonomy", opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "list_categories");
       }
@@ -830,16 +1001,16 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Search public ads",
       description: 'Searches the public Haszno Hirdet\xE9si Piact\xE9r (marketplace) for second-hand ads. Returns a paginated list of ads including their id, title, priceGross (HUF), status, images, and a "reserved" flag (true when an accepted reservation exists for the ad). The Shop is free \u2014 no fees for browsing or contacting sellers. Filter by category with cat (category key string from haszno_shop_list_categories), full-text search with q, price range with min/max (HUF). Sort: "uj" (newest, default), "ar_nov" (price ascending), "ar_csokk" (price descending).',
       inputSchema: {
-        q: z2.string().optional().describe("Full-text search query"),
-        cat: z2.string().optional().describe('Filter by category key (e.g. "auto", "elektronika")'),
-        sub: z2.string().optional().describe('Filter by subcategory key (e.g. "szemelyauto")'),
-        min: z2.number().int().min(0).optional().describe("Minimum price in HUF gross"),
-        max: z2.number().int().min(0).optional().describe("Maximum price in HUF gross"),
-        county: z2.string().optional().describe("Filter by county name (from taxonomy counties list)"),
-        city: z2.string().optional().describe("Filter by city name"),
-        cond: z2.enum(["uj", "ujszeru", "hasznalt", "serult"]).optional().describe("Product condition filter"),
-        sort: z2.enum(["uj", "ar_nov", "ar_csokk"]).optional().describe('"uj" (newest), "ar_nov" (price asc), "ar_csokk" (price desc)'),
-        page: z2.number().int().min(1).optional().describe("Page number (default 1, page size 24)")
+        q: z3.string().optional().describe("Full-text search query"),
+        cat: z3.string().optional().describe('Filter by category key (e.g. "auto", "elektronika")'),
+        sub: z3.string().optional().describe('Filter by subcategory key (e.g. "szemelyauto")'),
+        min: z3.number().int().min(0).optional().describe("Minimum price in HUF gross"),
+        max: z3.number().int().min(0).optional().describe("Maximum price in HUF gross"),
+        county: z3.string().optional().describe("Filter by county name (from taxonomy counties list)"),
+        city: z3.string().optional().describe("Filter by city name"),
+        cond: z3.enum(["uj", "ujszeru", "hasznalt", "serult"]).optional().describe("Product condition filter"),
+        sort: z3.enum(["uj", "ar_nov", "ar_csokk"]).optional().describe('"uj" (newest), "ar_nov" (price asc), "ar_csokk" (price desc)'),
+        page: z3.number().int().min(1).optional().describe("Page number (default 1, page size 24)")
       },
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
@@ -858,7 +1029,7 @@ function registerShopTools(server, opts, flags = {}) {
         if (args.page != null) qs.set("page", String(args.page));
         const suffix = qs.toString() ? `?${qs}` : "";
         const result = await get(`/api/v1/shop/ads${suffix}`, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "search_ads");
       }
@@ -870,14 +1041,14 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Get a single ad",
       description: 'Fetches the full detail of a Haszno marketplace ad by its ID. Returns all fields including images, attributes (attrs), seller info, and the "reserved" flag (true when an accepted reservation exists). The Shop is free \u2014 browsing and contacting sellers costs nothing.',
       inputSchema: {
-        id: z2.number().int().min(1).describe("Ad ID")
+        id: z3.number().int().min(1).describe("Ad ID")
       },
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
     async (args) => {
       try {
         const result = await get(`/api/v1/shop/ads/${args.id}`, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "get_ad");
       }
@@ -889,9 +1060,9 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Get a suggested price hint",
       description: "Returns a suggested asking price range (p25\u2013p75 percentile) for a category, based on at least 5 distinct sellers' active listings. Returns null when there is not enough data. Use this before calling haszno_shop_create_ad to set a realistic priceGross. Pass cat (category key from haszno_shop_list_categories) and optionally sub (subcategory key).",
       inputSchema: {
-        cat: z2.string().describe('Category key (e.g. "auto", "elektronika") from haszno_shop_list_categories'),
-        sub: z2.string().optional().describe("Subcategory key to narrow the hint"),
-        q: z2.string().optional().describe("Item description or keywords (accepted but ignored by the server)")
+        cat: z3.string().describe('Category key (e.g. "auto", "elektronika") from haszno_shop_list_categories'),
+        sub: z3.string().optional().describe("Subcategory key to narrow the hint"),
+        q: z3.string().optional().describe("Item description or keywords (accepted but ignored by the server)")
       },
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
@@ -902,7 +1073,7 @@ function registerShopTools(server, opts, flags = {}) {
         if (args.sub) qs.set("sub", args.sub);
         if (args.q) qs.set("q", args.q);
         const result = await get(`/api/v1/shop/assist/price-hint?${qs}`, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "price_hint");
       }
@@ -918,7 +1089,7 @@ function registerShopTools(server, opts, flags = {}) {
     async () => {
       try {
         const result = await get("/api/v1/shop/my/ads", opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "list_my_ads");
       }
@@ -930,9 +1101,9 @@ function registerShopTools(server, opts, flags = {}) {
       title: "List inquiries on my ads",
       description: "Returns messages/questions sent to your ads by potential buyers. Optionally filter by adId to see inquiries for a specific ad. Pagination: use limit (1\u2013200, default 50) and offset (default 0). Requires authentication.",
       inputSchema: {
-        adId: z2.number().int().min(1).optional().describe("Filter by a specific ad ID"),
-        limit: z2.number().int().min(1).max(200).optional().describe("Page size (default 50, max 200)"),
-        offset: z2.number().int().min(0).optional().describe("Skip this many items (default 0)")
+        adId: z3.number().int().min(1).optional().describe("Filter by a specific ad ID"),
+        limit: z3.number().int().min(1).max(200).optional().describe("Page size (default 50, max 200)"),
+        offset: z3.number().int().min(0).optional().describe("Skip this many items (default 0)")
       },
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
@@ -944,7 +1115,7 @@ function registerShopTools(server, opts, flags = {}) {
         if (args.offset != null) qs.set("offset", String(args.offset));
         const suffix = qs.toString() ? `?${qs}` : "";
         const result = await get(`/api/v1/shop/my/inquiries${suffix}`, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "list_inquiries");
       }
@@ -960,7 +1131,7 @@ function registerShopTools(server, opts, flags = {}) {
     async () => {
       try {
         const result = await get("/api/v1/shop/my/favorites", opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "list_favorites");
       }
@@ -972,9 +1143,9 @@ function registerShopTools(server, opts, flags = {}) {
       title: "List my reservations",
       description: `Returns reservations for the authenticated user. Use role="buyer" (default) to list reservations YOU placed on other people's ads. Use role="seller" to list reservations buyers placed on YOUR ads. Status values: "fuggoben" (pending), "elfogadva" (accepted), "elutasitva" (declined/auto-declined), "visszavonva" (cancelled by buyer), "teljesitve" (completed), "lejart" (hold expired). Contact fields (phone, email) are only filled in when status is "elfogadva" or "teljesitve". Price negotiation fields: offerPriceGross (buyer's last offer), counterPriceGross (seller's active counter-offer, null when none), agreedPriceGross (the mutually agreed price set at acceptance). After a reservation is "teljesitve", both parties can leave a review with haszno_shop_review. Reserving is not paying \u2014 payment and handover happen directly between buyer and seller.`,
       inputSchema: {
-        role: z2.enum(["buyer", "seller"]).optional().describe('Whose perspective: "buyer" (default) or "seller"'),
-        status: z2.string().optional().describe("Filter by reservation status"),
-        page: z2.number().int().min(1).optional().describe("Page number (default 1)")
+        role: z3.enum(["buyer", "seller"]).optional().describe('Whose perspective: "buyer" (default) or "seller"'),
+        status: z3.string().optional().describe("Filter by reservation status"),
+        page: z3.number().int().min(1).optional().describe("Page number (default 1)")
       },
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
@@ -986,7 +1157,7 @@ function registerShopTools(server, opts, flags = {}) {
         if (args.page != null) qs.set("page", String(args.page));
         const suffix = qs.toString() ? `?${qs}` : "";
         const result = await get(`/api/v1/shop/my/reservations${suffix}`, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "list_reservations");
       }
@@ -1026,7 +1197,7 @@ function registerShopTools(server, opts, flags = {}) {
     }
     try {
       const result = await uploadRawBinary("/api/v1/shop/images", buffer, mime, opts);
-      return json2(result);
+      return json3(result);
     } catch (e) {
       return mapApiError2(e, "upload_image");
     }
@@ -1038,10 +1209,10 @@ function registerShopTools(server, opts, flags = {}) {
         title: "Upload an ad image (remote mode \u2014 base64 only)",
         description: `Uploads an image for use in a Haszno marketplace ad. Remote MCP mode: only base64-encoded image data is accepted \u2014 filePath is not available because the server cannot access the client's local filesystem. Provide base64-encoded image data together with its MIME type. Returns an object with "id" (numeric image ID) and "url" (path like /api/shop/images/<id>). \u2014 Pass url in the "images" array of haszno_shop_create_ad or haszno_shop_update_ad. \u2014 Pass id in the "imageIds" array of haszno_shop_suggest_from_photos. Supported MIME types: image/jpeg, image/png, image/webp. Maximum size: 700 KB.`,
         inputSchema: {
-          base64: z2.string().describe(
+          base64: z3.string().describe(
             "Base64-encoded image data (without the data: URI prefix)."
           ),
-          mimeType: z2.string().describe(
+          mimeType: z3.string().describe(
             "MIME type: image/jpeg, image/png, or image/webp."
           )
         },
@@ -1058,13 +1229,13 @@ function registerShopTools(server, opts, flags = {}) {
         title: "Upload an ad image",
         description: 'Uploads an image for use in a Haszno marketplace ad. Provide either an absolute local file path ("filePath") OR a base64-encoded image with its MIME type ("base64" + "mimeType"). Returns an object with "id" (numeric image ID) and "url" (path like /api/shop/images/<id>). \u2014 Pass url in the "images" array of haszno_shop_create_ad or haszno_shop_update_ad. \u2014 Pass id in the "imageIds" array of haszno_shop_suggest_from_photos. Supported MIME types: image/jpeg, image/png, image/webp. Maximum size: 700 KB. The Haszno Shop is free \u2014 no fees for uploading images.',
         inputSchema: {
-          filePath: z2.string().optional().describe(
+          filePath: z3.string().optional().describe(
             "Absolute path to a local image file (e.g. /home/user/photo.jpg). Provide this OR base64/mimeType."
           ),
-          base64: z2.string().optional().describe(
+          base64: z3.string().optional().describe(
             "Base64-encoded image data (without the data: URI prefix). Provide together with mimeType."
           ),
-          mimeType: z2.string().optional().describe(
+          mimeType: z3.string().optional().describe(
             "MIME type for base64 input: image/jpeg, image/png, or image/webp."
           )
         },
@@ -1111,7 +1282,7 @@ function registerShopTools(server, opts, flags = {}) {
             detectedMime,
             opts
           );
-          return json2(result);
+          return json3(result);
         } catch (e) {
           return mapApiError2(e, "upload_image");
         }
@@ -1124,7 +1295,7 @@ function registerShopTools(server, opts, flags = {}) {
       title: "AI pre-fill ad from uploaded photos",
       description: 'Sends uploaded image IDs to the Haszno AI to generate a suggested ad title, description, category, condition, and category-specific attributes. Upload images first with haszno_shop_upload_image to get the numeric "id" of each image, then pass those IDs here (1\u20133 images). The result is a suggestion only \u2014 review it before passing it to haszno_shop_create_ad. Returns error 503 when the AI feature is not enabled on this server.',
       inputSchema: {
-        imageIds: z2.array(z2.number().int().min(1)).min(1).max(3).describe(
+        imageIds: z3.array(z3.number().int().min(1)).min(1).max(3).describe(
           "Numeric image IDs from haszno_shop_upload_image (1\u20133 IDs)"
         )
       },
@@ -1133,7 +1304,7 @@ function registerShopTools(server, opts, flags = {}) {
     async (args) => {
       try {
         const result = await post("/api/v1/shop/assist/from-photos", { imageIds: args.imageIds }, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "suggest_from_photos");
       }
@@ -1145,33 +1316,33 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Post a new marketplace ad",
       description: 'Creates a new Haszno Hirdet\xE9si Piact\xE9r (marketplace) ad. This is a REAL action \u2014 the ad becomes immediately visible to all users on haszno.com. Only call this when the user has explicitly confirmed they want to post the ad. The Haszno Shop is completely free \u2014 there are no listing fees. Before calling this tool: (1) call haszno_shop_list_categories to get the category key, subcategory key, required attrs, and valid county names; (2) call haszno_shop_upload_image for each photo and collect the returned "url" values; (3) call haszno_shop_price_hint for a price suggestion. Image URLs must be in the format /api/shop/images/<id> (returned by haszno_shop_upload_image). This tool validates required category attributes before sending.',
       inputSchema: {
-        category: z2.string().describe('Category key (e.g. "auto") from haszno_shop_list_categories'),
-        subcategory: z2.string().optional().nullable().describe('Subcategory key (optional, e.g. "szemelya" for "auto")'),
-        title: z2.string().min(5).max(120).describe("Ad title (5\u2013120 characters)"),
-        description: z2.string().max(5e3).describe("Ad description (max 5000 chars)"),
-        priceGross: z2.number().int().min(1).max(2e9).nullable().describe('Asking price in HUF gross, or null for "price on request"'),
-        negotiable: z2.boolean().describe("Whether the price is negotiable"),
-        condition: z2.enum(["uj", "ujszeru", "hasznalt", "serult"]).describe(
+        category: z3.string().describe('Category key (e.g. "auto") from haszno_shop_list_categories'),
+        subcategory: z3.string().optional().nullable().describe('Subcategory key (optional, e.g. "szemelya" for "auto")'),
+        title: z3.string().min(5).max(120).describe("Ad title (5\u2013120 characters)"),
+        description: z3.string().max(5e3).describe("Ad description (max 5000 chars)"),
+        priceGross: z3.number().int().min(1).max(2e9).nullable().describe('Asking price in HUF gross, or null for "price on request"'),
+        negotiable: z3.boolean().describe("Whether the price is negotiable"),
+        condition: z3.enum(["uj", "ujszeru", "hasznalt", "serult"]).describe(
           'Product condition: "uj" (new), "ujszeru" (like new), "hasznalt" (used), "serult" (damaged)'
         ),
-        defects: z2.string().min(10).max(2e3).optional().nullable().describe(
+        defects: z3.string().min(10).max(2e3).optional().nullable().describe(
           'Description of defects or damage (minimum 10 characters). REQUIRED when condition is "hasznalt" (used) or "serult" (damaged) \u2014 the API will return HTTP 422 if this field is missing for those conditions.'
         ),
-        county: z2.string().describe("Hungarian county name from haszno_shop_list_categories counties list"),
-        city: z2.string().min(1).max(80).describe("City name"),
-        images: z2.array(z2.string()).max(10).optional().describe(
+        county: z3.string().describe("Hungarian county name from haszno_shop_list_categories counties list"),
+        city: z3.string().min(1).max(80).describe("City name"),
+        images: z3.array(z3.string()).max(10).optional().describe(
           "Image URLs from haszno_shop_upload_image (format: /api/shop/images/<id>, max 10)"
         ),
-        attrs: z2.record(z2.string(), z2.union([z2.string(), z2.number(), z2.boolean()])).optional().describe(
+        attrs: z3.record(z3.string(), z3.union([z3.string(), z3.number(), z3.boolean()])).optional().describe(
           'Category-specific attributes (e.g. { "allapot": "hasznalt", "marka": "Samsung" }). Required attributes depend on the category \u2014 call haszno_shop_list_categories to see them.'
         ),
-        contactName: z2.string().min(1).max(80).describe("Seller contact name"),
-        contactPhone: z2.string().optional().nullable().describe("Contact phone number (optional)"),
-        contactEmail: z2.string().email().describe("Seller contact e-mail address"),
-        showPhone: z2.boolean().describe("Whether to display the phone number publicly"),
-        resellable: z2.boolean().describe("Allow partner shops to list this ad in their own webshops"),
-        partnerCommissionPct: z2.number().min(0).max(30).describe("Commission % to offer partner shops (0\u201330)"),
-        confirm: z2.literal(true).describe(
+        contactName: z3.string().min(1).max(80).describe("Seller contact name"),
+        contactPhone: z3.string().optional().nullable().describe("Contact phone number (optional)"),
+        contactEmail: z3.string().email().describe("Seller contact e-mail address"),
+        showPhone: z3.boolean().describe("Whether to display the phone number publicly"),
+        resellable: z3.boolean().describe("Allow partner shops to list this ad in their own webshops"),
+        partnerCommissionPct: z3.number().min(0).max(30).describe("Commission % to offer partner shops (0\u201330)"),
+        confirm: z3.literal(true).describe(
           "Must be exactly true. This posts a real, public ad \u2014 only set this after the user confirms."
         )
       },
@@ -1205,7 +1376,7 @@ function registerShopTools(server, opts, flags = {}) {
       if (args.defects != null) body["defects"] = args.defects;
       try {
         const result = await post("/api/v1/shop/ads", body, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "create_ad");
       }
@@ -1217,24 +1388,24 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Update an existing ad",
       description: "Updates an existing Haszno marketplace ad (PUT \u2014 the server replaces the full ad). This tool first fetches the current ad values, merges in only the fields you provide, then sends the complete updated body. Only pass the fields you want to change. The ad must belong to the authenticated user. Image URLs must be in the format /api/shop/images/<id>. The Haszno Shop is free.",
       inputSchema: {
-        id: z2.number().int().min(1).describe("Ad ID to update"),
-        category: z2.string().optional().describe("Category key"),
-        subcategory: z2.string().optional().nullable(),
-        title: z2.string().min(5).max(120).optional(),
-        description: z2.string().max(5e3).optional(),
-        priceGross: z2.number().int().min(1).max(2e9).nullable().optional().describe('New asking price in HUF gross, or null for "price on request"'),
-        negotiable: z2.boolean().optional(),
-        condition: z2.enum(["uj", "ujszeru", "hasznalt", "serult"]).optional(),
-        county: z2.string().optional(),
-        city: z2.string().min(1).max(80).optional(),
-        images: z2.array(z2.string()).max(10).optional().describe("Image URLs (/api/shop/images/<id> format)"),
-        attrs: z2.record(z2.string(), z2.union([z2.string(), z2.number(), z2.boolean()])).optional(),
-        contactName: z2.string().min(1).max(80).optional(),
-        contactPhone: z2.string().optional().nullable(),
-        contactEmail: z2.string().email().optional(),
-        showPhone: z2.boolean().optional(),
-        resellable: z2.boolean().optional(),
-        partnerCommissionPct: z2.number().min(0).max(30).optional()
+        id: z3.number().int().min(1).describe("Ad ID to update"),
+        category: z3.string().optional().describe("Category key"),
+        subcategory: z3.string().optional().nullable(),
+        title: z3.string().min(5).max(120).optional(),
+        description: z3.string().max(5e3).optional(),
+        priceGross: z3.number().int().min(1).max(2e9).nullable().optional().describe('New asking price in HUF gross, or null for "price on request"'),
+        negotiable: z3.boolean().optional(),
+        condition: z3.enum(["uj", "ujszeru", "hasznalt", "serult"]).optional(),
+        county: z3.string().optional(),
+        city: z3.string().min(1).max(80).optional(),
+        images: z3.array(z3.string()).max(10).optional().describe("Image URLs (/api/shop/images/<id> format)"),
+        attrs: z3.record(z3.string(), z3.union([z3.string(), z3.number(), z3.boolean()])).optional(),
+        contactName: z3.string().min(1).max(80).optional(),
+        contactPhone: z3.string().optional().nullable(),
+        contactEmail: z3.string().email().optional(),
+        showPhone: z3.boolean().optional(),
+        resellable: z3.boolean().optional(),
+        partnerCommissionPct: z3.number().min(0).max(30).optional()
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
     },
@@ -1267,7 +1438,7 @@ function registerShopTools(server, opts, flags = {}) {
       };
       try {
         const result = await put(`/api/v1/shop/ads/${id}`, body, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "update_ad");
       }
@@ -1279,8 +1450,8 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Change ad status (pause, reactivate, or delete)",
       description: `Changes an ad's status. "szunetel" hides the ad from public search (paused); "aktiv" makes it visible again (also resets the expiry timer); "torolve" soft-deletes the ad permanently (irreversible). The ad must belong to the authenticated user.`,
       inputSchema: {
-        id: z2.number().int().min(1).describe("Ad ID"),
-        status: z2.enum(["aktiv", "szunetel", "torolve"]).describe(
+        id: z3.number().int().min(1).describe("Ad ID"),
+        status: z3.enum(["aktiv", "szunetel", "torolve"]).describe(
           '"aktiv" to show, "szunetel" to pause, "torolve" to permanently delete'
         )
       },
@@ -1289,7 +1460,7 @@ function registerShopTools(server, opts, flags = {}) {
     async (args) => {
       try {
         const result = await post(`/api/v1/shop/ads/${args.id}/status`, { status: args.status }, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "set_ad_status");
       }
@@ -1301,11 +1472,11 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Mark an ad as sold",
       description: 'Marks an ad as sold ("eladva"), removing it from public search. This is IRREVERSIBLE \u2014 a sold ad cannot be re-activated. Only call this when the user confirms the item has been sold. Side effect: all open reservations for this ad become "elutasitva" (declined). The Haszno Shop is free \u2014 there are no sales fees.',
       inputSchema: {
-        id: z2.number().int().min(1).describe("Ad ID"),
-        soldPriceGross: z2.number().int().min(1).optional().nullable().describe(
+        id: z3.number().int().min(1).describe("Ad ID"),
+        soldPriceGross: z3.number().int().min(1).optional().nullable().describe(
           "Actual sale price in HUF gross (optional, for your records)"
         ),
-        confirm: z2.literal(true).describe(
+        confirm: z3.literal(true).describe(
           "Must be exactly true. This permanently marks the ad as sold."
         )
       },
@@ -1316,7 +1487,7 @@ function registerShopTools(server, opts, flags = {}) {
         const body = {};
         if (args.soldPriceGross != null) body["soldPriceGross"] = args.soldPriceGross;
         const result = await post(`/api/v1/shop/ads/${args.id}/sold`, body, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "mark_sold");
       }
@@ -1328,14 +1499,14 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Renew / bump an ad",
       description: "Renews an ad, resetting its 60-day expiry timer and bumping it back to the top of search results. Use this for ads that are about to expire or have fallen in ranking. The Haszno Shop is free \u2014 renewal has no cost.",
       inputSchema: {
-        id: z2.number().int().min(1).describe("Ad ID to renew")
+        id: z3.number().int().min(1).describe("Ad ID to renew")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
     },
     async (args) => {
       try {
         const result = await post(`/api/v1/shop/ads/${args.id}/renew`, {}, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "renew_ad");
       }
@@ -1347,11 +1518,11 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Send an inquiry to the seller",
       description: "Sends a message or question to the seller of an ad. The seller will be notified and can respond through Haszno. Requires name, email, and message (at least 5 characters). The Haszno Shop is free.",
       inputSchema: {
-        adId: z2.number().int().min(1).describe("Ad ID to send the inquiry to"),
-        name: z2.string().min(1).max(80).describe("Your name"),
-        email: z2.string().email().describe("Your e-mail address"),
-        phone: z2.string().max(50).optional().nullable().describe("Your phone number (optional)"),
-        message: z2.string().min(5).max(2e3).describe("Your message or question for the seller (min 5 characters)")
+        adId: z3.number().int().min(1).describe("Ad ID to send the inquiry to"),
+        name: z3.string().min(1).max(80).describe("Your name"),
+        email: z3.string().email().describe("Your e-mail address"),
+        phone: z3.string().max(50).optional().nullable().describe("Your phone number (optional)"),
+        message: z3.string().min(5).max(2e3).describe("Your message or question for the seller (min 5 characters)")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
     },
@@ -1364,7 +1535,7 @@ function registerShopTools(server, opts, flags = {}) {
         };
         if (args.phone != null) body["phone"] = args.phone;
         const result = await post(`/api/v1/shop/ads/${args.adId}/inquiries`, body, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "send_inquiry");
       }
@@ -1376,8 +1547,8 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Save or remove a favorite",
       description: "Saves or removes an ad from your favorites list. Set save=true to add to favorites (PUT /favorite), save=false to remove (DELETE /favorite). The Haszno Shop is free.",
       inputSchema: {
-        adId: z2.number().int().min(1).describe("Ad ID"),
-        save: z2.boolean().describe("true to save as favorite, false to remove")
+        adId: z3.number().int().min(1).describe("Ad ID"),
+        save: z3.boolean().describe("true to save as favorite, false to remove")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
     },
@@ -1389,7 +1560,7 @@ function registerShopTools(server, opts, flags = {}) {
         } else {
           result = await del(`/api/v1/shop/ads/${args.adId}/favorite`, opts);
         }
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "set_favorite");
       }
@@ -1401,15 +1572,15 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Place a reservation on an ad",
       description: "Places a reservation on a Haszno marketplace ad. This is a REAL action visible to the seller immediately \u2014 only call this when the user has explicitly confirmed they want to reserve this item. IMPORTANT: Reserving is NOT paying. Payment and handover happen directly between buyer and seller outside Haszno \u2014 the platform only facilitates the initial contact. The Haszno Shop is completely free \u2014 no reservation fees. You may optionally include a message, a counter-offer price (offerPriceGross), and your phone number. The seller will accept or decline the reservation. Returns error 409 if you already have an open reservation for this ad.",
       inputSchema: {
-        adId: z2.number().int().min(1).describe("Ad ID to reserve"),
-        message: z2.string().max(1e3).optional().describe("Optional message to the seller (max 1000 chars)"),
-        offerPriceGross: z2.number().int().min(1).optional().describe(
+        adId: z3.number().int().min(1).describe("Ad ID to reserve"),
+        message: z3.string().max(1e3).optional().describe("Optional message to the seller (max 1000 chars)"),
+        offerPriceGross: z3.number().int().min(1).optional().describe(
           "Counter-offer price in HUF gross (optional \u2014 omit to accept the listed price)"
         ),
-        phone: z2.string().max(50).optional().describe(
+        phone: z3.string().max(50).optional().describe(
           "Your phone number (optional; revealed to the seller only if they accept)"
         ),
-        confirm: z2.literal(true).describe(
+        confirm: z3.literal(true).describe(
           "Must be exactly true. This sends a real reservation request to the seller."
         )
       },
@@ -1422,7 +1593,7 @@ function registerShopTools(server, opts, flags = {}) {
       if (args.phone) body["phone"] = args.phone;
       try {
         const result = await post(`/api/v1/shop/ads/${args.adId}/reservations`, body, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "reserve_ad");
       }
@@ -1434,8 +1605,8 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Accept or decline a reservation (seller)",
       description: `Accepts or declines a pending reservation on one of your ads (seller action). action="accept": marks the reservation as "elfogadva" (accepted); the buyer's contact details become visible to you in the reservation. action="decline": marks the reservation as "elutasitva" (declined); the ad remains active for other buyers. Response includes counterPriceGross (seller's last counter-offer if any) and agreedPriceGross (agreed price). You can also send a counter-offer first with haszno_shop_counter_offer before accepting. The Haszno Shop is free \u2014 accepting a reservation does NOT create a payment.`,
       inputSchema: {
-        id: z2.number().int().min(1).describe("Reservation ID"),
-        action: z2.enum(["accept", "decline"]).describe('"accept" or "decline"')
+        id: z3.number().int().min(1).describe("Reservation ID"),
+        action: z3.enum(["accept", "decline"]).describe('"accept" or "decline"')
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
     },
@@ -1443,7 +1614,7 @@ function registerShopTools(server, opts, flags = {}) {
       try {
         const path2 = `/api/v1/shop/my/reservations/${args.id}/${args.action}`;
         const result = await post(path2, {}, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, `respond_reservation(${args.action})`);
       }
@@ -1455,14 +1626,14 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Cancel your reservation (buyer)",
       description: 'Cancels a reservation you placed as a buyer (status becomes "visszavonva"). Only pending ("fuggoben") or accepted ("elfogadva") reservations can be cancelled. The Haszno Shop is free \u2014 cancellation has no cost.',
       inputSchema: {
-        id: z2.number().int().min(1).describe("Reservation ID to cancel")
+        id: z3.number().int().min(1).describe("Reservation ID to cancel")
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false }
     },
     async (args) => {
       try {
         const result = await post(`/api/v1/shop/my/reservations/${args.id}/cancel`, {}, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "cancel_reservation");
       }
@@ -1474,11 +1645,11 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Complete a reservation (seller)",
       description: 'Marks a reservation as completed ("teljesitve"), confirming that the item has changed hands. This is a REAL, IRREVERSIBLE action \u2014 only call it when the user confirms the sale is done. Side effects: (1) the ad status changes to "eladva" (sold) and disappears from search; (2) all other open reservations for the same ad are automatically declined. Optionally record the actual sold price (soldPriceGross) for your records \u2014 it is not shared publicly. The response includes agreedPriceGross (the mutually agreed price if the buyer accepted a counter-offer). After completion, both buyer and seller can leave a rating with haszno_shop_review (sellerRating is the aggregate of these). REMINDER: Payment and handover happen directly between buyer and seller \u2014 Haszno does not process payments. The Haszno Shop is free \u2014 no commission on completed deals.',
       inputSchema: {
-        id: z2.number().int().min(1).describe("Reservation ID"),
-        soldPriceGross: z2.number().int().min(1).optional().nullable().describe(
+        id: z3.number().int().min(1).describe("Reservation ID"),
+        soldPriceGross: z3.number().int().min(1).optional().nullable().describe(
           "Actual sale price in HUF gross (optional, for your records only)"
         ),
-        confirm: z2.literal(true).describe(
+        confirm: z3.literal(true).describe(
           "Must be exactly true. This irreversibly marks the ad as sold."
         )
       },
@@ -1489,7 +1660,7 @@ function registerShopTools(server, opts, flags = {}) {
       if (args.soldPriceGross !== void 0) body["soldPriceGross"] = args.soldPriceGross;
       try {
         const result = await post(`/api/v1/shop/my/reservations/${args.id}/complete`, body, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "complete_reservation");
       }
@@ -1501,15 +1672,15 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Send a counter-offer on a reservation (seller)",
       description: 'Seller sends a counter-offer price on a pending ("fuggoben") reservation. The buyer will be notified by e-mail and can accept it with haszno_shop_accept_counter, or ignore it and proceed normally. Can only be called on a "fuggoben" reservation that belongs to your ads. Returns the updated reservation with counterPriceGross set. The Haszno Shop is free \u2014 counter-offers carry no fee.',
       inputSchema: {
-        id: z2.number().int().min(1).describe("Reservation ID"),
-        priceGross: z2.number().int().min(1).describe("Counter-offer price in HUF gross (must be a positive integer)")
+        id: z3.number().int().min(1).describe("Reservation ID"),
+        priceGross: z3.number().int().min(1).describe("Counter-offer price in HUF gross (must be a positive integer)")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
     },
     async (args) => {
       try {
         const result = await post(`/api/v1/shop/my/reservations/${args.id}/counter`, { priceGross: args.priceGross }, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "counter_offer");
       }
@@ -1521,14 +1692,14 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Accept the seller's counter-offer (buyer)",
       description: `Buyer accepts the seller's active counter-offer on a pending ("fuggoben") reservation. After acceptance: offerPriceGross is updated to the accepted counter price, counterPriceGross is cleared. The reservation remains "fuggoben" \u2014 the seller still needs to formally accept it. Returns error 409 when there is no active counter-offer on this reservation. The Haszno Shop is free \u2014 acceptance does NOT create a payment.`,
       inputSchema: {
-        id: z2.number().int().min(1).describe("Reservation ID")
+        id: z3.number().int().min(1).describe("Reservation ID")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
     },
     async (args) => {
       try {
         const result = await post(`/api/v1/shop/my/reservations/${args.id}/accept-counter`, {}, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "accept_counter");
       }
@@ -1540,14 +1711,14 @@ function registerShopTools(server, opts, flags = {}) {
       title: "List messages on a reservation",
       description: 'Returns the message thread for a reservation. Only the buyer and the seller of that reservation may read the messages. Each message has: id, author ("buyer" or "seller"), body (free text, may contain contact details), createdAt. Messages are ordered oldest first (up to 500). Requires authentication.',
       inputSchema: {
-        id: z2.number().int().min(1).describe("Reservation ID")
+        id: z3.number().int().min(1).describe("Reservation ID")
       },
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
     async (args) => {
       try {
         const result = await get(`/api/v1/shop/my/reservations/${args.id}/messages`, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "list_messages");
       }
@@ -1559,15 +1730,15 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Send a message on a reservation",
       description: "Sends a free-text message on a reservation thread. Both the buyer and the seller of that reservation may send messages. The other party will be notified by e-mail (message excerpt only). The body may contain contact details (Haszno does not filter message content). Rate-limited to 20 messages per hour. Requires authentication.",
       inputSchema: {
-        id: z2.number().int().min(1).describe("Reservation ID"),
-        body: z2.string().min(1).max(2e3).describe("Message text (1\u20132000 characters)")
+        id: z3.number().int().min(1).describe("Reservation ID"),
+        body: z3.string().min(1).max(2e3).describe("Message text (1\u20132000 characters)")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
     },
     async (args) => {
       try {
         const result = await post(`/api/v1/shop/my/reservations/${args.id}/messages`, { body: args.body }, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "send_message");
       }
@@ -1579,10 +1750,10 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Leave a review on a completed reservation",
       description: `Leaves a review (rating 1\u20135 + optional comment) on a completed ("teljesitve") reservation. Both the buyer and the seller can each leave exactly one review per reservation. Returns error 409 when the reservation is not "teljesitve" or when already reviewed. The aggregate of a seller's received reviews forms their sellerRating. This is a REAL action \u2014 only call when the user confirms they want to submit the review. The Haszno Shop is free \u2014 reviews are voluntary.`,
       inputSchema: {
-        id: z2.number().int().min(1).describe('Reservation ID (must be "teljesitve" / completed)'),
-        rating: z2.number().int().min(1).max(5).describe("Rating from 1 (worst) to 5 (best)"),
-        comment: z2.string().max(1e3).optional().describe("Optional review comment (max 1000 characters)"),
-        confirm: z2.literal(true).describe(
+        id: z3.number().int().min(1).describe('Reservation ID (must be "teljesitve" / completed)'),
+        rating: z3.number().int().min(1).max(5).describe("Rating from 1 (worst) to 5 (best)"),
+        comment: z3.string().max(1e3).optional().describe("Optional review comment (max 1000 characters)"),
+        confirm: z3.literal(true).describe(
           "Must be exactly true. This submits a real, permanent review."
         )
       },
@@ -1593,7 +1764,7 @@ function registerShopTools(server, opts, flags = {}) {
       if (args.comment) body["comment"] = args.comment;
       try {
         const result = await post(`/api/v1/shop/my/reservations/${args.id}/review`, body, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "review");
       }
@@ -1605,15 +1776,15 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Reply to an inquiry (seller)",
       description: "Seller replies to an inquiry (question) a potential buyer sent on one of their ads. The inquirer is notified by e-mail with the reply. Only the seller who owns the ad may reply. Each inquiry can have at most ONE reply. Returns error 409 when the inquiry already has a reply. The Haszno Shop is free.",
       inputSchema: {
-        id: z2.number().int().min(1).describe("Inquiry ID (from haszno_shop_list_inquiries)"),
-        message: z2.string().min(1).max(2e3).describe("Reply message (1\u20132000 characters)")
+        id: z3.number().int().min(1).describe("Inquiry ID (from haszno_shop_list_inquiries)"),
+        message: z3.string().min(1).max(2e3).describe("Reply message (1\u20132000 characters)")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
     },
     async (args) => {
       try {
         const result = await post(`/api/v1/shop/my/inquiries/${args.id}/reply`, { message: args.message }, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "reply_inquiry");
       }
@@ -1629,7 +1800,7 @@ function registerShopTools(server, opts, flags = {}) {
     async () => {
       try {
         const result = await get("/api/v1/shop/my/saved-searches", opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "list_saved_searches");
       }
@@ -1641,17 +1812,17 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Save a search with optional e-mail alerts",
       description: "Saves a search filter set so the user can be notified by e-mail when matching new ads appear. Maximum 20 saved searches per user; returns error 422 when the cap is reached. alertEnabled defaults to true \u2014 set to false to save without notifications. The filters object accepts the same fields as haszno_shop_search_ads. Returns the created SavedSearch with its id. Requires authentication. The Haszno Shop is free.",
       inputSchema: {
-        name: z2.string().min(1).max(80).describe("Human-readable name for this saved search (max 80 chars)"),
-        filters: z2.object({
-          q: z2.string().optional().describe("Full-text search query"),
-          cat: z2.string().optional().describe("Category key"),
-          sub: z2.string().optional().describe("Subcategory key"),
-          min: z2.number().int().min(0).optional().describe("Minimum price in HUF gross"),
-          max: z2.number().int().min(0).optional().describe("Maximum price in HUF gross"),
-          county: z2.string().optional().describe("County name"),
-          cond: z2.enum(["uj", "ujszeru", "hasznalt", "serult"]).optional().describe("Product condition")
+        name: z3.string().min(1).max(80).describe("Human-readable name for this saved search (max 80 chars)"),
+        filters: z3.object({
+          q: z3.string().optional().describe("Full-text search query"),
+          cat: z3.string().optional().describe("Category key"),
+          sub: z3.string().optional().describe("Subcategory key"),
+          min: z3.number().int().min(0).optional().describe("Minimum price in HUF gross"),
+          max: z3.number().int().min(0).optional().describe("Maximum price in HUF gross"),
+          county: z3.string().optional().describe("County name"),
+          cond: z3.enum(["uj", "ujszeru", "hasznalt", "serult"]).optional().describe("Product condition")
         }).describe("Search filter criteria (same fields as haszno_shop_search_ads)"),
-        alertEnabled: z2.boolean().optional().describe("Send e-mail alerts when new matching ads appear (default true)")
+        alertEnabled: z3.boolean().optional().describe("Send e-mail alerts when new matching ads appear (default true)")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
     },
@@ -1662,7 +1833,7 @@ function registerShopTools(server, opts, flags = {}) {
           filters: args.filters,
           alertEnabled: args.alertEnabled
         }, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "save_search");
       }
@@ -1674,14 +1845,14 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Delete a saved search",
       description: "Deletes a saved search by its id. If the id does not exist or does not belong to the authenticated user, the deletion is a no-op (idempotent). Returns { ok: true } on success. Requires authentication.",
       inputSchema: {
-        id: z2.number().int().min(1).describe("Saved search ID (from haszno_shop_list_saved_searches)")
+        id: z3.number().int().min(1).describe("Saved search ID (from haszno_shop_list_saved_searches)")
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       try {
         const result = await del(`/api/v1/shop/my/saved-searches/${args.id}`, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "delete_saved_search");
       }
@@ -1693,8 +1864,8 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Subscribe to / unsubscribe from price-drop alerts for an ad",
       description: `Subscribes to (watch=true) or unsubscribes from (watch=false) price-drop e-mail alerts for a specific ad. When subscribed, the user gets an e-mail when the ad's price drops. watch=true: PUT /api/v1/shop/ads/:adId/watch \u2014 the ad must be "aktiv"; returns { watched: true }. watch=false: DELETE /api/v1/shop/ads/:adId/watch \u2014 idempotent; returns { watched: false }. Returns error 400 if the ad is not active (watch=true only). Requires authentication. The Haszno Shop is free.`,
       inputSchema: {
-        adId: z2.number().int().min(1).describe("Ad ID to watch or unwatch"),
-        watch: z2.boolean().describe("true to subscribe to price-drop alerts, false to unsubscribe")
+        adId: z3.number().int().min(1).describe("Ad ID to watch or unwatch"),
+        watch: z3.boolean().describe("true to subscribe to price-drop alerts, false to unsubscribe")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
     },
@@ -1706,7 +1877,7 @@ function registerShopTools(server, opts, flags = {}) {
         } else {
           result = await del(`/api/v1/shop/ads/${args.adId}/watch`, opts);
         }
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "watch_price");
       }
@@ -1718,14 +1889,14 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Extract ad data from an external URL (draft only \u2014 never posts)",
       description: "Fetches a product or classifieds listing page by URL and extracts its metadata (title, description, price, images) for use as a pre-filled ad draft. This tool NEVER creates or posts an ad \u2014 it only returns extracted data. You must still call haszno_shop_create_ad (with confirm:true) separately after reviewing the result. Facebook URLs are rejected with a helpful error (login wall). Returns: title?, description?, price?, images (array of strings), parsed (extracted car/item attributes). Rate-limited to 10 imports per hour. Requires authentication.",
       inputSchema: {
-        url: z2.string().url().max(2048).describe("Public URL of the product or classifieds listing page to import from")
+        url: z3.string().url().max(2048).describe("Public URL of the product or classifieds listing page to import from")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
     },
     async (args) => {
       try {
         const result = await post("/api/v1/shop/assist/url-import", { url: args.url }, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "import_from_url");
       }
@@ -1741,7 +1912,7 @@ function registerShopTools(server, opts, flags = {}) {
     async () => {
       try {
         const result = await get("/api/v1/shop/my/draft", opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "get_draft");
       }
@@ -1753,7 +1924,7 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Save or update the ad creation draft",
       description: "Saves or replaces the authenticated user's server-side ad creation draft (upsert). Pass any subset of ad fields (same structure as haszno_shop_create_ad, without confirm). The draft is kept until the user explicitly clears it (haszno_shop_clear_draft) or posts the ad (haszno_shop_create_ad clears the draft automatically). Maximum draft size is 64 KB. Image URLs must be in /api/shop/images/<id> format. Returns { payload: {...}, updatedAt: string }. Requires authentication.",
       inputSchema: {
-        payload: z2.record(z2.string(), z2.unknown()).describe(
+        payload: z3.record(z3.string(), z3.unknown()).describe(
           "Partial ad fields to store in the draft. Any subset of haszno_shop_create_ad fields is accepted (e.g. { title, category, priceGross, description, images, attrs, \u2026 }). Image URLs must be in /api/shop/images/<id> format (from haszno_shop_upload_image)."
         )
       },
@@ -1762,7 +1933,7 @@ function registerShopTools(server, opts, flags = {}) {
     async (args) => {
       try {
         const result = await put("/api/v1/shop/my/draft", args.payload, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "save_draft");
       }
@@ -1778,7 +1949,7 @@ function registerShopTools(server, opts, flags = {}) {
     async () => {
       try {
         const result = await del("/api/v1/shop/my/draft", opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "clear_draft");
       }
@@ -1790,16 +1961,16 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Set seller type (one-time setup required before first ad)",
       description: `Sets the seller type for the authenticated user's shop. This is a ONE-TIME setup that MUST be completed before posting the first ad \u2014 without it, haszno_shop_create_ad returns HTTP 409 "Az elad\xF3i t\xEDpus megad\xE1sa k\xF6telez\u0151 az els\u0151 hirdet\xE9s felad\xE1s\xE1hoz". Two seller types are supported: "maganszemely" (private individual) and "kereskedo" (registered business/trader). For "kereskedo", companyName and companyAddress are required. The profile can be updated later; calling this again replaces the existing value. Returns the updated seller profile. Requires authentication.`,
       inputSchema: {
-        sellerType: z2.enum(["maganszemely", "kereskedo"]).describe(
+        sellerType: z3.enum(["maganszemely", "kereskedo"]).describe(
           '"maganszemely" = private individual, "kereskedo" = business/trader'
         ),
-        companyName: z2.string().min(1).max(200).optional().describe(
+        companyName: z3.string().min(1).max(200).optional().describe(
           'Company name (required when sellerType is "kereskedo")'
         ),
-        companyAddress: z2.string().min(1).max(400).optional().describe(
+        companyAddress: z3.string().min(1).max(400).optional().describe(
           'Company registered address (required when sellerType is "kereskedo")'
         ),
-        companyRegNumber: z2.string().max(50).optional().nullable().describe(
+        companyRegNumber: z3.string().max(50).optional().nullable().describe(
           'Company registration number (optional, only for "kereskedo")'
         )
       },
@@ -1818,7 +1989,7 @@ function registerShopTools(server, opts, flags = {}) {
       }
       try {
         const result = await put("/api/v1/shop/my/seller-profile", body, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "set_seller_profile");
       }
@@ -1830,14 +2001,14 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Remove image background (AI)",
       description: "Processes an already-uploaded image through the AI background removal service. The original image is preserved; a NEW image row is created with the processed result. Returns { id, url } of the NEW background-removed image (use this id/url in your ad). The source image must exist and belong to the authenticated user's shop. Rate-limited to 10 calls per hour. Returns error 503 when the background removal feature is not enabled on this server.",
       inputSchema: {
-        imageId: z2.number().int().min(1).describe("ID of an already-uploaded image (from haszno_shop_upload_image)")
+        imageId: z3.number().int().min(1).describe("ID of an already-uploaded image (from haszno_shop_upload_image)")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
     },
     async (args) => {
       try {
         const result = await post(`/api/v1/shop/images/${args.imageId}/remove-bg`, {}, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "remove_background");
       }
@@ -1853,7 +2024,7 @@ function registerShopTools(server, opts, flags = {}) {
     async () => {
       try {
         const profile = await get("/api/v1/shop/partner/profile", opts);
-        return json2(profile);
+        return json3(profile);
       } catch (e) {
         return mapApiError2(e, "partner_profile_get");
       }
@@ -1865,15 +2036,15 @@ function registerShopTools(server, opts, flags = {}) {
       title: "Update partner display name",
       description: "Updates the display name shown on the partner webshop's feed and embed widget.\n\nPUT /api/v1/shop/partner/profile \u2014 body: { displayName }.\n\nThe displayName must be 2\u201360 characters.\n\nIf the partner profile does not exist yet, call haszno_shop_partner_profile_get first \u2014 that call auto-creates it.\n\nRequires confirm: true.",
       inputSchema: {
-        displayName: z2.string().min(2).max(60).describe("Display name shown on the partner feed (2\u201360 characters)."),
-        confirm: z2.literal(true).describe("Must be exactly true (safety gate).")
+        displayName: z3.string().min(2).max(60).describe("Display name shown on the partner feed (2\u201360 characters)."),
+        confirm: z3.literal(true).describe("Must be exactly true (safety gate).")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
     },
     async (args) => {
       try {
         const updated = await put("/api/v1/shop/partner/profile", { displayName: args.displayName }, opts);
-        return json2(updated);
+        return json3(updated);
       } catch (e) {
         return mapApiError2(e, "partner_profile_update");
       }
@@ -1889,7 +2060,7 @@ function registerShopTools(server, opts, flags = {}) {
     async () => {
       try {
         const syndications = await get("/api/v1/shop/partner/syndications", opts);
-        return json2(syndications);
+        return json3(syndications);
       } catch (e) {
         return mapApiError2(e, "partner_syndications_list");
       }
@@ -1909,14 +2080,14 @@ PUT /api/v1/shop/partner/syndications/:adId \u2014 body: { markupPct, markupFt }
 
 markupPct: 0\u2013100 (percentage markup on the ad's asking price). markupFt: 0\u201350 000 000 (flat HUF markup, integer). Requires confirm: true.`,
       inputSchema: {
-        adId: z2.number().int().positive().describe("ID of the marketplace ad to syndicate."),
-        markupPct: z2.number().min(0).max(100).describe(
+        adId: z3.number().int().positive().describe("ID of the marketplace ad to syndicate."),
+        markupPct: z3.number().min(0).max(100).describe(
           "Percentage markup on the original asking price (0\u2013100). E.g. 5 = 5% above the asking price."
         ),
-        markupFt: z2.number().int().min(0).max(5e7).describe(
+        markupFt: z3.number().int().min(0).max(5e7).describe(
           "Flat gross HUF markup (0\u201350 000 000, integer). Added on top of the percentage markup."
         ),
-        confirm: z2.literal(true).describe("Must be exactly true (safety gate).")
+        confirm: z3.literal(true).describe("Must be exactly true (safety gate).")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
     },
@@ -1927,7 +2098,7 @@ markupPct: 0\u2013100 (percentage markup on the ad's asking price). markupFt: 0\
           { markupPct: args.markupPct, markupFt: args.markupFt },
           opts
         );
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "partner_syndication_upsert");
       }
@@ -1939,15 +2110,15 @@ markupPct: 0\u2013100 (percentage markup on the ad's asking price). markupFt: 0\
       title: "Remove a syndicated ad from the partner feed",
       description: "Removes a marketplace ad from the shop's partner feed. The original ad is not affected \u2014 it remains listed on the marketplace.\n\nDELETE /api/v1/shop/partner/syndications/:adId \u2014 returns { ok: true }.\n\nRequires confirm: true.",
       inputSchema: {
-        adId: z2.number().int().positive().describe("ID of the syndicated ad to remove from the feed."),
-        confirm: z2.literal(true).describe("Must be exactly true (safety gate).")
+        adId: z3.number().int().positive().describe("ID of the syndicated ad to remove from the feed."),
+        confirm: z3.literal(true).describe("Must be exactly true (safety gate).")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
     },
     async (args) => {
       try {
         const result = await del(`/api/v1/shop/partner/syndications/${args.adId}`, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "partner_syndication_remove");
       }
@@ -1963,7 +2134,7 @@ markupPct: 0\u2013100 (percentage markup on the ad's asking price). markupFt: 0\
     async () => {
       try {
         const actions = await get("/api/v1/shop/my/moderation", opts);
-        return json2(actions);
+        return json3(actions);
       } catch (e) {
         return mapApiError2(e, "moderation_list");
       }
@@ -1975,18 +2146,18 @@ markupPct: 0\u2013100 (percentage markup on the ad's asking price). markupFt: 0\
       title: "Appeal a moderation decision",
       description: "Submits an appeal against a moderation decision. The appeal message is sent to the moderation team for review.\n\nPOST /api/v1/shop/my/moderation/:id/appeal \u2014 body: { message }.\n\nThe message must be 10\u20132000 characters. Appeals can only be submitted once per moderation action. Returns { ok: true } on success.\n\nRequires confirm: true.",
       inputSchema: {
-        id: z2.number().int().positive().describe("Moderation action ID (from haszno_shop_moderation_list)."),
-        message: z2.string().min(10).max(2e3).describe(
+        id: z3.number().int().positive().describe("Moderation action ID (from haszno_shop_moderation_list)."),
+        message: z3.string().min(10).max(2e3).describe(
           "Appeal message explaining why the moderation decision should be reconsidered (10\u20132000 characters)."
         ),
-        confirm: z2.literal(true).describe("Must be exactly true (safety gate).")
+        confirm: z3.literal(true).describe("Must be exactly true (safety gate).")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
     },
     async (args) => {
       try {
         const result = await post(`/api/v1/shop/my/moderation/${args.id}/appeal`, { message: args.message }, opts);
-        return json2(result);
+        return json3(result);
       } catch (e) {
         return mapApiError2(e, "moderation_appeal");
       }
@@ -1996,7 +2167,7 @@ markupPct: 0\u2013100 (percentage markup on the ad's asking price). markupFt: 0\
 }
 
 // src/tools/modules.ts
-import { z as z3 } from "zod";
+import { z as z4 } from "zod";
 var MODULE_IDS = [
   "webshop",
   "dropshipping_supplier",
@@ -2054,8 +2225,8 @@ function registerModulesTools(server, client) {
       description: "Starts the activation flow for a Haszno workspace module. For free modules (webshop, dropshipping_supplier, restaurant) this activates immediately. For billable modules (fitness, booking_salon, booking_clinic, booking_other) it returns a checkoutUrl that the user must visit to complete the payment. IMPORTANT: If a checkoutUrl is returned, tell the user to open it and complete payment \u2014 do NOT report the module as active until payment is confirmed. Requires confirm: true (safety gate). Requires a write-scope shop Bearer token (haszno_\u2026) with ownership (tulajdonos) role.",
       annotations: { readOnlyHint: false, openWorldHint: false },
       inputSchema: {
-        moduleId: z3.enum(MODULE_IDS).describe("The module to activate."),
-        confirm: z3.literal(true).describe(
+        moduleId: z4.enum(MODULE_IDS).describe("The module to activate."),
+        confirm: z4.literal(true).describe(
           "Must be exactly true. This may start a real payment flow \u2014 only set after the user confirms."
         )
       }
@@ -2095,8 +2266,8 @@ function registerModulesTools(server, client) {
       description: "Cancels a currently-active module subscription. The module remains accessible until the end of the current paid period (not an immediate shutdown). Requires confirm: true. Requires ownership (tulajdonos) role.",
       annotations: { readOnlyHint: false, openWorldHint: false },
       inputSchema: {
-        moduleId: z3.enum(MODULE_IDS).describe("The module to cancel."),
-        confirm: z3.literal(true).describe("Must be exactly true (safety gate).")
+        moduleId: z4.enum(MODULE_IDS).describe("The module to cancel."),
+        confirm: z4.literal(true).describe("Must be exactly true (safety gate).")
       }
     },
     async (args) => {
@@ -2123,8 +2294,8 @@ function registerModulesTools(server, client) {
       description: "Resumes a module subscription that was cancelled but has not yet expired. Has no effect if the module is already active or if the period has already ended. Requires confirm: true. Requires ownership (tulajdonos) role.",
       annotations: { readOnlyHint: false, openWorldHint: false },
       inputSchema: {
-        moduleId: z3.enum(MODULE_IDS).describe("The module to resume."),
-        confirm: z3.literal(true).describe("Must be exactly true (safety gate).")
+        moduleId: z4.enum(MODULE_IDS).describe("The module to resume."),
+        confirm: z4.literal(true).describe("Must be exactly true (safety gate).")
       }
     },
     async (args) => {
@@ -2151,7 +2322,7 @@ function registerModulesTools(server, client) {
       description: "Lists every Haszno module (webshop, dropshipping_supplier, fitness, booking_salon, booking_clinic, booking_other, restaurant) with: whether it is on (its menu is shown in the Haszno app), what it is for, the app pages it adds, and how to edit it \u2014 CLI commands, MCP tools, agent API routes and first steps. Also returns the workspace mode (demo/production) and a nextStep hint. Pass moduleId to get one module only. Call this first when the owner asks to switch on or build a module.",
       annotations: { readOnlyHint: true, openWorldHint: false },
       inputSchema: {
-        moduleId: z3.enum(MODULE_IDS).optional().describe("Only this module.")
+        moduleId: z4.enum(MODULE_IDS).optional().describe("Only this module.")
       }
     },
     async (args) => {
@@ -2172,7 +2343,7 @@ function registerModulesTools(server, client) {
       description: "Switches a Haszno module on for this shop: its menu appears in the Haszno app at once (the owner sees it live). Free modules (webshop, dropshipping_supplier, restaurant) and paid modules during the account trial turn on immediately. A paid module without a trial is NOT switched on: the result has on=false and a checkout link \u2014 give the link to the owner; the module turns on after payment. Never say a module is on when on=false. The result includes the module manifest and the next step for editing it. Requires a write-scope shop token of the owner (tulajdonos).",
       annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: false },
       inputSchema: {
-        moduleId: z3.enum(MODULE_IDS).describe("The module to switch on.")
+        moduleId: z4.enum(MODULE_IDS).describe("The module to switch on.")
       }
     },
     async (args) => {
@@ -2187,8 +2358,8 @@ function registerModulesTools(server, client) {
       description: "Switches a Haszno module off: its menu leaves the Haszno app. A free module and a trial end at once; a paid, already paid-for module is cancelled and stays until the end of its paid period (on=true in the result). The module data is kept. Requires confirm: true and the owner (tulajdonos) write-scope token.",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
-        moduleId: z3.enum(MODULE_IDS).describe("The module to switch off."),
-        confirm: z3.literal(true).describe("Must be exactly true \u2014 only after the owner asked for it.")
+        moduleId: z4.enum(MODULE_IDS).describe("The module to switch off."),
+        confirm: z4.literal(true).describe("Must be exactly true \u2014 only after the owner asked for it.")
       }
     },
     async (args) => {
@@ -2202,36 +2373,36 @@ function registerModulesTools(server, client) {
 }
 
 // src/tools/booking.ts
-import { z as z4 } from "zod";
-var TimeRangeSchema = z4.object({
-  open: z4.string().describe('Opening time (HH:MM), e.g. "09:00".'),
-  close: z4.string().describe('Closing time (HH:MM), e.g. "17:00".')
+import { z as z5 } from "zod";
+var TimeRangeSchema = z5.object({
+  open: z5.string().describe('Opening time (HH:MM), e.g. "09:00".'),
+  close: z5.string().describe('Closing time (HH:MM), e.g. "17:00".')
 });
-var HoursMapSchema = z4.record(
-  z4.string(),
-  z4.union([z4.array(TimeRangeSchema), z4.null()])
+var HoursMapSchema = z5.record(
+  z5.string(),
+  z5.union([z5.array(TimeRangeSchema), z5.null()])
 ).describe(
   'Weekly schedule keyed by day (mon, tue, wed, thu, fri, sat, sun). Each value is an array of {open, close} time ranges or null for a closed day. Example: { "mon": [{"open":"09:00","close":"17:00"}], "sat": null }'
 );
-var ServiceBodySchema = z4.object({
-  name: z4.string().describe('Service name, e.g. "Hajv\xE1g\xE1s". Used to match existing services.'),
-  durationMin: z4.number().int().positive().describe("Duration in minutes, e.g. 30."),
-  priceHuf: z4.number().int().nonnegative().optional().describe("Price in HUF (whole forints). 0 = free."),
-  description: z4.string().optional().describe("Short description shown to customers.")
+var ServiceBodySchema = z5.object({
+  name: z5.string().describe('Service name, e.g. "Hajv\xE1g\xE1s". Used to match existing services.'),
+  durationMin: z5.number().int().positive().describe("Duration in minutes, e.g. 30."),
+  priceHuf: z5.number().int().nonnegative().optional().describe("Price in HUF (whole forints). 0 = free."),
+  description: z5.string().optional().describe("Short description shown to customers.")
 });
-var ResourceBodySchema = z4.object({
-  name: z4.string().describe('Resource name, e.g. "1-es sz\xE9k". Used to match existing resources.'),
-  description: z4.string().optional().describe('Optional note, e.g. "Ground floor, accessible".')
+var ResourceBodySchema = z5.object({
+  name: z5.string().describe('Resource name, e.g. "1-es sz\xE9k". Used to match existing resources.'),
+  description: z5.string().optional().describe('Optional note, e.g. "Ground floor, accessible".')
 });
-var ThemeBodySchema = z4.object({
-  accent: z4.string().optional().describe('Brand hex color, e.g. "#0ea5e9".'),
-  background: z4.enum(["light", "soft", "dark"]).optional().describe("Page background tone."),
-  radius: z4.enum(["sharp", "soft", "round"]).optional().describe("Button / card corner radius style."),
-  font: z4.enum(["inter", "serif", "rounded"]).optional().describe("Typography preset."),
-  logoUrl: z4.string().optional().describe("Full https:// URL for the shop logo image, or empty string to clear."),
-  coverUrl: z4.string().optional().describe("Full https:// URL for the page cover image, or empty string to clear."),
-  headline: z4.string().max(80).optional().describe("Short headline shown on the booking page (max 80 chars)."),
-  buttonLabel: z4.string().max(40).optional().describe('Call-to-action button label, e.g. "Foglalok" (max 40 chars).')
+var ThemeBodySchema = z5.object({
+  accent: z5.string().optional().describe('Brand hex color, e.g. "#0ea5e9".'),
+  background: z5.enum(["light", "soft", "dark"]).optional().describe("Page background tone."),
+  radius: z5.enum(["sharp", "soft", "round"]).optional().describe("Button / card corner radius style."),
+  font: z5.enum(["inter", "serif", "rounded"]).optional().describe("Typography preset."),
+  logoUrl: z5.string().optional().describe("Full https:// URL for the shop logo image, or empty string to clear."),
+  coverUrl: z5.string().optional().describe("Full https:// URL for the page cover image, or empty string to clear."),
+  headline: z5.string().max(80).optional().describe("Short headline shown on the booking page (max 80 chars)."),
+  buttonLabel: z5.string().max(40).optional().describe('Call-to-action button label, e.g. "Foglalok" (max 40 chars).')
 });
 function registerBookingTools(server, client) {
   server.registerTool(
@@ -2256,16 +2427,16 @@ function registerBookingTools(server, client) {
       description: "Bulk-apply a booking setup in one call. RECOMMENDED WORKFLOW: (1) call haszno_booking_get_setup to see current state, (2) call this tool with dryRun:true to see what would change, (3) show the diff to the user and ask for confirmation, (4) call again with confirm:true to write. Either dryRun:true OR confirm:true is required (not both). Omitting both returns guidance without making any change. Requires write scope.",
       annotations: { readOnlyHint: false, openWorldHint: false },
       inputSchema: {
-        dryRun: z4.boolean().optional().describe("true = return a list of changes without writing (no confirm needed)."),
-        confirm: z4.literal(true).optional().describe("Must be exactly true to apply changes (required unless dryRun is true)."),
-        page: z4.object({
-          headline: z4.string().max(80).optional().describe("Page headline (max 80 chars)."),
-          published: z4.boolean().optional().describe("true = visible to customers; false = hidden.")
+        dryRun: z5.boolean().optional().describe("true = return a list of changes without writing (no confirm needed)."),
+        confirm: z5.literal(true).optional().describe("Must be exactly true to apply changes (required unless dryRun is true)."),
+        page: z5.object({
+          headline: z5.string().max(80).optional().describe("Page headline (max 80 chars)."),
+          published: z5.boolean().optional().describe("true = visible to customers; false = hidden.")
         }).optional().describe("Page-level settings to update."),
-        services: z4.array(ServiceBodySchema).optional().describe(
+        services: z5.array(ServiceBodySchema).optional().describe(
           "Services to create or update (matched by name). Services not in this list are left untouched."
         ),
-        resources: z4.array(ResourceBodySchema).optional().describe(
+        resources: z5.array(ResourceBodySchema).optional().describe(
           "Resources to create or update (matched by name). Resources not in this list are left untouched."
         ),
         hours: HoursMapSchema.optional(),
@@ -2361,8 +2532,8 @@ function registerBookingTools(server, client) {
       description: "Soft-delete a service by its id. The service is hidden from the booking page but its appointment history is preserved. Use haszno_booking_get_setup to discover service ids before calling this. Requires confirm:true and write scope.",
       annotations: { readOnlyHint: false, openWorldHint: false },
       inputSchema: {
-        id: z4.number().int().positive().describe("Service id (from haszno_booking_get_setup or haszno_booking_upsert_service)."),
-        confirm: z4.literal(true).optional().describe("Must be exactly true (safety gate).")
+        id: z5.number().int().positive().describe("Service id (from haszno_booking_get_setup or haszno_booking_upsert_service)."),
+        confirm: z5.literal(true).optional().describe("Must be exactly true (safety gate).")
       }
     },
     async (args) => {
@@ -2420,8 +2591,8 @@ function registerBookingTools(server, client) {
       description: "Soft-delete a bookable resource by its id. The resource is removed from future availability but history is preserved. Use haszno_booking_get_setup to discover resource ids. Requires confirm:true and write scope.",
       annotations: { readOnlyHint: false, openWorldHint: false },
       inputSchema: {
-        id: z4.number().int().positive().describe("Resource id (from haszno_booking_get_setup or haszno_booking_upsert_resource)."),
-        confirm: z4.literal(true).optional().describe("Must be exactly true (safety gate).")
+        id: z5.number().int().positive().describe("Resource id (from haszno_booking_get_setup or haszno_booking_upsert_resource)."),
+        confirm: z5.literal(true).optional().describe("Must be exactly true (safety gate).")
       }
     },
     async (args) => {
@@ -2460,10 +2631,10 @@ function registerBookingTools(server, client) {
       description: "Add a date exception (closure or partial closure). For a full-day closure, omit startTime and endTime. For a partial closure, provide both startTime and endTime (HH:MM). Requires write scope.",
       annotations: { readOnlyHint: false, openWorldHint: false },
       inputSchema: {
-        date: z4.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD").describe("Date of the closure (YYYY-MM-DD)."),
-        label: z4.string().optional().describe('Human-readable label, e.g. "Kar\xE1csonyi sz\xFCnet" or "Lunch break".'),
-        startTime: z4.string().optional().describe("Partial closure start (HH:MM). Omit for a full-day closure."),
-        endTime: z4.string().optional().describe("Partial closure end (HH:MM). Omit for a full-day closure.")
+        date: z5.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD").describe("Date of the closure (YYYY-MM-DD)."),
+        label: z5.string().optional().describe('Human-readable label, e.g. "Kar\xE1csonyi sz\xFCnet" or "Lunch break".'),
+        startTime: z5.string().optional().describe("Partial closure start (HH:MM). Omit for a full-day closure."),
+        endTime: z5.string().optional().describe("Partial closure end (HH:MM). Omit for a full-day closure.")
       }
     },
     async (args) => {
@@ -2485,8 +2656,8 @@ function registerBookingTools(server, client) {
       description: "Publish (published:true) or unpublish (published:false) the booking page. Publishing fails with 422 if the checklist is incomplete (no services, no resources, or no hours). Call haszno_booking_get_setup first to verify the checklist before publishing. Requires confirm:true and write scope.",
       annotations: { readOnlyHint: false, openWorldHint: false },
       inputSchema: {
-        published: z4.boolean().describe("true = visible to customers; false = hidden draft."),
-        confirm: z4.literal(true).optional().describe("Must be exactly true (safety gate).")
+        published: z5.boolean().describe("true = visible to customers; false = hidden draft."),
+        confirm: z5.literal(true).optional().describe("Must be exactly true (safety gate).")
       }
     },
     async (args) => {
@@ -2513,8 +2684,8 @@ function registerBookingTools(server, client) {
       description: "List customer appointments for a date range. Both from and to are required (YYYY-MM-DD format, inclusive). Maximum range: 31 days. Returns appointment id, service, resource, customer, date/time, status, and notes. Read-only. Requires read scope.",
       annotations: { readOnlyHint: true, openWorldHint: false },
       inputSchema: {
-        from: z4.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD").describe("Start date (YYYY-MM-DD, inclusive)."),
-        to: z4.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD").describe("End date (YYYY-MM-DD, inclusive). Maximum 31 days after `from`.")
+        from: z5.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD").describe("Start date (YYYY-MM-DD, inclusive)."),
+        to: z5.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD").describe("End date (YYYY-MM-DD, inclusive). Maximum 31 days after `from`.")
       }
     },
     async (args) => {
@@ -2924,6 +3095,7 @@ export {
   createClient,
   patchForToolContext,
   registerBookingTools,
+  registerExternalJobTools,
   registerJobTools,
   registerModulesTools,
   registerShopTools
