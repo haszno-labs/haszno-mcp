@@ -2175,7 +2175,10 @@ var MODULE_IDS = [
   "booking_salon",
   "booking_clinic",
   "booking_other",
-  "restaurant"
+  "restaurant",
+  "taxi",
+  "courier",
+  "b2b"
 ];
 function registerModulesTools(server, client) {
   server.registerTool(

@@ -40,6 +40,9 @@ export const MODULE_IDS = [
   'booking_clinic',
   'booking_other',
   'restaurant',
+  'taxi',
+  'courier',
+  'b2b',
 ] as const
 
 export type ModuleId = (typeof MODULE_IDS)[number]
