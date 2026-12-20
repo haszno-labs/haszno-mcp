@@ -5663,7 +5663,7 @@ function registerModulesTools(server, client) {
     "haszno_modules_manifest",
     {
       title: "Modules: menu state and how to edit each",
-      description: "Lists every Haszno module (webshop, dropshipping_supplier, fitness, booking_salon, booking_clinic, booking_other, restaurant) with: whether it is on (its menu is shown in the Haszno app), what it is for, the app pages it adds, and how to edit it \u2014 CLI commands, MCP tools, agent API routes and first steps. Also returns the workspace mode (demo/production) and a nextStep hint. Pass moduleId to get one module only. Call this first when the owner asks to switch on or build a module.",
+      description: "Lists every Haszno module (webshop, dropshipping_supplier, fitness, booking_salon, booking_clinic, booking_other, restaurant, taxi, courier, b2b) with: whether it is on (its menu is shown in the Haszno app), what it is for, the app pages it adds, and how to edit it \u2014 CLI commands, MCP tools, agent API routes and first steps. Also returns the workspace mode (demo/production) and a nextStep hint. Pass moduleId to get one module only. Call this first when the owner asks to switch on or build a module.",
       annotations: { readOnlyHint: true, openWorldHint: false },
       inputSchema: {
         moduleId: z17.enum(MODULE_IDS).optional().describe("Only this module.")

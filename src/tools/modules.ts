@@ -230,7 +230,7 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
       title: 'Modules: menu state and how to edit each',
       description:
         'Lists every Haszno module (webshop, dropshipping_supplier, fitness, booking_salon, booking_clinic, ' +
-        'booking_other, restaurant) with: whether it is on (its menu is shown in the Haszno app), what it is for, ' +
+        'booking_other, restaurant, taxi, courier, b2b) with: whether it is on (its menu is shown in the Haszno app), what it is for, ' +
         'the app pages it adds, and how to edit it — CLI commands, MCP tools, agent API routes and first steps. ' +
         'Also returns the workspace mode (demo/production) and a nextStep hint. ' +
         'Pass moduleId to get one module only. Call this first when the owner asks to switch on or build a module.',
