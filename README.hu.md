@@ -6,6 +6,8 @@
 
 A szerver stdio transzporton fut, és hozzáférést ad a Haszno árazási platformhoz: termékek, árajánlatok, automatikák, megrendelések, partnerkatakógus és termékötletek.
 
+[**Haszno Intelligence**](https://haszno.com/hu/adat-api) · A Haszno Adat-API katalógusában piaci árakat, ártörténetet, keresési trendeket és domainadatokat találsz.
+
 ---
 
 ## Kapcsolódó repók
