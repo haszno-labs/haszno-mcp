@@ -1654,7 +1654,8 @@ export function registerShopTools(
         'The feed URLs are public — no auth required. Partner webshops embed or poll them to list ' +
         'the ads the shop has syndicated.\n\n' +
         'GET /api/v1/shop/partner/profile.',
-      annotations: { readOnlyHint: true, destructiveHint: false },
+      // The first call creates the profile, so this is not read-only.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
     async () => {
       try {

@@ -552,7 +552,7 @@ export function registerAdminTools(
           confirm: z.boolean().optional()
             .describe('Must be true to proceed.'),
         },
-        annotations: { destructiveHint: true },
+        annotations: { readOnlyHint: false, destructiveHint: true },
       },
       async ({ slug, confirm }) => {
         const gate = requireConfirm(confirm, `run background job "${slug}"`)
@@ -583,7 +583,7 @@ export function registerAdminTools(
           confirm: z.boolean().optional()
             .describe('Must be true to proceed.'),
         },
-        annotations: { destructiveHint: true },
+        annotations: { readOnlyHint: false, destructiveHint: true },
       },
       async ({ ref, confirm }) => {
         const gate = requireConfirm(confirm, `deploy ref "${ref ?? 'main'}"`)
@@ -618,7 +618,7 @@ export function registerAdminTools(
           confirm: z.boolean().optional()
             .describe('Must be true to proceed.'),
         },
-        annotations: { destructiveHint: true },
+        annotations: { readOnlyHint: false, destructiveHint: true },
       },
       async ({ method, path: apiPath, body, confirm }) => {
         if (!isAdminPath(apiPath)) {

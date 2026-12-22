@@ -2019,7 +2019,8 @@ function registerShopTools(server, opts, flags = {}) {
     {
       title: "Get partner (reseller) profile",
       description: "Returns the shop's partner (reseller webshop) profile. The partner profile is created automatically on the first call if it does not exist yet.\n\nReturns: refCode (unique code used in feed URLs), displayName, feedJsonUrl (GET to fetch the JSON product feed), feedXmlUrl (Google Merchant XML feed), embedUrl.\n\nThe feed URLs are public \u2014 no auth required. Partner webshops embed or poll them to list the ads the shop has syndicated.\n\nGET /api/v1/shop/partner/profile.",
-      annotations: { readOnlyHint: true, destructiveHint: false }
+      // The first call creates the profile, so this is not read-only.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
     },
     async () => {
       try {
