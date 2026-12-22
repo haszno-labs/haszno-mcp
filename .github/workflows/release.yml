@@ -17,14 +17,24 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - run: npm run build
-      - name: Publish to npm if the version is new
+      - name: Pack archive if version is new
+        id: decide
         run: |
           NAME=$(node -p "require('./package.json').name")
           VER=$(node -p "require('./package.json').version")
           if npm view "$NAME@$VER" version >/dev/null 2>&1; then
             echo "$NAME@$VER is already on npm — skipping publish"
-          else
-            npm publish --access public
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          ARCHIVE=$(npm pack --ignore-scripts --silent)
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "archive=$ARCHIVE" >> "$GITHUB_OUTPUT"
+      - name: Smoke-test packed archive
+        if: steps.decide.outputs.skip != 'true'
+        run: node scripts/smoke-test.mjs "${{ steps.decide.outputs.archive }}"
+      - name: Publish packed archive to npm
+        if: steps.decide.outputs.skip != 'true'
+        run: npm publish "${{ steps.decide.outputs.archive }}" --access public --ignore-scripts
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

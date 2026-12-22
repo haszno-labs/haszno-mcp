@@ -22,3 +22,7 @@ jobs:
       - name: Changed code has a new version
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
         run: node scripts/check-version.mjs ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+      - name: Pack and smoke-test
+        run: |
+          ARCHIVE=$(npm pack --ignore-scripts --silent)
+          node scripts/smoke-test.mjs "$ARCHIVE"
