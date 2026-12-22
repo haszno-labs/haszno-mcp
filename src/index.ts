@@ -18,6 +18,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import manifest from '../package.json' with { type: 'json' }
 import { createClient } from './client/index.js'
 import { patchForToolContext } from './client/tool-context.js'
 import { filterTools, parseToolGroups } from './client/tool-filter.js'
@@ -93,7 +94,7 @@ async function main() {
 
   const server = new McpServer({
     name: 'haszno',
-    version: '0.8.0',
+    version: manifest.version,
   })
 
   // HASZNO_TOOLS limits the server to some tool groups. This must run before any register*Tools() call.

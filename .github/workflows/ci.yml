@@ -5,6 +5,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -16,3 +18,9 @@ jobs:
       # dist/ is committed so `npm i -g github:haszno-labs/...` works without a build step.
       - name: dist/ is up to date
         run: git diff --exit-code -- dist || (echo "::error::Run npm run build and commit dist/" && exit 1)
+      # A merge publishes to npm when the version is new (release.yml), so changed code must come with a new version.
+      - name: Changed code has a new version
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+        run: node scripts/check-version.mjs "$BASE"
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}

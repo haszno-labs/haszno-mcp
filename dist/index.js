@@ -7,6 +7,67 @@ import * as path4 from "path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
+// package.json
+var package_default = {
+  name: "@haszno/mcp",
+  version: "0.9.0",
+  description: "MCP server for the Haszno API (stdio transport) \u2014 also importable as a library via @haszno/mcp/lib",
+  license: "MIT",
+  type: "module",
+  main: "./dist/index.js",
+  types: "./dist/index.d.ts",
+  bin: {
+    "haszno-mcp": "dist/index.js"
+  },
+  exports: {
+    ".": {
+      import: {
+        types: "./dist/index.d.ts",
+        default: "./dist/index.js"
+      }
+    },
+    "./lib": {
+      import: {
+        types: "./dist/lib.d.ts",
+        default: "./dist/lib.js"
+      }
+    }
+  },
+  files: [
+    "dist",
+    "README.md",
+    "README.hu.md"
+  ],
+  repository: {
+    type: "git",
+    url: "git+https://github.com/haszno-labs/haszno-mcp.git"
+  },
+  scripts: {
+    build: "tsup",
+    bump: "npm version patch --no-git-tag-version && npm run build",
+    "bump:minor": "npm version minor --no-git-tag-version && npm run build",
+    dev: "tsup --watch",
+    typecheck: "tsc --noEmit",
+    test: "vitest run --passWithNoTests"
+  },
+  dependencies: {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    zod: "^4.0"
+  },
+  devDependencies: {
+    "@types/node": "^22.20.5",
+    tsup: "^8.3.0",
+    typescript: "^5.5.4",
+    vitest: "^2.1.4"
+  },
+  engines: {
+    node: ">=20"
+  },
+  publishConfig: {
+    access: "public"
+  }
+};
+
 // src/client/error.ts
 var HasznoApiError = class extends Error {
   constructor(status, message2, code, requestId) {
@@ -6731,7 +6792,7 @@ async function main() {
   const client = createClient(httpOpts);
   const server = new McpServer({
     name: "haszno",
-    version: "0.8.0"
+    version: package_default.version
   });
   const toolGroups = parseToolGroups(process.env["HASZNO_TOOLS"]);
   const unmatchedGroups = toolGroups && filterTools(server, toolGroups);
