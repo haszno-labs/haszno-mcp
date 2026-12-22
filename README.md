@@ -155,7 +155,7 @@ saves context in agents that load every tool at the start. `haszno_account_whoam
 
 `HASZNO_READ_ONLY=1` hides the write tools of **this MCP server** so an agent never sees them. It is not a
 permission: an agent with another HTTP client can still call write endpoints. For real protection, use a read-only
-API token (tokenScope `read` or `mcp:read`). Both `HASZNO_TOOLS` and `HASZNO_READ_ONLY` apply when both are set.
+API token (tokenScope `read` or `mcp:read`). The `haszno_market_*` tools stay, and their calls use Data API credits. Both `HASZNO_TOOLS` and `HASZNO_READ_ONLY` apply when both are set.
 
 ---
 

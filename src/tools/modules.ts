@@ -55,10 +55,7 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Module price list',
       description:
-        'Returns the public price-list for all Haszno workspace modules: ' +
-        'module id, monthly price in HUF, and whether it is billable (requires payment). ' +
-        'Free modules (webshop, dropshipping_supplier, restaurant) have priceHuf = 0. ' +
-        'No authentication required.',
+        'Returns the public price-list for all Haszno modules (id, monthly HUF, billable). No auth required.',
       annotations: { readOnlyHint: true, openWorldHint: false },
       inputSchema: {},
     },
@@ -82,9 +79,7 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
     {
       title: 'My active modules',
       description:
-        'Returns the module subscriptions of this shop (items[]): module id, subscription status ' +
-        '(none/pending/trial/active/cancelled/ended), paidThroughAt, and inWorkspace (its menu is shown in the app). ' +
-        'Requires a shop Bearer token (haszno_…).',
+        'Returns this shop\'s module subscriptions: id, status (none/pending/trial/active/cancelled/ended), paidThroughAt, inWorkspace. Requires Bearer.',
       annotations: { readOnlyHint: true, openWorldHint: false },
       inputSchema: {},
     },
@@ -108,14 +103,9 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Activate a module',
       description:
-        'Starts the activation flow for a Haszno workspace module. ' +
-        'For free modules (webshop, dropshipping_supplier, restaurant) this activates immediately. ' +
-        'For billable modules (fitness, booking_salon, booking_clinic, booking_other) it returns a ' +
-        'checkoutUrl that the user must visit to complete the payment. ' +
-        'IMPORTANT: If a checkoutUrl is returned, tell the user to open it and complete payment — ' +
-        'do NOT report the module as active until payment is confirmed. ' +
-        'Requires confirm: true (safety gate). ' +
-        'Requires a write-scope shop Bearer token (haszno_…) with ownership (tulajdonos) role.',
+        'Starts activation for a Haszno module. Free modules activate immediately. ' +
+        'Billable modules return a checkoutUrl — user must pay before the module is active. ' +
+        'Never report as active until payment confirmed. Requires confirm: true and owner write-scope token.',
       annotations: { readOnlyHint: false, openWorldHint: false },
       inputSchema: {
         moduleId: z.enum(MODULE_IDS).describe('The module to activate.'),
@@ -162,9 +152,7 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Cancel a module subscription',
       description:
-        'Cancels a currently-active module subscription. ' +
-        'The module remains accessible until the end of the current paid period (not an immediate shutdown). ' +
-        'Requires confirm: true. Requires ownership (tulajdonos) role.',
+        'Cancels a module subscription. Module stays active until end of paid period. Requires confirm: true and owner role.',
       annotations: { readOnlyHint: false, openWorldHint: false },
       inputSchema: {
         moduleId: z.enum(MODULE_IDS).describe('The module to cancel.'),
@@ -196,9 +184,7 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Resume a cancelled module',
       description:
-        'Resumes a module subscription that was cancelled but has not yet expired. ' +
-        'Has no effect if the module is already active or if the period has already ended. ' +
-        'Requires confirm: true. Requires ownership (tulajdonos) role.',
+        'Resumes a cancelled-but-not-yet-expired module subscription. No-op if already active or expired. Requires confirm: true and owner role.',
       annotations: { readOnlyHint: false, openWorldHint: false },
       inputSchema: {
         moduleId: z.enum(MODULE_IDS).describe('The module to resume.'),
@@ -229,11 +215,9 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Modules: menu state and how to edit each',
       description:
-        'Lists every Haszno module (webshop, dropshipping_supplier, fitness, booking_salon, booking_clinic, ' +
-        'booking_other, restaurant, taxi, courier, b2b) with: whether it is on (its menu is shown in the Haszno app), what it is for, ' +
-        'the app pages it adds, and how to edit it — CLI commands, MCP tools, agent API routes and first steps. ' +
-        'Also returns the workspace mode (demo/production) and a nextStep hint. ' +
-        'Pass moduleId to get one module only. Call this first when the owner asks to switch on or build a module.',
+        'Returns all modules with: on/off state, purpose, pages it adds, and how to edit it (tools/routes/first steps). ' +
+        'Also workspace mode and nextStep hint. Pass moduleId for a single module. ' +
+        'Call first when owner asks to switch on or build a module.',
       annotations: { readOnlyHint: true, openWorldHint: false },
       inputSchema: {
         moduleId: z.enum(MODULE_IDS).optional().describe('Only this module.'),
@@ -260,12 +244,9 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Switch a module on',
       description:
-        'Switches a Haszno module on for this shop: its menu appears in the Haszno app at once (the owner sees it live). ' +
-        'Free modules (webshop, dropshipping_supplier, restaurant) and paid modules during the account trial turn on ' +
-        'immediately. A paid module without a trial is NOT switched on: the result has on=false and a checkout link — ' +
-        'give the link to the owner; the module turns on after payment. Never say a module is on when on=false. ' +
-        'The result includes the module manifest and the next step for editing it. ' +
-        'Requires a write-scope shop token of the owner (tulajdonos).',
+        'Switches a module on (menu appears live). Free/trial modules turn on immediately. ' +
+        'Paid modules without trial: result has on=false with a checkout link — give link to owner. ' +
+        'Never report as on when on=false. Requires owner write-scope token.',
       annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: false },
       inputSchema: {
         moduleId: z.enum(MODULE_IDS).describe('The module to switch on.'),
@@ -284,9 +265,8 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Switch a module off',
       description:
-        'Switches a Haszno module off: its menu leaves the Haszno app. A free module and a trial end at once; a paid, ' +
-        'already paid-for module is cancelled and stays until the end of its paid period (on=true in the result). ' +
-        'The module data is kept. Requires confirm: true and the owner (tulajdonos) write-scope token.',
+        'Switches a module off. Free/trial: ends immediately. Paid: cancelled but stays until period ends (on=true in result). ' +
+        'Data is kept. Requires confirm: true and owner write-scope token.',
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         moduleId: z.enum(MODULE_IDS).describe('The module to switch off.'),

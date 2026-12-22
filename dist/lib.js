@@ -983,7 +983,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_list_categories",
     {
       title: "List shop categories (taxonomy)",
-      description: 'Returns the full category taxonomy of the Haszno Hirdet\xE9si Piact\xE9r (marketplace). Each category has a "key" (string slug), "label" (Hungarian name), "subcategories" (array with key/label/attrs), and "attrs" \u2014 the attribute definitions (key, label, type, required, options) for ads in that category. Also returns "conditions" (product conditions) and "counties" (valid Hungarian county names). Call this before haszno_shop_create_ad to identify the correct category.key and required attr keys. The Haszno Shop is completely free \u2014 there are no listing or usage fees.',
+      description: "Returns the full category taxonomy: categories (key, label, subcategories, attrs), conditions, and counties. Call before haszno_shop_create_ad to find the category.key and required attr keys.",
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
     async () => {
@@ -999,7 +999,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_search_ads",
     {
       title: "Search public ads",
-      description: 'Searches the public Haszno Hirdet\xE9si Piact\xE9r (marketplace) for second-hand ads. Returns a paginated list of ads including their id, title, priceGross (HUF), status, images, and a "reserved" flag (true when an accepted reservation exists for the ad). The Shop is free \u2014 no fees for browsing or contacting sellers. Filter by category with cat (category key string from haszno_shop_list_categories), full-text search with q, price range with min/max (HUF). Sort: "uj" (newest, default), "ar_nov" (price ascending), "ar_csokk" (price descending).',
+      description: 'Searches the Haszno marketplace for second-hand ads. Returns paginated ads with id, title, priceGross (HUF), status, images, reserved flag. Filter by cat (category key from haszno_shop_list_categories), q, price range min/max (HUF). Sort: "uj" (newest, default), "ar_nov" (price asc), "ar_csokk" (price desc).',
       inputSchema: {
         q: z3.string().optional().describe("Full-text search query"),
         cat: z3.string().optional().describe('Filter by category key (e.g. "auto", "elektronika")'),
@@ -1039,7 +1039,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_get_ad",
     {
       title: "Get a single ad",
-      description: 'Fetches the full detail of a Haszno marketplace ad by its ID. Returns all fields including images, attributes (attrs), seller info, and the "reserved" flag (true when an accepted reservation exists). The Shop is free \u2014 browsing and contacting sellers costs nothing.',
+      description: "Fetches full detail of a Haszno marketplace ad by its ID, including images, attrs, seller info, and reserved flag.",
       inputSchema: {
         id: z3.number().int().min(1).describe("Ad ID")
       },
@@ -1058,7 +1058,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_price_hint",
     {
       title: "Get a suggested price hint",
-      description: "Returns a suggested asking price range (p25\u2013p75 percentile) for a category, based on at least 5 distinct sellers' active listings. Returns null when there is not enough data. Use this before calling haszno_shop_create_ad to set a realistic priceGross. Pass cat (category key from haszno_shop_list_categories) and optionally sub (subcategory key).",
+      description: "Returns p25\u2013p75 price range for a category (needs \u22655 active sellers). Returns null when insufficient data. Use before haszno_shop_create_ad to set a realistic priceGross.",
       inputSchema: {
         cat: z3.string().describe('Category key (e.g. "auto", "elektronika") from haszno_shop_list_categories'),
         sub: z3.string().optional().describe("Subcategory key to narrow the hint"),
@@ -1083,7 +1083,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_list_my_ads",
     {
       title: "List my own ads",
-      description: `Returns the authenticated user's own marketplace ads (all non-deleted). Each entry includes id, title, priceGross, status (aktiv/szunetel/eladva), images, reserved flag, and stats (views, inquiries, favorites). Requires authentication (Bearer token). Status values: "aktiv" (live), "szunetel" (paused), "eladva" (sold).`,
+      description: `Returns the authenticated user's own marketplace ads (all non-deleted). Status values: "aktiv" (live), "szunetel" (paused), "eladva" (sold). Requires auth.`,
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
     async () => {
@@ -1099,7 +1099,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_list_inquiries",
     {
       title: "List inquiries on my ads",
-      description: "Returns messages/questions sent to your ads by potential buyers. Optionally filter by adId to see inquiries for a specific ad. Pagination: use limit (1\u2013200, default 50) and offset (default 0). Requires authentication.",
+      description: "Returns buyer messages/questions on your ads. Filter by adId. Requires auth.",
       inputSchema: {
         adId: z3.number().int().min(1).optional().describe("Filter by a specific ad ID"),
         limit: z3.number().int().min(1).max(200).optional().describe("Page size (default 50, max 200)"),
@@ -1125,7 +1125,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_list_favorites",
     {
       title: "List my saved favorites",
-      description: "Returns the active ads the authenticated user has saved as favorites. Requires authentication.",
+      description: "Returns the authenticated user's saved favorites. Requires auth.",
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
     async () => {
@@ -1141,7 +1141,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_list_reservations",
     {
       title: "List my reservations",
-      description: `Returns reservations for the authenticated user. Use role="buyer" (default) to list reservations YOU placed on other people's ads. Use role="seller" to list reservations buyers placed on YOUR ads. Status values: "fuggoben" (pending), "elfogadva" (accepted), "elutasitva" (declined/auto-declined), "visszavonva" (cancelled by buyer), "teljesitve" (completed), "lejart" (hold expired). Contact fields (phone, email) are only filled in when status is "elfogadva" or "teljesitve". Price negotiation fields: offerPriceGross (buyer's last offer), counterPriceGross (seller's active counter-offer, null when none), agreedPriceGross (the mutually agreed price set at acceptance). After a reservation is "teljesitve", both parties can leave a review with haszno_shop_review. Reserving is not paying \u2014 payment and handover happen directly between buyer and seller.`,
+      description: 'Returns reservations for the authenticated user. role="buyer" (default): reservations YOU placed; role="seller": reservations on YOUR ads. Status: "fuggoben" (pending), "elfogadva" (accepted), "elutasitva" (declined), "visszavonva" (cancelled), "teljesitve" (completed), "lejart" (expired). Contact fields visible only when "elfogadva" or "teljesitve". Prices: offerPriceGross (buyer), counterPriceGross (seller, null when none), agreedPriceGross (fixed at acceptance). After "teljesitve" both parties can review with haszno_shop_review. Reserving is not paying \u2014 payment happens directly between parties.',
       inputSchema: {
         role: z3.enum(["buyer", "seller"]).optional().describe('Whose perspective: "buyer" (default) or "seller"'),
         status: z3.string().optional().describe("Filter by reservation status"),
@@ -1207,7 +1207,7 @@ function registerShopTools(server, opts, flags = {}) {
       "haszno_shop_upload_image",
       {
         title: "Upload an ad image (remote mode \u2014 base64 only)",
-        description: `Uploads an image for use in a Haszno marketplace ad. Remote MCP mode: only base64-encoded image data is accepted \u2014 filePath is not available because the server cannot access the client's local filesystem. Provide base64-encoded image data together with its MIME type. Returns an object with "id" (numeric image ID) and "url" (path like /api/shop/images/<id>). \u2014 Pass url in the "images" array of haszno_shop_create_ad or haszno_shop_update_ad. \u2014 Pass id in the "imageIds" array of haszno_shop_suggest_from_photos. Supported MIME types: image/jpeg, image/png, image/webp. Maximum size: 700 KB.`,
+        description: "Uploads an image for a Haszno marketplace ad (remote mode: base64 only; filePath is not available, because the server cannot read the client's files). Returns { id, url }. Use url in haszno_shop_create_ad images[], id in haszno_shop_suggest_from_photos imageIds[]. Supported: image/jpeg, image/png, image/webp. Max 700 KB.",
         inputSchema: {
           base64: z3.string().describe(
             "Base64-encoded image data (without the data: URI prefix)."
@@ -1227,7 +1227,7 @@ function registerShopTools(server, opts, flags = {}) {
       "haszno_shop_upload_image",
       {
         title: "Upload an ad image",
-        description: 'Uploads an image for use in a Haszno marketplace ad. Provide either an absolute local file path ("filePath") OR a base64-encoded image with its MIME type ("base64" + "mimeType"). Returns an object with "id" (numeric image ID) and "url" (path like /api/shop/images/<id>). \u2014 Pass url in the "images" array of haszno_shop_create_ad or haszno_shop_update_ad. \u2014 Pass id in the "imageIds" array of haszno_shop_suggest_from_photos. Supported MIME types: image/jpeg, image/png, image/webp. Maximum size: 700 KB. The Haszno Shop is free \u2014 no fees for uploading images.',
+        description: "Uploads an image for a Haszno marketplace ad. Provide filePath (absolute path) OR base64+mimeType. Returns { id, url }. Use url in haszno_shop_create_ad images[], id in haszno_shop_suggest_from_photos imageIds[]. Supported: image/jpeg, image/png, image/webp. Max 700 KB.",
         inputSchema: {
           filePath: z3.string().optional().describe(
             "Absolute path to a local image file (e.g. /home/user/photo.jpg). Provide this OR base64/mimeType."
@@ -1293,7 +1293,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_suggest_from_photos",
     {
       title: "AI pre-fill ad from uploaded photos",
-      description: 'Sends uploaded image IDs to the Haszno AI to generate a suggested ad title, description, category, condition, and category-specific attributes. Upload images first with haszno_shop_upload_image to get the numeric "id" of each image, then pass those IDs here (1\u20133 images). The result is a suggestion only \u2014 review it before passing it to haszno_shop_create_ad. Returns error 503 when the AI feature is not enabled on this server.',
+      description: 'AI-generates a suggested ad title, description, category, condition, and attrs from uploaded image IDs. Upload images first with haszno_shop_upload_image (get "id"), then pass 1\u20133 IDs here. Review the result before calling haszno_shop_create_ad. Returns 503 if AI is disabled.',
       inputSchema: {
         imageIds: z3.array(z3.number().int().min(1)).min(1).max(3).describe(
           "Numeric image IDs from haszno_shop_upload_image (1\u20133 IDs)"
@@ -1314,7 +1314,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_create_ad",
     {
       title: "Post a new marketplace ad",
-      description: 'Creates a new Haszno Hirdet\xE9si Piact\xE9r (marketplace) ad. This is a REAL action \u2014 the ad becomes immediately visible to all users on haszno.com. Only call this when the user has explicitly confirmed they want to post the ad. The Haszno Shop is completely free \u2014 there are no listing fees. Before calling this tool: (1) call haszno_shop_list_categories to get the category key, subcategory key, required attrs, and valid county names; (2) call haszno_shop_upload_image for each photo and collect the returned "url" values; (3) call haszno_shop_price_hint for a price suggestion. Image URLs must be in the format /api/shop/images/<id> (returned by haszno_shop_upload_image). This tool validates required category attributes before sending.',
+      description: "Posts a new Haszno marketplace ad. REAL action \u2014 immediately public. Only call when the user has confirmed. The shop is completely free. Before calling: (1) haszno_shop_list_categories for category key, required attrs, county names; (2) haszno_shop_upload_image for each photo (collect url values); (3) haszno_shop_price_hint for a price suggestion. Validates required category attributes before sending.",
       inputSchema: {
         category: z3.string().describe('Category key (e.g. "auto") from haszno_shop_list_categories'),
         subcategory: z3.string().optional().nullable().describe('Subcategory key (optional, e.g. "szemelya" for "auto")'),
@@ -1386,7 +1386,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_update_ad",
     {
       title: "Update an existing ad",
-      description: "Updates an existing Haszno marketplace ad (PUT \u2014 the server replaces the full ad). This tool first fetches the current ad values, merges in only the fields you provide, then sends the complete updated body. Only pass the fields you want to change. The ad must belong to the authenticated user. Image URLs must be in the format /api/shop/images/<id>. The Haszno Shop is free.",
+      description: "Updates a Haszno marketplace ad. Fetches current values, merges your changes, sends full body. Only pass fields you want to change. The ad must belong to the authenticated user.",
       inputSchema: {
         id: z3.number().int().min(1).describe("Ad ID to update"),
         category: z3.string().optional().describe("Category key"),
@@ -1448,7 +1448,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_set_ad_status",
     {
       title: "Change ad status (pause, reactivate, or delete)",
-      description: `Changes an ad's status. "szunetel" hides the ad from public search (paused); "aktiv" makes it visible again (also resets the expiry timer); "torolve" soft-deletes the ad permanently (irreversible). The ad must belong to the authenticated user.`,
+      description: `Changes an ad's status. "aktiv": live (resets expiry); "szunetel": hidden; "torolve": soft-delete (irreversible). The ad must belong to the authenticated user.`,
       inputSchema: {
         id: z3.number().int().min(1).describe("Ad ID"),
         status: z3.enum(["aktiv", "szunetel", "torolve"]).describe(
@@ -1470,7 +1470,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_mark_sold",
     {
       title: "Mark an ad as sold",
-      description: 'Marks an ad as sold ("eladva"), removing it from public search. This is IRREVERSIBLE \u2014 a sold ad cannot be re-activated. Only call this when the user confirms the item has been sold. Side effect: all open reservations for this ad become "elutasitva" (declined). The Haszno Shop is free \u2014 there are no sales fees.',
+      description: 'Marks an ad as sold ("eladva"). IRREVERSIBLE \u2014 cannot be re-activated. Only call when the user confirms. All open reservations become "elutasitva".',
       inputSchema: {
         id: z3.number().int().min(1).describe("Ad ID"),
         soldPriceGross: z3.number().int().min(1).optional().nullable().describe(
@@ -1497,7 +1497,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_renew_ad",
     {
       title: "Renew / bump an ad",
-      description: "Renews an ad, resetting its 60-day expiry timer and bumping it back to the top of search results. Use this for ads that are about to expire or have fallen in ranking. The Haszno Shop is free \u2014 renewal has no cost.",
+      description: "Renews an ad: resets its 60-day expiry and bumps it to the top of search results.",
       inputSchema: {
         id: z3.number().int().min(1).describe("Ad ID to renew")
       },
@@ -1516,7 +1516,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_send_inquiry",
     {
       title: "Send an inquiry to the seller",
-      description: "Sends a message or question to the seller of an ad. The seller will be notified and can respond through Haszno. Requires name, email, and message (at least 5 characters). The Haszno Shop is free.",
+      description: "Sends a message/question to the seller of an ad. Seller is notified and can respond.",
       inputSchema: {
         adId: z3.number().int().min(1).describe("Ad ID to send the inquiry to"),
         name: z3.string().min(1).max(80).describe("Your name"),
@@ -1545,7 +1545,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_set_favorite",
     {
       title: "Save or remove a favorite",
-      description: "Saves or removes an ad from your favorites list. Set save=true to add to favorites (PUT /favorite), save=false to remove (DELETE /favorite). The Haszno Shop is free.",
+      description: "Saves (save=true) or removes (save=false) an ad from your favorites list.",
       inputSchema: {
         adId: z3.number().int().min(1).describe("Ad ID"),
         save: z3.boolean().describe("true to save as favorite, false to remove")
@@ -1570,7 +1570,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_reserve_ad",
     {
       title: "Place a reservation on an ad",
-      description: "Places a reservation on a Haszno marketplace ad. This is a REAL action visible to the seller immediately \u2014 only call this when the user has explicitly confirmed they want to reserve this item. IMPORTANT: Reserving is NOT paying. Payment and handover happen directly between buyer and seller outside Haszno \u2014 the platform only facilitates the initial contact. The Haszno Shop is completely free \u2014 no reservation fees. You may optionally include a message, a counter-offer price (offerPriceGross), and your phone number. The seller will accept or decline the reservation. Returns error 409 if you already have an open reservation for this ad.",
+      description: "Places a reservation on a Haszno marketplace ad. REAL action \u2014 visible to the seller immediately. Only call when user has confirmed. Reserving is NOT paying \u2014 payment happens directly between parties. Returns 409 if you already have an open reservation for this ad.",
       inputSchema: {
         adId: z3.number().int().min(1).describe("Ad ID to reserve"),
         message: z3.string().max(1e3).optional().describe("Optional message to the seller (max 1000 chars)"),
@@ -1603,7 +1603,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_respond_reservation",
     {
       title: "Accept or decline a reservation (seller)",
-      description: `Accepts or declines a pending reservation on one of your ads (seller action). action="accept": marks the reservation as "elfogadva" (accepted); the buyer's contact details become visible to you in the reservation. action="decline": marks the reservation as "elutasitva" (declined); the ad remains active for other buyers. Response includes counterPriceGross (seller's last counter-offer if any) and agreedPriceGross (agreed price). You can also send a counter-offer first with haszno_shop_counter_offer before accepting. The Haszno Shop is free \u2014 accepting a reservation does NOT create a payment.`,
+      description: 'Accepts or declines a pending reservation on your ad (seller). "accept": status \u2192 "elfogadva", buyer contact details become visible. "decline": status \u2192 "elutasitva", ad remains active. Accepting does NOT create a payment. Use haszno_shop_counter_offer to negotiate first.',
       inputSchema: {
         id: z3.number().int().min(1).describe("Reservation ID"),
         action: z3.enum(["accept", "decline"]).describe('"accept" or "decline"')
@@ -1624,7 +1624,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_cancel_reservation",
     {
       title: "Cancel your reservation (buyer)",
-      description: 'Cancels a reservation you placed as a buyer (status becomes "visszavonva"). Only pending ("fuggoben") or accepted ("elfogadva") reservations can be cancelled. The Haszno Shop is free \u2014 cancellation has no cost.',
+      description: 'Cancels your reservation as buyer (status \u2192 "visszavonva"). Only "fuggoben" or "elfogadva" reservations can be cancelled.',
       inputSchema: {
         id: z3.number().int().min(1).describe("Reservation ID to cancel")
       },
@@ -1643,7 +1643,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_complete_reservation",
     {
       title: "Complete a reservation (seller)",
-      description: 'Marks a reservation as completed ("teljesitve"), confirming that the item has changed hands. This is a REAL, IRREVERSIBLE action \u2014 only call it when the user confirms the sale is done. Side effects: (1) the ad status changes to "eladva" (sold) and disappears from search; (2) all other open reservations for the same ad are automatically declined. Optionally record the actual sold price (soldPriceGross) for your records \u2014 it is not shared publicly. The response includes agreedPriceGross (the mutually agreed price if the buyer accepted a counter-offer). After completion, both buyer and seller can leave a rating with haszno_shop_review (sellerRating is the aggregate of these). REMINDER: Payment and handover happen directly between buyer and seller \u2014 Haszno does not process payments. The Haszno Shop is free \u2014 no commission on completed deals.',
+      description: 'Marks a reservation as completed ("teljesitve"). REAL, IRREVERSIBLE \u2014 only call when user confirms. Side effects: ad \u2192 "eladva" (removed from search), all other open reservations declined. Payment happens directly between parties. After completion both sides can review with haszno_shop_review.',
       inputSchema: {
         id: z3.number().int().min(1).describe("Reservation ID"),
         soldPriceGross: z3.number().int().min(1).optional().nullable().describe(
@@ -1670,7 +1670,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_counter_offer",
     {
       title: "Send a counter-offer on a reservation (seller)",
-      description: 'Seller sends a counter-offer price on a pending ("fuggoben") reservation. The buyer will be notified by e-mail and can accept it with haszno_shop_accept_counter, or ignore it and proceed normally. Can only be called on a "fuggoben" reservation that belongs to your ads. Returns the updated reservation with counterPriceGross set. The Haszno Shop is free \u2014 counter-offers carry no fee.',
+      description: 'Seller sends a counter-offer on a "fuggoben" reservation. Buyer is notified by e-mail. Buyer can accept with haszno_shop_accept_counter. Only valid on your own ads.',
       inputSchema: {
         id: z3.number().int().min(1).describe("Reservation ID"),
         priceGross: z3.number().int().min(1).describe("Counter-offer price in HUF gross (must be a positive integer)")
@@ -1690,7 +1690,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_accept_counter",
     {
       title: "Accept the seller's counter-offer (buyer)",
-      description: `Buyer accepts the seller's active counter-offer on a pending ("fuggoben") reservation. After acceptance: offerPriceGross is updated to the accepted counter price, counterPriceGross is cleared. The reservation remains "fuggoben" \u2014 the seller still needs to formally accept it. Returns error 409 when there is no active counter-offer on this reservation. The Haszno Shop is free \u2014 acceptance does NOT create a payment.`,
+      description: `Buyer accepts the seller's counter-offer on a "fuggoben" reservation. offerPriceGross updates to accepted price, counterPriceGross cleared. Reservation stays "fuggoben" \u2014 seller must still formally accept. Returns 409 when no active counter-offer exists. Acceptance does NOT create a payment.`,
       inputSchema: {
         id: z3.number().int().min(1).describe("Reservation ID")
       },
@@ -1709,7 +1709,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_list_messages",
     {
       title: "List messages on a reservation",
-      description: 'Returns the message thread for a reservation. Only the buyer and the seller of that reservation may read the messages. Each message has: id, author ("buyer" or "seller"), body (free text, may contain contact details), createdAt. Messages are ordered oldest first (up to 500). Requires authentication.',
+      description: "Returns the message thread for a reservation (buyer and seller only). Messages ordered oldest-first (up to 500). Requires auth.",
       inputSchema: {
         id: z3.number().int().min(1).describe("Reservation ID")
       },
@@ -1728,7 +1728,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_send_message",
     {
       title: "Send a message on a reservation",
-      description: "Sends a free-text message on a reservation thread. Both the buyer and the seller of that reservation may send messages. The other party will be notified by e-mail (message excerpt only). The body may contain contact details (Haszno does not filter message content). Rate-limited to 20 messages per hour. Requires authentication.",
+      description: "Sends a free-text message on a reservation thread (buyer or seller). Other party notified by e-mail. Rate-limited to 20/hour. Requires auth.",
       inputSchema: {
         id: z3.number().int().min(1).describe("Reservation ID"),
         body: z3.string().min(1).max(2e3).describe("Message text (1\u20132000 characters)")
@@ -1748,7 +1748,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_review",
     {
       title: "Leave a review on a completed reservation",
-      description: `Leaves a review (rating 1\u20135 + optional comment) on a completed ("teljesitve") reservation. Both the buyer and the seller can each leave exactly one review per reservation. Returns error 409 when the reservation is not "teljesitve" or when already reviewed. The aggregate of a seller's received reviews forms their sellerRating. This is a REAL action \u2014 only call when the user confirms they want to submit the review. The Haszno Shop is free \u2014 reviews are voluntary.`,
+      description: 'Leaves a review (1\u20135 stars + optional comment) on a "teljesitve" reservation. Each party can review once. Returns 409 if already reviewed or not "teljesitve". REAL action \u2014 only call when user confirms.',
       inputSchema: {
         id: z3.number().int().min(1).describe('Reservation ID (must be "teljesitve" / completed)'),
         rating: z3.number().int().min(1).max(5).describe("Rating from 1 (worst) to 5 (best)"),
@@ -1774,7 +1774,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_reply_inquiry",
     {
       title: "Reply to an inquiry (seller)",
-      description: "Seller replies to an inquiry (question) a potential buyer sent on one of their ads. The inquirer is notified by e-mail with the reply. Only the seller who owns the ad may reply. Each inquiry can have at most ONE reply. Returns error 409 when the inquiry already has a reply. The Haszno Shop is free.",
+      description: "Seller replies to a buyer inquiry on their ad. Inquirer notified by e-mail. One reply per inquiry. Returns 409 if already replied.",
       inputSchema: {
         id: z3.number().int().min(1).describe("Inquiry ID (from haszno_shop_list_inquiries)"),
         message: z3.string().min(1).max(2e3).describe("Reply message (1\u20132000 characters)")
@@ -1794,7 +1794,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_list_saved_searches",
     {
       title: "List my saved searches",
-      description: "Returns all saved searches for the authenticated user, newest first. Each entry has: id, name, filters (q, cat, sub, min, max, county, cond, attrs), alertEnabled (whether e-mail alerts are on), lastAlertSentAt, createdAt. Create a new one with haszno_shop_save_search; delete with haszno_shop_delete_saved_search. Requires authentication.",
+      description: "Returns the authenticated user's saved searches with their filters and alert settings. Requires auth.",
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
     async () => {
@@ -1810,7 +1810,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_save_search",
     {
       title: "Save a search with optional e-mail alerts",
-      description: "Saves a search filter set so the user can be notified by e-mail when matching new ads appear. Maximum 20 saved searches per user; returns error 422 when the cap is reached. alertEnabled defaults to true \u2014 set to false to save without notifications. The filters object accepts the same fields as haszno_shop_search_ads. Returns the created SavedSearch with its id. Requires authentication. The Haszno Shop is free.",
+      description: "Saves a search filter set with optional e-mail alerts for new matching ads. Max 20 per user (422 when cap reached). alertEnabled defaults to true. Requires auth.",
       inputSchema: {
         name: z3.string().min(1).max(80).describe("Human-readable name for this saved search (max 80 chars)"),
         filters: z3.object({
@@ -1843,7 +1843,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_delete_saved_search",
     {
       title: "Delete a saved search",
-      description: "Deletes a saved search by its id. If the id does not exist or does not belong to the authenticated user, the deletion is a no-op (idempotent). Returns { ok: true } on success. Requires authentication.",
+      description: "Deletes a saved search by id. Idempotent \u2014 no-op if not found. Requires auth.",
       inputSchema: {
         id: z3.number().int().min(1).describe("Saved search ID (from haszno_shop_list_saved_searches)")
       },
@@ -1862,7 +1862,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_watch_price",
     {
       title: "Subscribe to / unsubscribe from price-drop alerts for an ad",
-      description: `Subscribes to (watch=true) or unsubscribes from (watch=false) price-drop e-mail alerts for a specific ad. When subscribed, the user gets an e-mail when the ad's price drops. watch=true: PUT /api/v1/shop/ads/:adId/watch \u2014 the ad must be "aktiv"; returns { watched: true }. watch=false: DELETE /api/v1/shop/ads/:adId/watch \u2014 idempotent; returns { watched: false }. Returns error 400 if the ad is not active (watch=true only). Requires authentication. The Haszno Shop is free.`,
+      description: 'Subscribes (watch=true) or unsubscribes (watch=false) from price-drop e-mail alerts for an ad. The ad must be "aktiv" to subscribe (400 otherwise). Idempotent. Requires auth.',
       inputSchema: {
         adId: z3.number().int().min(1).describe("Ad ID to watch or unwatch"),
         watch: z3.boolean().describe("true to subscribe to price-drop alerts, false to unsubscribe")
@@ -1887,7 +1887,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_import_from_url",
     {
       title: "Extract ad data from an external URL (draft only \u2014 never posts)",
-      description: "Fetches a product or classifieds listing page by URL and extracts its metadata (title, description, price, images) for use as a pre-filled ad draft. This tool NEVER creates or posts an ad \u2014 it only returns extracted data. You must still call haszno_shop_create_ad (with confirm:true) separately after reviewing the result. Facebook URLs are rejected with a helpful error (login wall). Returns: title?, description?, price?, images (array of strings), parsed (extracted car/item attributes). Rate-limited to 10 imports per hour. Requires authentication.",
+      description: "Extracts ad data (title, description, price, images, attrs) from an external listing URL. NEVER posts an ad \u2014 call haszno_shop_create_ad separately after review. Facebook URLs rejected (login wall). Rate-limited to 10/hour. Requires auth.",
       inputSchema: {
         url: z3.string().url().max(2048).describe("Public URL of the product or classifieds listing page to import from")
       },
@@ -1906,7 +1906,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_get_draft",
     {
       title: "Get the current ad creation draft",
-      description: "Returns the authenticated user's current server-side ad creation draft, or null if none exists. The draft is a partial ad payload saved across sessions. Returns { payload: {...}, updatedAt: string } or null. Save or update with haszno_shop_save_draft; discard with haszno_shop_clear_draft. Requires authentication.",
+      description: "Returns the current server-side ad creation draft, or null if none. Requires auth.",
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
     async () => {
@@ -1922,7 +1922,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_save_draft",
     {
       title: "Save or update the ad creation draft",
-      description: "Saves or replaces the authenticated user's server-side ad creation draft (upsert). Pass any subset of ad fields (same structure as haszno_shop_create_ad, without confirm). The draft is kept until the user explicitly clears it (haszno_shop_clear_draft) or posts the ad (haszno_shop_create_ad clears the draft automatically). Maximum draft size is 64 KB. Image URLs must be in /api/shop/images/<id> format. Returns { payload: {...}, updatedAt: string }. Requires authentication.",
+      description: "Saves or replaces the server-side ad creation draft (upsert). Pass any subset of haszno_shop_create_ad fields. Max 64 KB. Requires auth.",
       inputSchema: {
         payload: z3.record(z3.string(), z3.unknown()).describe(
           "Partial ad fields to store in the draft. Any subset of haszno_shop_create_ad fields is accepted (e.g. { title, category, priceGross, description, images, attrs, \u2026 }). Image URLs must be in /api/shop/images/<id> format (from haszno_shop_upload_image)."
@@ -1943,7 +1943,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_clear_draft",
     {
       title: "Discard the ad creation draft",
-      description: "Deletes the authenticated user's current ad creation draft. Idempotent \u2014 no error if no draft exists. Returns { ok: true }. Requires authentication.",
+      description: "Deletes the current ad creation draft. Idempotent. Requires auth.",
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async () => {
@@ -1959,7 +1959,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_set_seller_profile",
     {
       title: "Set seller type (one-time setup required before first ad)",
-      description: `Sets the seller type for the authenticated user's shop. This is a ONE-TIME setup that MUST be completed before posting the first ad \u2014 without it, haszno_shop_create_ad returns HTTP 409 "Az elad\xF3i t\xEDpus megad\xE1sa k\xF6telez\u0151 az els\u0151 hirdet\xE9s felad\xE1s\xE1hoz". Two seller types are supported: "maganszemely" (private individual) and "kereskedo" (registered business/trader). For "kereskedo", companyName and companyAddress are required. The profile can be updated later; calling this again replaces the existing value. Returns the updated seller profile. Requires authentication.`,
+      description: 'Sets the seller type. MUST be called before posting the first ad \u2014 otherwise haszno_shop_create_ad returns 409. "maganszemely" = private individual; "kereskedo" = business (requires companyName + companyAddress). Requires auth.',
       inputSchema: {
         sellerType: z3.enum(["maganszemely", "kereskedo"]).describe(
           '"maganszemely" = private individual, "kereskedo" = business/trader'
@@ -1999,7 +1999,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_remove_background",
     {
       title: "Remove image background (AI)",
-      description: "Processes an already-uploaded image through the AI background removal service. The original image is preserved; a NEW image row is created with the processed result. Returns { id, url } of the NEW background-removed image (use this id/url in your ad). The source image must exist and belong to the authenticated user's shop. Rate-limited to 10 calls per hour. Returns error 503 when the background removal feature is not enabled on this server.",
+      description: "AI background removal on an uploaded image. Original is preserved; returns { id, url } of the new image. Rate-limited to 10/hour. Returns 503 if the feature is disabled.",
       inputSchema: {
         imageId: z3.number().int().min(1).describe("ID of an already-uploaded image (from haszno_shop_upload_image)")
       },
@@ -2018,7 +2018,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_partner_profile_get",
     {
       title: "Get partner (reseller) profile",
-      description: "Returns the shop's partner (reseller webshop) profile. The partner profile is created automatically on the first call if it does not exist yet.\n\nReturns: refCode (unique code used in feed URLs), displayName, feedJsonUrl (GET to fetch the JSON product feed), feedXmlUrl (Google Merchant XML feed), embedUrl.\n\nThe feed URLs are public \u2014 no auth required. Partner webshops embed or poll them to list the ads the shop has syndicated.\n\nGET /api/v1/shop/partner/profile.",
+      description: "Returns (and auto-creates) the partner reseller profile: refCode, displayName, feedJsonUrl, feedXmlUrl, embedUrl. Feed URLs are public \u2014 no auth required.",
       // The first call creates the profile, so this is not read-only.
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
     },
@@ -2035,7 +2035,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_partner_profile_update",
     {
       title: "Update partner display name",
-      description: "Updates the display name shown on the partner webshop's feed and embed widget.\n\nPUT /api/v1/shop/partner/profile \u2014 body: { displayName }.\n\nThe displayName must be 2\u201360 characters.\n\nIf the partner profile does not exist yet, call haszno_shop_partner_profile_get first \u2014 that call auto-creates it.\n\nRequires confirm: true.",
+      description: "Updates the partner profile display name (2\u201360 chars). Call haszno_shop_partner_profile_get first to auto-create the profile if needed. Requires confirm: true.",
       inputSchema: {
         displayName: z3.string().min(2).max(60).describe("Display name shown on the partner feed (2\u201360 characters)."),
         confirm: z3.literal(true).describe("Must be exactly true (safety gate).")
@@ -2055,7 +2055,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_partner_syndications_list",
     {
       title: "List syndicated partner ads",
-      description: "Returns the list of marketplace ads the shop has syndicated into its partner feed.\n\nEach entry includes: adId (the original ad's ID), markupPct (gross markup %), markupFt (flat markup in HUF), and the computed partnerPriceGross.\n\nThe markup is only shown to the authenticated partner shop that owns it \u2014 it is never visible to the original seller or other shops (antitrust / privacy).\n\nGET /api/v1/shop/partner/syndications.",
+      description: "Returns ads syndicated into the partner feed with their markupPct, markupFt, and computed partnerPriceGross. Markup is only visible to this shop (antitrust / privacy).",
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
     async () => {
@@ -2071,15 +2071,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_partner_syndication_upsert",
     {
       title: "Add or update a syndicated ad",
-      description: `Adds a marketplace ad to the shop's partner feed, or updates an existing syndication.
-
-**Requires the shop to be a registered trader (sellerType = "kereskedo")**. Private-person shops (maganszemely) cannot syndicate ads \u2014 the server returns 403 with code "seller_type_required". Use haszno_account_whoami to verify your role.
-
-The partner price is computed as: max(adAskingPrice, adAskingPrice \xD7 (1 + markupPct/100) + markupFt).
-
-PUT /api/v1/shop/partner/syndications/:adId \u2014 body: { markupPct, markupFt }.
-
-markupPct: 0\u2013100 (percentage markup on the ad's asking price). markupFt: 0\u201350 000 000 (flat HUF markup, integer). Requires confirm: true.`,
+      description: 'Adds or updates an ad in the partner feed. Requires sellerType="kereskedo" (403 seller_type_required otherwise; set it with haszno_shop_set_seller_profile only if the user confirms that they are a registered trader). partnerPriceGross = max(askingPrice, askingPrice\xD7(1+markupPct/100) + markupFt). Requires confirm: true.',
       inputSchema: {
         adId: z3.number().int().positive().describe("ID of the marketplace ad to syndicate."),
         markupPct: z3.number().min(0).max(100).describe(
@@ -2109,7 +2101,7 @@ markupPct: 0\u2013100 (percentage markup on the ad's asking price). markupFt: 0\
     "haszno_shop_partner_syndication_remove",
     {
       title: "Remove a syndicated ad from the partner feed",
-      description: "Removes a marketplace ad from the shop's partner feed. The original ad is not affected \u2014 it remains listed on the marketplace.\n\nDELETE /api/v1/shop/partner/syndications/:adId \u2014 returns { ok: true }.\n\nRequires confirm: true.",
+      description: "Removes an ad from the partner feed. Original ad is not affected. Requires confirm: true.",
       inputSchema: {
         adId: z3.number().int().positive().describe("ID of the syndicated ad to remove from the feed."),
         confirm: z3.literal(true).describe("Must be exactly true (safety gate).")
@@ -2129,7 +2121,7 @@ markupPct: 0\u2013100 (percentage markup on the ad's asking price). markupFt: 0\
     "haszno_shop_moderation_list",
     {
       title: "List moderation actions on my ads",
-      description: "Returns the moderation decisions (actions taken by moderators) on the authenticated shop's ads.\n\nEach entry includes: id, adId, reason (ModerationReasonCode), action taken, createdAt, and whether an appeal is still possible.\n\nUse this to audit which ads were moderated and understand the reason codes. If an action is still appealable, use haszno_shop_moderation_appeal.\n\nGET /api/v1/shop/my/moderation.",
+      description: "Returns moderation decisions on this shop's ads. Each entry has id, adId, reason code, action, createdAt, and whether appeal is still possible.",
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
     async () => {
@@ -2145,7 +2137,7 @@ markupPct: 0\u2013100 (percentage markup on the ad's asking price). markupFt: 0\
     "haszno_shop_moderation_appeal",
     {
       title: "Appeal a moderation decision",
-      description: "Submits an appeal against a moderation decision. The appeal message is sent to the moderation team for review.\n\nPOST /api/v1/shop/my/moderation/:id/appeal \u2014 body: { message }.\n\nThe message must be 10\u20132000 characters. Appeals can only be submitted once per moderation action. Returns { ok: true } on success.\n\nRequires confirm: true.",
+      description: "Submits an appeal against a moderation decision. One appeal per action. Requires confirm: true.",
       inputSchema: {
         id: z3.number().int().positive().describe("Moderation action ID (from haszno_shop_moderation_list)."),
         message: z3.string().min(10).max(2e3).describe(
@@ -2186,7 +2178,7 @@ function registerModulesTools(server, client) {
     "haszno_modules_list_prices",
     {
       title: "Module price list",
-      description: "Returns the public price-list for all Haszno workspace modules: module id, monthly price in HUF, and whether it is billable (requires payment). Free modules (webshop, dropshipping_supplier, restaurant) have priceHuf = 0. No authentication required.",
+      description: "Returns the public price-list for all Haszno modules (id, monthly HUF, billable). No auth required.",
       annotations: { readOnlyHint: true, openWorldHint: false },
       inputSchema: {}
     },
@@ -2206,7 +2198,7 @@ function registerModulesTools(server, client) {
     "haszno_modules_list_my",
     {
       title: "My active modules",
-      description: "Returns the module subscriptions of this shop (items[]): module id, subscription status (none/pending/trial/active/cancelled/ended), paidThroughAt, and inWorkspace (its menu is shown in the app). Requires a shop Bearer token (haszno_\u2026).",
+      description: "Returns this shop's module subscriptions: id, status (none/pending/trial/active/cancelled/ended), paidThroughAt, inWorkspace. Requires Bearer.",
       annotations: { readOnlyHint: true, openWorldHint: false },
       inputSchema: {}
     },
@@ -2226,7 +2218,7 @@ function registerModulesTools(server, client) {
     "haszno_modules_activate",
     {
       title: "Activate a module",
-      description: "Starts the activation flow for a Haszno workspace module. For free modules (webshop, dropshipping_supplier, restaurant) this activates immediately. For billable modules (fitness, booking_salon, booking_clinic, booking_other) it returns a checkoutUrl that the user must visit to complete the payment. IMPORTANT: If a checkoutUrl is returned, tell the user to open it and complete payment \u2014 do NOT report the module as active until payment is confirmed. Requires confirm: true (safety gate). Requires a write-scope shop Bearer token (haszno_\u2026) with ownership (tulajdonos) role.",
+      description: "Starts activation for a Haszno module. Free modules activate immediately. Billable modules return a checkoutUrl \u2014 user must pay before the module is active. Never report as active until payment confirmed. Requires confirm: true and owner write-scope token.",
       annotations: { readOnlyHint: false, openWorldHint: false },
       inputSchema: {
         moduleId: z4.enum(MODULE_IDS).describe("The module to activate."),
@@ -2267,7 +2259,7 @@ function registerModulesTools(server, client) {
     "haszno_modules_cancel",
     {
       title: "Cancel a module subscription",
-      description: "Cancels a currently-active module subscription. The module remains accessible until the end of the current paid period (not an immediate shutdown). Requires confirm: true. Requires ownership (tulajdonos) role.",
+      description: "Cancels a module subscription. Module stays active until end of paid period. Requires confirm: true and owner role.",
       annotations: { readOnlyHint: false, openWorldHint: false },
       inputSchema: {
         moduleId: z4.enum(MODULE_IDS).describe("The module to cancel."),
@@ -2295,7 +2287,7 @@ function registerModulesTools(server, client) {
     "haszno_modules_resume",
     {
       title: "Resume a cancelled module",
-      description: "Resumes a module subscription that was cancelled but has not yet expired. Has no effect if the module is already active or if the period has already ended. Requires confirm: true. Requires ownership (tulajdonos) role.",
+      description: "Resumes a cancelled-but-not-yet-expired module subscription. No-op if already active or expired. Requires confirm: true and owner role.",
       annotations: { readOnlyHint: false, openWorldHint: false },
       inputSchema: {
         moduleId: z4.enum(MODULE_IDS).describe("The module to resume."),
@@ -2323,7 +2315,7 @@ function registerModulesTools(server, client) {
     "haszno_modules_manifest",
     {
       title: "Modules: menu state and how to edit each",
-      description: "Lists every Haszno module (webshop, dropshipping_supplier, fitness, booking_salon, booking_clinic, booking_other, restaurant, taxi, courier, b2b) with: whether it is on (its menu is shown in the Haszno app), what it is for, the app pages it adds, and how to edit it \u2014 CLI commands, MCP tools, agent API routes and first steps. Also returns the workspace mode (demo/production) and a nextStep hint. Pass moduleId to get one module only. Call this first when the owner asks to switch on or build a module.",
+      description: "Returns all modules with: on/off state, purpose, pages it adds, and how to edit it (tools/routes/first steps). Also workspace mode and nextStep hint. Pass moduleId for a single module. Call first when owner asks to switch on or build a module.",
       annotations: { readOnlyHint: true, openWorldHint: false },
       inputSchema: {
         moduleId: z4.enum(MODULE_IDS).optional().describe("Only this module.")
@@ -2344,7 +2336,7 @@ function registerModulesTools(server, client) {
     "haszno_modules_enable",
     {
       title: "Switch a module on",
-      description: "Switches a Haszno module on for this shop: its menu appears in the Haszno app at once (the owner sees it live). Free modules (webshop, dropshipping_supplier, restaurant) and paid modules during the account trial turn on immediately. A paid module without a trial is NOT switched on: the result has on=false and a checkout link \u2014 give the link to the owner; the module turns on after payment. Never say a module is on when on=false. The result includes the module manifest and the next step for editing it. Requires a write-scope shop token of the owner (tulajdonos).",
+      description: "Switches a module on (menu appears live). Free/trial modules turn on immediately. Paid modules without trial: result has on=false with a checkout link \u2014 give link to owner. Never report as on when on=false. Requires owner write-scope token.",
       annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: false },
       inputSchema: {
         moduleId: z4.enum(MODULE_IDS).describe("The module to switch on.")
@@ -2359,7 +2351,7 @@ function registerModulesTools(server, client) {
     "haszno_modules_disable",
     {
       title: "Switch a module off",
-      description: "Switches a Haszno module off: its menu leaves the Haszno app. A free module and a trial end at once; a paid, already paid-for module is cancelled and stays until the end of its paid period (on=true in the result). The module data is kept. Requires confirm: true and the owner (tulajdonos) write-scope token.",
+      description: "Switches a module off. Free/trial: ends immediately. Paid: cancelled but stays until period ends (on=true in result). Data is kept. Requires confirm: true and owner write-scope token.",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         moduleId: z4.enum(MODULE_IDS).describe("The module to switch off."),

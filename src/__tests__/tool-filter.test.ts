@@ -129,6 +129,22 @@ describe('filterReadOnly', () => {
     expect(kept).toEqual(['haszno_read'])
   })
 
+  it('removes the link to interactive pages, because their buttons write', () => {
+    const configs: unknown[] = []
+    const server = { registerTool: (_name: string, config: unknown) => configs.push(config), tool: () => undefined }
+    filterReadOnly(server)
+    server.registerTool('haszno_orders_list', { annotations: { readOnlyHint: true }, _meta: { ui: { resourceUri: 'ui://haszno/orders' }, other: 1 } })
+    expect(configs).toEqual([{ annotations: { readOnlyHint: true }, _meta: { other: 1 } }])
+  })
+
+  it('does not report a group that has only write tools as a typing mistake', () => {
+    const { server } = makeServer()
+    filterReadOnly(server)
+    const unmatched = filterTools(server, ['orders_ship', 'typo'])
+    registerWithAnnotations(server, [{ name: 'haszno_orders_ship', readOnlyHint: false }])
+    expect(unmatched()).toEqual(['typo'])
+  })
+
   it('works together with filterTools — both conditions must pass', () => {
     const { server, kept } = makeServer()
     // Apply filterTools first, then filterReadOnly (same order as index.ts)

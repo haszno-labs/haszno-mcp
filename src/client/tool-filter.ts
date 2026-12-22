@@ -50,9 +50,17 @@ function readOnlyHintFrom(rest: unknown[]): boolean | undefined {
   return undefined
 }
 
+function withoutPage(arg: unknown): unknown {
+  const meta = arg !== null && typeof arg === 'object' ? (arg as { _meta?: Record<string, unknown> })._meta : undefined
+  if (!meta || !('ui' in meta)) return arg
+  const { ui: _ui, ...rest } = meta
+  return { ...(arg as object), _meta: rest }
+}
+
 /**
  * Makes server.registerTool and server.tool skip tools unless their annotations say readOnlyHint === true.
  * Missing or absent annotations count as a write tool (fail-closed).
+ * The kept tools lose their link to an interactive page, because those pages have buttons that write.
  * Call it before registering any tool. Works together with filterTools — both filters apply when both are set.
  */
 export function filterReadOnly(server: object): void {
@@ -61,7 +69,7 @@ export function filterReadOnly(server: object): void {
     if (typeof target[method] !== 'function') continue
     const original = target[method].bind(server)
     target[method] = (name, ...rest) => {
-      return readOnlyHintFrom(rest) === true ? original(name, ...rest) : undefined
+      return readOnlyHintFrom(rest) === true ? original(name, ...rest.map(withoutPage)) : undefined
     }
   }
 }
