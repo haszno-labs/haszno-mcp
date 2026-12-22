@@ -14,6 +14,37 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 /** Holds the MCP tool name for the duration of a tool invocation. */
 export const toolNameStorage = new AsyncLocalStorage<string>()
 
+/** Docs link of the latest API error raised during the current tool call. */
+const apiErrorStorage = new AsyncLocalStorage<{ docs?: string }>()
+
+/** Called by HasznoApiError, so no tool has to copy the link into its own error text. */
+export function recordApiDocs(docs: string | undefined): void {
+  const call = apiErrorStorage.getStore()
+  if (call) call.docs = docs
+}
+
+type ErrorResult = { isError?: boolean; content?: Array<{ type: string; text?: string }> }
+
+/**
+ * The one place that shows the docs link: a failed tool call (error result or thrown error) gets
+ * "Docs: <url>" as a separate content block, so JSON error texts stay parseable.
+ */
+async function withApiDocs(run: () => unknown): Promise<unknown> {
+  const call: { docs?: string } = {}
+  return apiErrorStorage.run(call, async () => {
+    let result: ErrorResult
+    try {
+      result = (await run()) as ErrorResult
+    } catch (error) {
+      if (!call.docs) throw error
+      result = { isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] }
+    }
+    const { docs } = call
+    if (!docs || !result?.isError || result.content?.some((c) => c.text?.includes(docs))) return result
+    return { ...result, content: [...(result.content ?? []), { type: 'text', text: `Docs: ${docs}` }] }
+  })
+}
+
 /** Pattern from the API contract: /^[a-zA-Z0-9_.:\- ]{1,80}$/ */
 const TOOL_HEADER_RE = /^[a-zA-Z0-9_.:\- ]{1,80}$/
 
@@ -58,7 +89,7 @@ export function patchForToolContext(server: ServerWithRegisterTool): void {
   ): unknown {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const wrapped = (...args: any[]) =>
-      toolNameStorage.run(name, () => handler(...args))
+      toolNameStorage.run(name, () => withApiDocs(() => handler(...args)))
     return original(name, schema, wrapped, ...rest)
   }
   // server.tool(name, ...variants, handler): the handler is always the last argument.
@@ -70,7 +101,7 @@ export function patchForToolContext(server: ServerWithRegisterTool): void {
       const handler = args[args.length - 1]
       if (typeof name === 'string' && typeof handler === 'function') {
         const fn = handler as (...a: unknown[]) => unknown
-        args[args.length - 1] = (...a: unknown[]) => toolNameStorage.run(name, () => fn(...a))
+        args[args.length - 1] = (...a: unknown[]) => toolNameStorage.run(name, () => withApiDocs(() => fn(...a)))
       }
       return originalTool(...args)
     }

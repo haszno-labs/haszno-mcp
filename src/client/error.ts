@@ -1,3 +1,10 @@
+import { recordApiDocs } from './tool-context.js'
+
+/** Accepts only links to the Haszno documentation site; anything else is ignored. */
+export function docsUrl(value: unknown): string | undefined {
+  return typeof value === 'string' && /^https:\/\/docs\.haszno\.com\/\S*$/.test(value) ? value : undefined
+}
+
 export class HasznoApiError extends Error {
   /**
    * Machine-readable error code from the API error envelope
@@ -12,15 +19,21 @@ export class HasznoApiError extends Error {
    */
   readonly requestId: string | undefined
 
+  /** Documentation page about this error (the envelope's `docs` field). Older servers omit it. */
+  readonly docs: string | undefined
+
   constructor(
     public readonly status: number,
     message: string,
     code?: string,
     requestId?: string,
+    docs?: string,
   ) {
     super(message)
     this.name = 'HasznoApiError'
     this.code = code
     this.requestId = requestId
+    this.docs = docsUrl(docs)
+    recordApiDocs(this.docs)
   }
 }

@@ -7,7 +7,7 @@
  *  3. Basic credentials → Authorization: Basic, unchanged
  *  4. Config-file credentials (config-file simulation) → unchanged behaviour
  *  5. Disabled operations in shop-token mode make zero HTTP calls
- *  6. Nonce is reused across transport retries
+ *  6. Nonce is reused across a 429 retry
  *  7. Error codes (401, 403, 404, 409, 422, 429) map to clear messages
  *
  * No live network calls are made.
@@ -177,14 +177,14 @@ describe('createClient() — shop-token mode', () => {
     expect(result.id).toBe(7)
   })
 
-  it('nonce is reused across transport retries (same body object)', async () => {
-    // Simulate: first attempt → 500, second → 201
+  it('nonce is reused across a 429 retry (same body object)', async () => {
+    // Simulate: first attempt → 429 (refused), second → 201
     let attempt = 0
     const calls: FetchCall[] = []
     const fn = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       calls.push({ url: String(url), init: init ?? {} })
       attempt++
-      if (attempt === 1) return new Response(JSON.stringify({ error: 'server error' }), { status: 500 })
+      if (attempt === 1) return new Response(JSON.stringify({ error: 'rate limited' }), { status: 429 })
       return new Response(JSON.stringify({ id: 1, status: 'pending', createdAt: '2026-01-01T00:00:00Z' }), { status: 201 })
     }) as unknown as typeof fetch
 

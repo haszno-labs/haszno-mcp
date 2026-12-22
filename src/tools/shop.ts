@@ -51,9 +51,10 @@
 import * as fs from 'node:fs'
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { get, post, put, del, type HttpOptions, SHOP_TOKEN_PREFIX } from '../client/http.js'
+import { get, post, put, del, apiError, lostWriteError, type HttpOptions, SHOP_TOKEN_PREFIX } from '../client/http.js'
 import { HasznoApiError } from '../client/error.js'
 import { registerJobTools } from './jobs.js'
+import { USER_AGENT } from '../version.js'
 
 // ── Shared helpers ─────────────────────────────────────────────────────────────
 
@@ -97,7 +98,7 @@ function buildBearerHeaders(opts: HttpOptions): Record<string, string> {
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
-    'User-Agent': 'haszno-mcp/0.4.0',
+    'User-Agent': USER_AGENT,
   }
 
   if (key) {
@@ -138,18 +139,11 @@ async function uploadRawBinary<T>(
       'Content-Type': mimeType,
     },
     body: bytes,
+  }).catch((e: unknown) => {
+    throw lostWriteError(e)
   })
 
-  if (!response.ok) {
-    let message = `HTTP ${response.status}`
-    try {
-      const data = (await response.json()) as { error?: string }
-      if (data.error) message = data.error
-    } catch {
-      // ignore parse errors
-    }
-    throw new HasznoApiError(response.status, message)
-  }
+  if (!response.ok) throw apiError('POST', response, await response.text().catch(() => ''))
 
   const text = await response.text()
   if (!text) return undefined as unknown as T
