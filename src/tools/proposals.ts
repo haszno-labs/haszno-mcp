@@ -239,7 +239,7 @@ Margin percentages are calculated on the net sale price after VAT.`,
 **NOT available with a shop API token (haszno_).** Bearer tokens are permanently
 blocked from approval operations (the server returns 403 with
 "Az ügynök-token nem hagyhat jóvá árjavaslatokat"). Approval requires a human
-session. Use the Haszno web app at https://haszno.com/app/javaslatok instead.
+session. Use the Haszno web app at https://haszno.com/app/jovahagyas instead.
 This tool works with legacy key (x-api-key) and HTTP Basic credentials.
 
 If \`ids\` is provided: approve only those proposal IDs.
@@ -304,7 +304,7 @@ Workflow:
 
 **NOT available with a shop API token (haszno_).** Bearer tokens are permanently
 blocked from rejection operations. Use the Haszno web app at
-https://haszno.com/app/javaslatok instead.
+https://haszno.com/app/jovahagyas instead.
 This tool works with legacy key (x-api-key) and HTTP Basic credentials.
 
 Rejected proposals are kept in history (status becomes "rejected") so you can
@@ -433,7 +433,7 @@ Error codes:
 
 **NOT available with a shop API token (haszno_).** Bearer tokens are permanently
 blocked from rollback operations. Use the Haszno web app at
-https://haszno.com/app/javaslatok instead.
+https://haszno.com/app/jovahagyas instead.
 This tool works with legacy key (x-api-key) and HTTP Basic credentials.
 
 Use this when an approval batch produced incorrect prices and you want to

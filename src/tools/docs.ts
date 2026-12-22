@@ -113,7 +113,14 @@ function createDocs(fetchFn: typeof fetch) {
     return hit.text
   }
   const pages = async (lang: string | undefined) => {
-    const index = indexSchema.parse(JSON.parse(await read('docs-index.json')))
+    const text = await read('docs-index.json')
+    let index: z.infer<typeof indexSchema>
+    try {
+      index = indexSchema.parse(JSON.parse(text))
+    } catch (e) {
+      cache.delete('docs-index.json')
+      throw e
+    }
     const code = lang && Object.hasOwn(index.languages, lang) ? lang : 'en'
     const list = index.languages[code]
     if (!list) throw new Error(`docs-index.json has no "${code}" pages`)
