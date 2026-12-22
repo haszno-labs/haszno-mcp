@@ -137,8 +137,9 @@ export async function request<T>(
       let code: string | undefined
       let requestId: string | undefined = response.headers.get('x-request-id') ?? undefined
       try {
-        const json = (await response.json()) as { error?: string; code?: string; requestId?: string }
-        if (json.error) message = json.error
+        const json = (await response.json()) as { error?: string; message?: string; code?: string; requestId?: string }
+        // The Data API (/api/data/v1) answers with `message`, every other route with `error`.
+        message = json.error || json.message || message
         if (json.code) code = json.code
         if (json.requestId) requestId = json.requestId
       } catch {

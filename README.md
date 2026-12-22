@@ -4,9 +4,44 @@
 
 **Haszno MCP Server** — for Claude and other MCP-compatible AI agents.
 
-The server runs on stdio transport and exposes the Haszno pricing platform: products, price proposals, automation rules, orders, supplier catalog, and product ideas.
+SEO and market data for Hungary (keywords, backlinks, competitors, site audits, prices), plus the products, pricing, orders and supplier catalog of your own Haszno shop. This package runs on stdio; Haszno also hosts a server at `https://haszno.com/api/mcp`.
 
 [**Haszno Intelligence**](https://haszno.com/en/adat-api) · Explore market prices, price history, search trends and domain data in the Haszno Data API catalogue.
+
+---
+
+## SEO data for AI agents
+
+Ask Claude Code, Codex or Cursor in plain words:
+
+- *How hard is it to rank for "futócipő" in Hungary, and which shops appear for it?*
+- *Who are the competitors of my webshop, and which keywords do they have that I don't?*
+- *Which sites link to alza.hu?*
+
+Create a read token in the Haszno app → [API keys](https://haszno.com/app/api-kulcsok), then in Claude Code:
+
+```bash
+claude mcp add haszno -e HASZNO_API_TOKEN=haszno_xxxx -- npx -y @haszno/mcp
+```
+
+`HASZNO_TOOLS=market` loads only these tools:
+
+| Tool | What it returns |
+|---|---|
+| `haszno_market_keyword_metrics` | Keyword difficulty and, where known, monthly search demand |
+| `haszno_market_keyword_results` | Webshops that appear for a keyword |
+| `haszno_market_related_keywords`, `haszno_market_keyword_trend` | Related phrases; weekly Google Trends interest |
+| `haszno_market_domain_keywords`, `haszno_market_domain_overview` | Keywords and overview of a domain |
+| `haszno_market_backlinks` | Referring domains and link rank (Common Crawl) |
+| `haszno_market_competitors`, `haszno_market_keyword_gap` | Competing shops and missing keywords |
+| `haszno_market_site_audit`, `haszno_market_shops_by_technology` | Latest SEO audit; shops using a platform |
+| `haszno_market_prices`, `haszno_market_price_history` | Market prices by EAN barcode |
+
+**Good fit:** webshops and SEO work on the Hungarian market. During the beta it is free within a daily credit budget.
+
+**Not a fit:** Google ranking positions, and keyword data for other countries. Positions come from Haszno's own index of
+webshops, coverage outside Hungary is thin, and search volume is missing for many keywords. A 404 means "no data", not zero.
+For worldwide data use a global provider.
 
 ---
 
@@ -113,7 +148,7 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 | `HASZNO_API_KEY` | API key — shop token or legacy key |
 | `HASZNO_TOOLS` | Load only some tool groups, for example `products,orders,shop_job` (default: every tool) |
 
-A group is the part of the tool name after `haszno_`. All 161 tools take about 175 KB of descriptions, so a filter
+A group is the part of the tool name after `haszno_`. All 174 tools take about 190 KB of descriptions, so a filter
 saves context in agents that load every tool at the start. `haszno_account_whoami`, `haszno_account_doctor` and
 `haszno_capabilities` always stay. The filter is not a permission: use a read-only token to prevent writes.
 
@@ -142,6 +177,9 @@ saves context in agents that load every tool at the start. `haszno_account_whoam
 - `haszno_catalog_supplier_view` — market statistics for a supplier
 - `haszno_catalog_connect_supplier` — connect a supplier
 - `haszno_catalog_sync_supplier` — sync a supplier
+
+### SEO and market data (`haszno_market_*`)
+- See [SEO data for AI agents](#seo-data-for-ai-agents). Read-only; each call costs 1–2 Data API credits. A token limited to areas needs the `data` area.
 
 ### Products (`haszno_products_*`)
 - `haszno_products_list` — list shop products with price, margin, stock; shop token calls `/api/agent/products` (includes `recommended.floorGross`), legacy calls `/api/products`; supports `all=true` in legacy mode

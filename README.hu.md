@@ -10,6 +10,27 @@ A szerver stdio transzporton fut, és hozzáférést ad a Haszno árazási platf
 
 ---
 
+## SEO-adatok AI-ügynököknek
+
+Kérdezd a Claude Code-ot, a Codexet vagy a Cursort a saját szavaiddal: *Mennyire nehéz a „futócipő” kulcsszó, és mely boltok
+jelennek meg rá? Kik a versenytársaim? Kik hivatkoznak az alza.hu-ra?*
+
+Készíts olvasási tokent a Haszno appban → [API-kulcsok](https://haszno.com/app/api-kulcsok), majd a Claude Code-ban:
+
+```bash
+claude mcp add haszno -e HASZNO_API_TOKEN=haszno_xxxx -- npx -y @haszno/mcp
+```
+
+Az eszközök neve `haszno_market_*`: kulcsszó-nehézség, boltok egy kulcsszóra, kapcsolódó kulcsszavak, trend, hivatkozások,
+versenytársak, hiányzó kulcsszavak, SEO-audit és piaci árak. A `HASZNO_TOOLS=market` beállítás csak ezeket tölti be.
+
+**Mire jó:** magyar piaci SEO-munkához. A béta idején napi kreditkereten belül ingyenes.
+
+**Mire nem:** Google-helyezésekhez és külföldi kulcsszavakhoz. A helyezések a Haszno saját bolti indexéből származnak,
+külföldről kevés az adat, és sok kulcsszóhoz nincs keresésszám.
+
+---
+
 ## Kapcsolódó repók
 
 | Repó | Leírás |
