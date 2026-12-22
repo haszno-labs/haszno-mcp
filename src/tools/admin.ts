@@ -73,6 +73,11 @@ function maskToken(token: string): string {
   return `haszno_adm_…${token.slice(-4)}`
 }
 
+/** Masks every token-shaped string, also one a server or fetch error quotes back. */
+function maskText(text: string): string {
+  return text.replace(/haszno_adm_[^\s"'<>]+/g, 'haszno_adm_…[masked]')
+}
+
 /** Convert value to compact JSON text, capping at MAX_RESPONSE_CHARS. */
 function toText(value: unknown): string {
   // A 204 or empty body arrives as undefined; the call still succeeded.
@@ -97,11 +102,9 @@ function mapError(e: unknown, context: string): { content: Array<{ type: 'text';
       e.status === 404 ? ' (not found)' :
       e.status === 429 ? ' (rate limited — retry later)' : ''
     const reqId = e.requestId ? ` [requestId: ${e.requestId}]` : ''
-    return mkErr(`${context}: [${e.status}] ${e.message}${extra}${reqId}`)
+    return mkErr(maskText(`${context}: [${e.status}] ${e.message}${extra}${reqId}`))
   }
-  // Strip any token-shaped string from error message just in case
-  const msg = String(e).replace(/haszno_adm_\S+/g, 'haszno_adm_…[masked]')
-  return mkErr(`${context}: ${msg}`)
+  return mkErr(maskText(`${context}: ${String(e)}`))
 }
 
 /** Build http options for admin requests (always Bearer, never env fallback). */
@@ -181,7 +184,7 @@ export async function fetchAdminWhoami(opts: AdminHttpOptions): Promise<AdminWho
     }
     // Other errors (network, 5xx) — log and skip
     process.stderr.write(
-      `haszno-mcp: admin whoami check failed (${e instanceof Error ? e.message : String(e)}) — admin tools will NOT be registered\n`,
+      `haszno-mcp: admin whoami check failed (${maskText((e instanceof Error ? e.message : String(e)).replaceAll(opts.adminToken, maskToken(opts.adminToken)))}) — admin tools will NOT be registered\n`,
     )
     return null
   }

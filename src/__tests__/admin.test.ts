@@ -467,3 +467,29 @@ describe('admin requests — attempts, empty bodies and host', () => {
     expect(resolveAdminConnection({ adminToken: 'haszno_adm_env' }, config, undefined)).toEqual({ adminToken: 'haszno_adm_env', baseUrl: undefined })
   })
 })
+
+describe('the admin token is masked when an error quotes it', () => {
+  const token = 'haszno_adm_quoted_secret'
+
+  it('in an API error', async () => {
+    const { fn } = makeFetch(400, { error: `bad header Bearer ${token}` })
+    const stub = makeStubServer()
+    registerAdminTools(stub.server, { adminToken: token, baseUrl: 'https://api.test', fetch: fn }, { email: 'a@example.com' })
+    const res = await stub.getToolCb('haszno_admin_summary')({})
+    expect(JSON.stringify(res)).toContain('bad header')
+    expect(JSON.stringify(res)).not.toContain('quoted_secret')
+  })
+
+  it.each([token, 'haszno_adm_first\nquoted_secret'])('in a startup exception', async (adminToken) => {
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+    try {
+      const fn = vi.fn(async () => { throw new Error(`invalid header value: Bearer ${adminToken}`) }) as unknown as typeof fetch
+      expect(await fetchAdminWhoami({ adminToken, baseUrl: 'https://api.test', fetch: fn })).toBeNull()
+      const out = write.mock.calls.map((c) => String(c[0])).join('')
+      expect(out).toContain('invalid header value')
+      expect(out).not.toContain('quoted_secret')
+    } finally {
+      write.mockRestore()
+    }
+  })
+})

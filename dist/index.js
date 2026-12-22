@@ -6093,6 +6093,9 @@ function resolveAdminConnection(env, config, apiUrl) {
 function maskToken(token) {
   return `haszno_adm_\u2026${token.slice(-4)}`;
 }
+function maskText(text) {
+  return text.replace(/haszno_adm_[^\s"'<>]+/g, "haszno_adm_\u2026[masked]");
+}
 function toText(value) {
   const s = JSON.stringify(value === void 0 ? { ok: true } : value, null, 2);
   if (s.length <= MAX_RESPONSE_CHARS) return s;
@@ -6109,10 +6112,9 @@ function mapError(e, context) {
   if (e instanceof HasznoApiError) {
     const extra = e.status === 401 ? " (admin token invalid or expired)" : e.status === 403 ? " (token does not have permission for this operation)" : e.status === 404 ? " (not found)" : e.status === 429 ? " (rate limited \u2014 retry later)" : "";
     const reqId = e.requestId ? ` [requestId: ${e.requestId}]` : "";
-    return mkErr5(`${context}: [${e.status}] ${e.message}${extra}${reqId}`);
+    return mkErr5(maskText(`${context}: [${e.status}] ${e.message}${extra}${reqId}`));
   }
-  const msg = String(e).replace(/haszno_adm_\S+/g, "haszno_adm_\u2026[masked]");
-  return mkErr5(`${context}: ${msg}`);
+  return mkErr5(maskText(`${context}: ${String(e)}`));
 }
 function adminOpts(opts) {
   return {
@@ -6167,7 +6169,7 @@ async function fetchAdminWhoami(opts) {
       return null;
     }
     process.stderr.write(
-      `haszno-mcp: admin whoami check failed (${e instanceof Error ? e.message : String(e)}) \u2014 admin tools will NOT be registered
+      `haszno-mcp: admin whoami check failed (${maskText((e instanceof Error ? e.message : String(e)).replaceAll(opts.adminToken, maskToken(opts.adminToken)))}) \u2014 admin tools will NOT be registered
 `
     );
     return null;
