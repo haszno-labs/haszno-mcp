@@ -6089,7 +6089,7 @@ var path3 = z19.string().min(1).max(400).refine(
   "\xC9rv\xE9nytelen f\xE1jl\xFAtvonal"
 );
 var writePath = path3.refine(
-  (value) => !/^\.(git|github\/workflows)\//.test(value) && !/(^|\/)\.env(\..*)?$/.test(value),
+  (value) => !/^\.(git|github\/workflows)\//.test(value) && !/(^|\/)\.env[^/]*$/.test(value),
   "Ezt a f\xE1jlt az \xFCgyn\xF6k nem m\xF3dos\xEDthatja"
 );
 var splitChange = "Bontsd a m\xF3dos\xEDt\xE1st t\xF6bb commitra.";
