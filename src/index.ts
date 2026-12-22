@@ -38,6 +38,7 @@ import { registerManagerTools } from './tools/manager.js'
 import { registerShopTools } from './tools/shop.js'
 import { registerModulesTools } from './tools/modules.js'
 import { registerBookingTools } from './tools/booking.js'
+import { registerRepoTools, REPO_MERGE_POLICY } from './tools/repos.js'
 import { registerCapabilityTools } from './tools/capabilities.js'
 
 /** Read flat config from ~/.config/haszno/config.json with ~/.config/arfutar fallback. */
@@ -112,16 +113,19 @@ async function main() {
           orders: ['haszno_orders_list', 'haszno_orders_get'],
           shop: ['haszno_shop_*'],
           booking: ['haszno_booking_*'],
+          repos: ['haszno_repo_*'],
           notes: [
             'haszno_proposals_approve / reject / rollback are NOT available — requires human session',
             'haszno_auth_revoke_token revokes this token (irreversible)',
             'Write tools need a write-scope token; check tokenScope in haszno_account_whoami',
+            REPO_MERGE_POLICY,
           ],
         }
       : {
           all: 'All tools available based on server configuration',
+          repos: ['haszno_repo_skill'],
           notes: [
-            'Legacy key / Basic: all tool namespaces work',
+            'A kódtárak API-műveleteihez Haszno bolt-token kell.',
             'Per-shop Bearer (haszno_) is the preferred credential for external agents',
           ],
         },
@@ -176,6 +180,7 @@ async function main() {
   registerCapabilityTools(server, httpOpts)
   registerModulesTools(server, client)
   registerBookingTools(server, client)
+  registerRepoTools(server, client)
 
   // MCP Apps UI resources — ui://haszno/<domain>
   // Clients that support MCP Apps (Claude web, ChatGPT, VS Code ≥ 2026-01-26, …)
