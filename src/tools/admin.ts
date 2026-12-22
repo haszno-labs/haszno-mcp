@@ -55,6 +55,19 @@ export function isAdminToken(key: string | undefined): key is string {
   return !!key?.startsWith(ADMIN_TOKEN_PREFIX)
 }
 
+/**
+ * Picks the admin token and the host it belongs to. A token from the config file keeps that file's apiUrl
+ * (unless a URL variable overrides it), so it is never sent to another host.
+ */
+export function resolveAdminConnection(
+  env: { adminToken?: string; apiUrl?: string },
+  config: { adminToken?: string; apiUrl?: string },
+  apiUrl: string | undefined,
+): { adminToken?: string; baseUrl?: string } {
+  if (env.adminToken) return { adminToken: env.adminToken, baseUrl: apiUrl }
+  return { adminToken: config.adminToken, baseUrl: env.apiUrl ?? config.apiUrl }
+}
+
 /** Masks the token for safe error messages: haszno_adm_…abcd */
 function maskToken(token: string): string {
   return `haszno_adm_…${token.slice(-4)}`
@@ -62,7 +75,8 @@ function maskToken(token: string): string {
 
 /** Convert value to compact JSON text, capping at MAX_RESPONSE_CHARS. */
 function toText(value: unknown): string {
-  const s = JSON.stringify(value, null, 2)
+  // A 204 or empty body arrives as undefined; the call still succeeded.
+  const s = JSON.stringify(value === undefined ? { ok: true } : value, null, 2)
   if (s.length <= MAX_RESPONSE_CHARS) return s
   return s.slice(0, MAX_RESPONSE_CHARS) + `\n… (truncated; ${s.length - MAX_RESPONSE_CHARS} more chars)`
 }
@@ -100,6 +114,11 @@ function adminOpts(opts: AdminHttpOptions) {
   }
 }
 
+/** One attempt only: a retried timeout or 5xx could run a confirmed action twice. */
+function adminWriteOpts(opts: AdminHttpOptions) {
+  return { ...adminOpts(opts), maxRetries: 1 }
+}
+
 /** Perform a GET to an admin path. */
 async function adminGet<T>(path: string, opts: AdminHttpOptions): Promise<T> {
   return request<T>('GET', path, undefined, adminOpts(opts))
@@ -107,7 +126,7 @@ async function adminGet<T>(path: string, opts: AdminHttpOptions): Promise<T> {
 
 /** Perform a POST to an admin path. */
 async function adminPost<T>(path: string, body: unknown, opts: AdminHttpOptions): Promise<T> {
-  return request<T>('POST', path, body, adminOpts(opts))
+  return request<T>('POST', path, body, adminWriteOpts(opts))
 }
 
 /** True for paths that still point under an admin base after the URL parser resolved "..", "%2e%2e" and "\\". */
@@ -149,7 +168,10 @@ function qs(params: Record<string, string | number | boolean | undefined>): stri
  */
 export async function fetchAdminWhoami(opts: AdminHttpOptions): Promise<AdminWhoami | null> {
   try {
-    return await adminGet<AdminWhoami>(`${ADMIN_BASE}/whoami`, opts)
+    // Runs before the MCP handshake, so a slow admin endpoint must not hold up the regular tools.
+    return await request<AdminWhoami>('GET', `${ADMIN_BASE}/whoami`, undefined, {
+      ...adminOpts(opts), timeoutMs: 5_000, maxRetries: 1,
+    })
   } catch (e) {
     if (e instanceof HasznoApiError && e.status === 401) {
       process.stderr.write(
@@ -605,9 +627,7 @@ export function registerAdminTools(
         const gate = requireConfirm(confirm, `${method} ${apiPath}`)
         if (gate) return gate
         try {
-          const data = await request(method, apiPath, body ?? {}, {
-            ...adminOpts(opts),
-          })
+          const data = await request(method, apiPath, body ?? {}, adminWriteOpts(opts))
           return json(data)
         } catch (e) {
           return mapError(e, 'admin_request')

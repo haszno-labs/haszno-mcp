@@ -496,8 +496,8 @@ the write tools are not registered.
 | `haszno_admin_jobs` | read | Available background jobs (slug, description) |
 | `haszno_admin_deploy_status` | read | Current deployment status |
 | `haszno_admin_run_job` | **write** | Trigger a background job by slug (`confirm: true` required) |
-| `haszno_admin_deploy` | **write** | Trigger a new deployment from a git ref |
-| `haszno_admin_request` | **write** | Generic write to `/api/support/admin/*` or `/api/admin/*` |
+| `haszno_admin_deploy` | **write** | Queue a production release of `main` (`confirm: true` required) |
+| `haszno_admin_request` | **write** | Generic write to `/api/support/admin/*` or `/api/admin/*` (`confirm: true` required) |
 
 > **Important:** All admin tools are team-internal.  Never share their output with
 > shop users.  The admin token is never logged or echoed in any tool output.

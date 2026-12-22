@@ -38,7 +38,7 @@ import { registerManagerTools } from './tools/manager.js'
 import { registerShopTools } from './tools/shop.js'
 import { registerModulesTools } from './tools/modules.js'
 import { registerBookingTools } from './tools/booking.js'
-import { registerAdminTools, fetchAdminWhoami, isAdminToken, ADMIN_TOKEN_PREFIX } from './tools/admin.js'
+import { registerAdminTools, fetchAdminWhoami, resolveAdminConnection, isAdminToken, ADMIN_TOKEN_PREFIX } from './tools/admin.js'
 import { registerRepoTools, REPO_MERGE_POLICY } from './tools/repos.js'
 import { registerCapabilityTools } from './tools/capabilities.js'
 
@@ -76,20 +76,16 @@ async function main() {
   let apiUrl = envApiUrl
   let basicAuth = envBasic
 
-  // Admin token: env HASZNO_ADMIN_TOKEN takes priority; fallback to config file.
-  let adminToken: string | undefined = process.env['HASZNO_ADMIN_TOKEN']
-
   if (!apiKey && !basicAuth) {
     const config = readHasznoConfig()
     if (!apiKey) apiKey = config.apiKey
     if (!basicAuth) basicAuth = config.basicAuth
     if (!apiUrl) apiUrl = config.apiUrl
-    if (!adminToken) adminToken = config.adminToken
-  } else if (!adminToken) {
-    // Even when user creds come from env, admin token may still be in config file.
-    const config = readHasznoConfig()
-    adminToken = config.adminToken
   }
+
+  // Admin token: env HASZNO_ADMIN_TOKEN takes priority; the config file is read even when user creds come from env.
+  const { adminToken, baseUrl: adminBaseUrl } = resolveAdminConnection(
+    { adminToken: process.env['HASZNO_ADMIN_TOKEN'], apiUrl: envApiUrl }, readHasznoConfig(), apiUrl)
 
   const httpOpts = { apiKey, basicAuth, baseUrl: apiUrl }
   const client = createClient(httpOpts)
@@ -198,7 +194,7 @@ async function main() {
   // gates write tools).  On 401 or network failure the tools are not registered
   // and a warning is written to stderr.
   if (adminToken && isAdminToken(adminToken)) {
-    const adminOpts = { adminToken, baseUrl: apiUrl }
+    const adminOpts = { adminToken, baseUrl: adminBaseUrl }
     const whoami = await fetchAdminWhoami(adminOpts)
     if (whoami) {
       registerAdminTools(server, adminOpts, whoami)

@@ -14,6 +14,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   registerAdminTools,
   fetchAdminWhoami,
+  resolveAdminConnection,
   isAdminToken,
   ADMIN_TOKEN_PREFIX,
   type AdminHttpOptions,
@@ -424,5 +425,45 @@ describe('token masking in error output', () => {
     const result = await cb({}) as { content: Array<{ text: string }>; isError: boolean }
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).not.toContain(FAKE_TOKEN)
+  })
+})
+
+describe('admin requests — attempts, empty bodies and host', () => {
+  const opts = (fn: unknown): AdminHttpOptions =>
+    ({ adminToken: 'haszno_adm_test1234', baseUrl: 'https://api.test', fetch: fn as typeof fetch })
+  const reg = (fn: unknown) => {
+    const stub = makeStubServer()
+    registerAdminTools(stub.server, opts(fn), { email: 'a@example.com', scope: 'admin:write' })
+    return stub.getToolCb
+  }
+
+  it.each([
+    ['haszno_admin_run_job', { slug: 'x' }],
+    ['haszno_admin_deploy', {}],
+    ['haszno_admin_request', { method: 'POST', path: '/api/admin/x' }],
+  ])('%s is sent once even when the server answers 502', async (name, args) => {
+    const { fn, calls } = makeFetch(502, { error: 'bad gateway' })
+    const res = await reg(fn)(name)({ ...args, confirm: true }) as { isError?: boolean }
+    expect(res.isError).toBe(true)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('an empty 204 answer counts as success', async () => {
+    const fn = vi.fn(async () => new Response(null, { status: 204 }))
+    const res = await reg(fn)('haszno_admin_request')({ method: 'DELETE', path: '/api/admin/x', confirm: true }) as { isError?: boolean }
+    expect(res.isError).toBeUndefined()
+  })
+
+  it('the startup check is tried once', async () => {
+    const { fn, calls } = makeFetch(503, {})
+    expect(await fetchAdminWhoami(opts(fn))).toBeNull()
+    expect(calls).toHaveLength(1)
+  })
+
+  it('a config token goes to the config host, unless a URL variable overrides it', () => {
+    const config = { adminToken: 'haszno_adm_cfg', apiUrl: 'https://staging.test' }
+    expect(resolveAdminConnection({}, config, undefined)).toEqual({ adminToken: 'haszno_adm_cfg', baseUrl: 'https://staging.test' })
+    expect(resolveAdminConnection({ apiUrl: 'https://env.test' }, config, 'https://env.test').baseUrl).toBe('https://env.test')
+    expect(resolveAdminConnection({ adminToken: 'haszno_adm_env' }, config, undefined)).toEqual({ adminToken: 'haszno_adm_env', baseUrl: undefined })
   })
 })
