@@ -146,7 +146,7 @@ export const MCP_APPS_PROTOCOL_JS = `
         delete pending[msg.id];
         if(msg.error)cb.reject(new Error(msg.error.message||JSON.stringify(msg.error)));
         // A tool that failed answers with isError, not with a protocol error.
-        else if(msg.result.isError){var c=(msg.result.content||[])[0];cb.reject(new Error(c&&c.text||'A művelet nem sikerült.'));}
+        else if(msg.result&&msg.result.isError){var c=(msg.result.content||[])[0];cb.reject(new Error(c&&c.text||'A művelet nem sikerült.'));}
         else cb.resolve(msg.result);
       }
     }
