@@ -55,10 +55,10 @@ function smokeEnv() {
 async function main() {
   // ── Install ──────────────────────────────────────────────────────────────
   const install = spawnSync(
-    'npm', ['install', '--ignore-scripts', absArchivePath],
+    'npm', ['install', '--prefix', tmpDir, '--ignore-scripts', absArchivePath],
     { cwd: tmpDir, env: smokeEnv(), timeout: 3 * TIMEOUT_MS, encoding: 'utf8' },
   );
-  if (install.status !== 0) fail(`npm install failed:\n${install.stderr}`);
+  if (install.status !== 0) fail(`npm install failed: ${install.error?.message ?? `exit ${install.status}`}\n${install.stderr ?? ''}`);
 
   const pkgJson = JSON.parse(
     readFileSync(
@@ -67,12 +67,12 @@ async function main() {
     ),
   );
   const expectedVersion = pkgJson.version;
-  // Use the dist entry point directly so the shebang line is irrelevant.
-  const bin = join(tmpDir, 'node_modules', '@haszno', 'mcp', 'dist', 'index.js');
+  // Start it the way users do, so a wrong "bin" entry or a missing shebang fails here too.
+  const bin = join(tmpDir, 'node_modules', '.bin', 'haszno-mcp');
 
   // ── 1. MCP server: initialize → notifications/initialized → tools/list ──
   const { serverVersion, toolCount } = await new Promise((resolveP, rejectP) => {
-    const child = spawn(process.execPath, [bin], {
+    const child = spawn(bin, [], {
       cwd: tmpDir,
       env: smokeEnv(),
     });
@@ -95,7 +95,10 @@ async function main() {
     function handleLine(line) {
       if (!line) return;
       let msg;
-      try { msg = JSON.parse(line); } catch { return; }
+      try { msg = JSON.parse(line); } catch {
+        child.kill('SIGKILL');
+        fail(`the server wrote something other than JSON to stdout: ${line}`);
+      }
 
       if (!gotInit && msg?.id === 1) {
         if (msg.error) {
@@ -165,7 +168,7 @@ async function main() {
     );
   });
 
-  if (!serverVersion.includes(expectedVersion))
+  if (serverVersion !== expectedVersion)
     fail(`MCP server version "${serverVersion}" does not match package.json version "${expectedVersion}"`);
   if (toolCount === 0)
     fail('MCP server tools/list returned 0 tools');

@@ -6,8 +6,10 @@ on:
 permissions:
   contents: read
 jobs:
-  publish:
+  pack:
     runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.decide.outputs.skip }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,14 +29,42 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          ARCHIVE=$(npm pack --ignore-scripts --silent)
+          npm pack --ignore-scripts --silent
           echo "skip=false" >> "$GITHUB_OUTPUT"
-          echo "archive=$ARCHIVE" >> "$GITHUB_OUTPUT"
-      - name: Smoke-test packed archive
+      - uses: actions/upload-artifact@v4
         if: steps.decide.outputs.skip != 'true'
-        run: node scripts/smoke-test.mjs "${{ steps.decide.outputs.archive }}"
-      - name: Publish packed archive to npm
-        if: steps.decide.outputs.skip != 'true'
-        run: npm publish "${{ steps.decide.outputs.archive }}" --access public --ignore-scripts
+        with:
+          name: npm-archive
+          path: '*.tgz'
+          if-no-files-found: error
+  # Runs the package with freshly resolved dependencies, so it gets no secrets and cannot change the archive that is published.
+  smoke-test:
+    needs: pack
+    if: needs.pack.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-archive
+          path: archive
+      - run: node scripts/smoke-test.mjs archive/*.tgz
+  publish:
+    needs: [pack, smoke-test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-archive
+      - run: npm publish ./*.tgz --access public --ignore-scripts
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
