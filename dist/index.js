@@ -591,6 +591,28 @@ function createLegacyClient(opts) {
   };
 }
 
+// src/client/tool-filter.ts
+var ALWAYS = ["haszno_account_whoami", "haszno_account_doctor", "haszno_capabilities"];
+function parseToolGroups(value) {
+  const groups = (value ?? "").split(",").map((group) => group.trim().toLowerCase().replace(/^haszno_/, "").replace(/_?\*$/, "")).filter(Boolean);
+  return groups.length ? [...new Set(groups)] : void 0;
+}
+var inGroup = (tool, group) => tool === `haszno_${group}` || tool.startsWith(`haszno_${group}_`);
+function filterTools(server, groups) {
+  const unmatched = new Set(groups);
+  const target = server;
+  for (const method of ["registerTool", "tool"]) {
+    if (typeof target[method] !== "function") continue;
+    const original = target[method].bind(server);
+    target[method] = (name, ...rest) => {
+      const matching = groups.filter((group) => inGroup(name, group));
+      matching.forEach((group) => unmatched.delete(group));
+      return matching.length || ALWAYS.includes(name) ? original(name, ...rest) : void 0;
+    };
+  }
+  return () => [...unmatched];
+}
+
 // src/tools/catalog.ts
 import { z } from "zod";
 var DEFAULT_LIMIT = 25;
@@ -6710,12 +6732,15 @@ async function main() {
     name: "haszno",
     version: "0.8.0"
   });
+  const toolGroups = parseToolGroups(process.env["HASZNO_TOOLS"]);
+  const unmatchedGroups = toolGroups && filterTools(server, toolGroups);
   patchForToolContext(server);
   const credMode = apiKey && apiKey.startsWith("haszno_") ? "shopToken" : apiKey ? "legacyKey" : basicAuth ? "basic" : "unauthenticated";
   const capabilityDoc = {
     credentialMode: credMode,
     publicUrl: "https://haszno.com",
     apiPrefix: "/api/v1",
+    ...toolGroups && { toolFilter: `HASZNO_TOOLS is set: only these tool groups are loaded: ${toolGroups.join(", ")}` },
     toolsAvailable: credMode === "shopToken" ? {
       identity: ["haszno_account_doctor", "haszno_account_whoami", "haszno_ping"],
       products: ["haszno_products_list"],
@@ -6797,6 +6822,9 @@ async function main() {
 `
     );
   }
+  const unmatched = unmatchedGroups?.() ?? [];
+  if (unmatched.length) process.stderr.write(`haszno-mcp: HASZNO_TOOLS matches no tool for: ${unmatched.join(", ")}
+`);
   registerUiResources(server);
   const transport = new StdioServerTransport();
   await server.connect(transport);
