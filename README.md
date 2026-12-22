@@ -147,10 +147,15 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 | `HASZNO_API_TOKEN` | Shop token (preferred; for `haszno_` prefixed tokens) |
 | `HASZNO_API_KEY` | API key — shop token or legacy key |
 | `HASZNO_TOOLS` | Load only some tool groups, for example `products,orders,shop_job` (default: every tool) |
+| `HASZNO_READ_ONLY` | Set to `1`, `true`, `yes`, or `on` to register only read-only tools (default: off) |
 
 A group is the part of the tool name after `haszno_`. All 174 tools take about 190 KB of descriptions, so a filter
 saves context in agents that load every tool at the start. `haszno_account_whoami`, `haszno_account_doctor` and
 `haszno_capabilities` always stay. The filter is not a permission: use a read-only token to prevent writes.
+
+`HASZNO_READ_ONLY=1` hides the write tools of **this MCP server** so an agent never sees them. It is not a
+permission: an agent with another HTTP client can still call write endpoints. For real protection, use a read-only
+API token (tokenScope `read` or `mcp:read`). Both `HASZNO_TOOLS` and `HASZNO_READ_ONLY` apply when both are set.
 
 ---
 

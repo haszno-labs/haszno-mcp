@@ -21,7 +21,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import manifest from '../package.json' with { type: 'json' }
 import { createClient } from './client/index.js'
 import { patchForToolContext } from './client/tool-context.js'
-import { filterTools, parseToolGroups } from './client/tool-filter.js'
+import { filterTools, filterReadOnly, parseReadOnly, parseToolGroups } from './client/tool-filter.js'
 
 import { registerCatalogTools } from './tools/catalog.js'
 import { registerProductsTools } from './tools/products.js'
@@ -102,6 +102,10 @@ async function main() {
   const toolGroups = parseToolGroups(process.env['HASZNO_TOOLS'])
   const unmatchedGroups = toolGroups && filterTools(server, toolGroups)
 
+  // HASZNO_READ_ONLY=1 hides all write tools (those without readOnlyHint: true in their annotations).
+  const readOnlyMode = parseReadOnly(process.env['HASZNO_READ_ONLY'])
+  if (readOnlyMode) filterReadOnly(server)
+
   // Patch registerTool so every handler runs inside the tool name context.
   // This must be called before any register*Tools() so the patch is in place.
   patchForToolContext(server)
@@ -118,6 +122,7 @@ async function main() {
     credentialMode: credMode,
     publicUrl: 'https://haszno.com',
     apiPrefix: '/api/v1',
+    ...(readOnlyMode && { readOnly: true, readOnlyNote: 'HASZNO_READ_ONLY is set: only tools with readOnlyHint=true are registered. Write tools are hidden from this server instance. This is not a permission — use a read-only API token for real protection.' }),
     ...(toolGroups && { toolFilter: `HASZNO_TOOLS is set: tools are limited to the requested groups: ${toolGroups.join(', ')}. haszno_account_whoami, haszno_account_doctor and haszno_capabilities are always available; other tools named below are not.` }),
     toolsAvailable: credMode === 'shopToken'
       ? {

@@ -132,11 +132,17 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 | `HASZNO_API_TOKEN` | Bolt-token (ajánlott; `haszno_` előtagú tokenekhez) |
 | `HASZNO_API_KEY` | API kulcs — bolt-token vagy hagyományos kulcs |
 | `HASZNO_TOOLS` | Csak a megadott eszközcsoportok betöltése, például `products,orders,shop_job` (alapból minden eszköz) |
+| `HASZNO_READ_ONLY` | `1`, `true`, `yes` vagy `on` értékre állítva csak az olvasó eszközöket regisztrálja (alapból ki) |
 
-A csoport az eszköznév `haszno_` utáni része. Mind a 161 eszköz leírása kb. 175 KB, ezért a szűrő kontextust takarít meg
+A csoport az eszköznév `haszno_` utáni része. Mind a 174 eszköz leírása kb. 188 KB, ezért a szűrő kontextust takarít meg
 azoknál az ügynököknél, amelyek induláskor minden eszközt betöltenek. A `haszno_account_whoami`, a
 `haszno_account_doctor` és a `haszno_capabilities` mindig megmarad. A szűrő nem jogosultság: az írás ellen csak olvasó
 tokent használj.
+
+A `HASZNO_READ_ONLY=1` csak **ennek az MCP-kiszolgálónak** az írásra alkalmas eszközeit rejti el — az ügynök nem látja
+őket. Ez nem jogosultság-kezelés: más HTTP-kliensen keresztül az API írásra alkalmas végpontjai továbbra is elérhetők.
+A valódi védelemhez olvasó API-tokent (tokenScope: `read` vagy `mcp:read`) használj. A `HASZNO_TOOLS` és a
+`HASZNO_READ_ONLY` egyszerre is alkalmazható.
 
 ---
 

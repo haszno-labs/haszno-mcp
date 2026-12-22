@@ -18,6 +18,55 @@ export function parseToolGroups(value: string | undefined): string[] | undefined
 const inGroup = (tool: string, group: string) => tool === `haszno_${group}` || tool.startsWith(`haszno_${group}_`)
 
 /**
+ * Parses HASZNO_READ_ONLY.
+ * Accepts 1/true/yes/on (any case) → true; empty/unset/0/false/no/off → false.
+ * Any other value activates read-only mode and writes a warning to stderr, so a typo never silently allows writes.
+ */
+export function parseReadOnly(value: string | undefined): boolean {
+  if (value === undefined) return false
+  const v = value.trim().toLowerCase()
+  if (v === '') return false
+  if (v === '0' || v === 'false' || v === 'no' || v === 'off') return false
+  if (v === '1' || v === 'true' || v === 'yes' || v === 'on') return true
+  process.stderr.write(
+    `haszno-mcp: HASZNO_READ_ONLY="${value}" is not a recognised boolean — read-only mode is ON (typo guard)\n`,
+  )
+  return true
+}
+
+/** Extracts readOnlyHint from both call styles used in this codebase:
+ *  registerTool(name, { annotations: { readOnlyHint } }, handler) and
+ *  tool(name, description, schema, { readOnlyHint }, handler). */
+function readOnlyHintFrom(rest: unknown[]): boolean | undefined {
+  for (const arg of rest) {
+    if (arg === null || typeof arg !== 'object' || Array.isArray(arg)) continue
+    const obj = arg as Record<string, unknown>
+    if ('annotations' in obj) {
+      const ann = obj['annotations'] as Record<string, unknown> | null | undefined
+      return ann?.['readOnlyHint'] as boolean | undefined
+    }
+    if ('readOnlyHint' in obj) return obj['readOnlyHint'] as boolean
+  }
+  return undefined
+}
+
+/**
+ * Makes server.registerTool and server.tool skip tools unless their annotations say readOnlyHint === true.
+ * Missing or absent annotations count as a write tool (fail-closed).
+ * Call it before registering any tool. Works together with filterTools — both filters apply when both are set.
+ */
+export function filterReadOnly(server: object): void {
+  const target = server as Record<'registerTool' | 'tool', (name: string, ...rest: unknown[]) => unknown>
+  for (const method of ['registerTool', 'tool'] as const) {
+    if (typeof target[method] !== 'function') continue
+    const original = target[method].bind(server)
+    target[method] = (name, ...rest) => {
+      return readOnlyHintFrom(rest) === true ? original(name, ...rest) : undefined
+    }
+  }
+}
+
+/**
  * Makes server.registerTool and server.tool skip tools outside the groups. Call it before registering any tool.
  * Returns a function that lists the groups that matched no tool, to warn about typing mistakes.
  */

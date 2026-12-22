@@ -10,7 +10,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 // package.json
 var package_default = {
   name: "@haszno/mcp",
-  version: "0.10.0",
+  version: "0.11.0",
   mcpName: "io.github.haszno-labs/haszno",
   description: "MCP server for Haszno: SEO data for Hungary (keywords, backlinks, competitors, site audits), market prices, and your webshop's products, pricing and orders",
   keywords: [
@@ -680,6 +680,40 @@ function parseToolGroups(value) {
   return groups.length && !groups.includes("") ? [...new Set(groups)] : void 0;
 }
 var inGroup = (tool, group) => tool === `haszno_${group}` || tool.startsWith(`haszno_${group}_`);
+function parseReadOnly(value) {
+  if (value === void 0) return false;
+  const v = value.trim().toLowerCase();
+  if (v === "") return false;
+  if (v === "0" || v === "false" || v === "no" || v === "off") return false;
+  if (v === "1" || v === "true" || v === "yes" || v === "on") return true;
+  process.stderr.write(
+    `haszno-mcp: HASZNO_READ_ONLY="${value}" is not a recognised boolean \u2014 read-only mode is ON (typo guard)
+`
+  );
+  return true;
+}
+function readOnlyHintFrom(rest) {
+  for (const arg of rest) {
+    if (arg === null || typeof arg !== "object" || Array.isArray(arg)) continue;
+    const obj = arg;
+    if ("annotations" in obj) {
+      const ann = obj["annotations"];
+      return ann?.["readOnlyHint"];
+    }
+    if ("readOnlyHint" in obj) return obj["readOnlyHint"];
+  }
+  return void 0;
+}
+function filterReadOnly(server) {
+  const target = server;
+  for (const method of ["registerTool", "tool"]) {
+    if (typeof target[method] !== "function") continue;
+    const original = target[method].bind(server);
+    target[method] = (name, ...rest) => {
+      return readOnlyHintFrom(rest) === true ? original(name, ...rest) : void 0;
+    };
+  }
+}
 function filterTools(server, groups) {
   const unmatched = new Set(groups);
   const target = server;
@@ -5501,7 +5535,8 @@ function registerShopTools(server, opts, flags = {}) {
     {
       title: "Get partner (reseller) profile",
       description: "Returns the shop's partner (reseller webshop) profile. The partner profile is created automatically on the first call if it does not exist yet.\n\nReturns: refCode (unique code used in feed URLs), displayName, feedJsonUrl (GET to fetch the JSON product feed), feedXmlUrl (Google Merchant XML feed), embedUrl.\n\nThe feed URLs are public \u2014 no auth required. Partner webshops embed or poll them to list the ads the shop has syndicated.\n\nGET /api/v1/shop/partner/profile.",
-      annotations: { readOnlyHint: true, destructiveHint: false }
+      // The first call creates the profile, so this is not read-only.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
     },
     async () => {
       try {
@@ -6532,7 +6567,7 @@ function registerAdminTools(server, opts, whoami) {
           slug: z19.string().min(1).describe("Job slug (from haszno_admin_jobs)."),
           confirm: z19.boolean().optional().describe("Must be true to proceed.")
         },
-        annotations: { destructiveHint: true }
+        annotations: { readOnlyHint: false, destructiveHint: true }
       },
       async ({ slug, confirm }) => {
         const gate = requireConfirm2(confirm, `run background job "${slug}"`);
@@ -6554,7 +6589,7 @@ function registerAdminTools(server, opts, whoami) {
           ref: z19.literal("main").default("main").describe('Only "main" is released.'),
           confirm: z19.boolean().optional().describe("Must be true to proceed.")
         },
-        annotations: { destructiveHint: true }
+        annotations: { readOnlyHint: false, destructiveHint: true }
       },
       async ({ ref, confirm }) => {
         const gate = requireConfirm2(confirm, `deploy ref "${ref ?? "main"}"`);
@@ -6578,7 +6613,7 @@ function registerAdminTools(server, opts, whoami) {
           body: z19.record(z19.string(), z19.unknown()).optional().describe("Request body (JSON object)."),
           confirm: z19.boolean().optional().describe("Must be true to proceed.")
         },
-        annotations: { destructiveHint: true }
+        annotations: { readOnlyHint: false, destructiveHint: true }
       },
       async ({ method, path: apiPath, body, confirm }) => {
         if (!isAdminPath(apiPath)) {
@@ -6956,12 +6991,15 @@ async function main() {
   });
   const toolGroups = parseToolGroups(process.env["HASZNO_TOOLS"]);
   const unmatchedGroups = toolGroups && filterTools(server, toolGroups);
+  const readOnlyMode = parseReadOnly(process.env["HASZNO_READ_ONLY"]);
+  if (readOnlyMode) filterReadOnly(server);
   patchForToolContext(server);
   const credMode = apiKey && apiKey.startsWith("haszno_") ? "shopToken" : apiKey ? "legacyKey" : basicAuth ? "basic" : "unauthenticated";
   const capabilityDoc = {
     credentialMode: credMode,
     publicUrl: "https://haszno.com",
     apiPrefix: "/api/v1",
+    ...readOnlyMode && { readOnly: true, readOnlyNote: "HASZNO_READ_ONLY is set: only tools with readOnlyHint=true are registered. Write tools are hidden from this server instance. This is not a permission \u2014 use a read-only API token for real protection." },
     ...toolGroups && { toolFilter: `HASZNO_TOOLS is set: tools are limited to the requested groups: ${toolGroups.join(", ")}. haszno_account_whoami, haszno_account_doctor and haszno_capabilities are always available; other tools named below are not.` },
     toolsAvailable: credMode === "shopToken" ? {
       identity: ["haszno_account_doctor", "haszno_account_whoami", "haszno_ping"],
