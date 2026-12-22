@@ -13,6 +13,8 @@ describe('HASZNO_TOOLS', () => {
   it('means no filter when unset or empty', () => {
     expect(parseToolGroups(undefined)).toBeUndefined()
     expect(parseToolGroups(' , ')).toBeUndefined()
+    expect(parseToolGroups('products,*')).toBeUndefined()
+    expect(parseToolGroups('haszno_*')).toBeUndefined()
   })
 
   it('accepts group names, full prefixes and wildcards', () => {

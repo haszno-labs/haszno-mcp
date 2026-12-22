@@ -594,8 +594,9 @@ function createLegacyClient(opts) {
 // src/client/tool-filter.ts
 var ALWAYS = ["haszno_account_whoami", "haszno_account_doctor", "haszno_capabilities"];
 function parseToolGroups(value) {
-  const groups = (value ?? "").split(",").map((group) => group.trim().toLowerCase().replace(/^haszno_/, "").replace(/_?\*$/, "")).filter(Boolean);
-  return groups.length ? [...new Set(groups)] : void 0;
+  const entries = (value ?? "").split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean);
+  const groups = entries.map((entry) => entry.replace(/^haszno_/, "").replace(/_?\*$/, ""));
+  return groups.length && !groups.includes("") ? [...new Set(groups)] : void 0;
 }
 var inGroup = (tool, group) => tool === `haszno_${group}` || tool.startsWith(`haszno_${group}_`);
 function filterTools(server, groups) {
@@ -6740,7 +6741,7 @@ async function main() {
     credentialMode: credMode,
     publicUrl: "https://haszno.com",
     apiPrefix: "/api/v1",
-    ...toolGroups && { toolFilter: `HASZNO_TOOLS is set: only these tool groups are loaded: ${toolGroups.join(", ")}` },
+    ...toolGroups && { toolFilter: `HASZNO_TOOLS is set: only these tool groups are loaded: ${toolGroups.join(", ")}. Other tools named below are not available.` },
     toolsAvailable: credMode === "shopToken" ? {
       identity: ["haszno_account_doctor", "haszno_account_whoami", "haszno_ping"],
       products: ["haszno_products_list"],

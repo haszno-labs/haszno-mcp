@@ -116,7 +116,7 @@ async function main() {
     credentialMode: credMode,
     publicUrl: 'https://haszno.com',
     apiPrefix: '/api/v1',
-    ...(toolGroups && { toolFilter: `HASZNO_TOOLS is set: only these tool groups are loaded: ${toolGroups.join(', ')}` }),
+    ...(toolGroups && { toolFilter: `HASZNO_TOOLS is set: only these tool groups are loaded: ${toolGroups.join(', ')}. Other tools named below are not available.` }),
     toolsAvailable: credMode === 'shopToken'
       ? {
           identity: ['haszno_account_doctor', 'haszno_account_whoami', 'haszno_ping'],

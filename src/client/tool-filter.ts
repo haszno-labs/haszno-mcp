@@ -9,10 +9,10 @@ const ALWAYS = ['haszno_account_whoami', 'haszno_account_doctor', 'haszno_capabi
 
 /** Parses HASZNO_TOOLS. Undefined means no filter: every tool is registered. */
 export function parseToolGroups(value: string | undefined): string[] | undefined {
-  const groups = (value ?? '').split(',')
-    .map((group) => group.trim().toLowerCase().replace(/^haszno_/, '').replace(/_?\*$/, ''))
-    .filter(Boolean)
-  return groups.length ? [...new Set(groups)] : undefined
+  const entries = (value ?? '').split(',').map((entry) => entry.trim().toLowerCase()).filter(Boolean)
+  const groups = entries.map((entry) => entry.replace(/^haszno_/, '').replace(/_?\*$/, ''))
+  // A bare wildcard (`*`, `haszno_*`) asks for everything.
+  return groups.length && !groups.includes('') ? [...new Set(groups)] : undefined
 }
 
 const inGroup = (tool: string, group: string) => tool === `haszno_${group}` || tool.startsWith(`haszno_${group}_`)
