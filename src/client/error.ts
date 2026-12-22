@@ -2,7 +2,7 @@ import { recordApiDocs } from './tool-context.js'
 
 /** Accepts only links to the Haszno documentation site; anything else is ignored. */
 export function docsUrl(value: unknown): string | undefined {
-  return typeof value === 'string' && /^https:\/\/docs\.haszno\.com\/\S*$/.test(value) ? value : undefined
+  return typeof value === 'string' && /^https:\/\/docs\.haszno\.com\/[\w\-./#?=&%]*$/.test(value) ? value : undefined
 }
 
 export class HasznoApiError extends Error {

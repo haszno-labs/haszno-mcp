@@ -179,9 +179,12 @@ async function putRawBinary<T>(
 
   if (!response.ok) throw apiError('PUT', response, await response.text().catch(() => ''))
 
-  const text = await response.text()
-  if (!text) return undefined as unknown as T
-  return JSON.parse(text) as T
+  try {
+    const text = await response.text()
+    return (text ? JSON.parse(text) : undefined) as T
+  } catch (e) {
+    throw lostWriteError(e)
+  }
 }
 
 /**

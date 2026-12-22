@@ -193,7 +193,12 @@ export async function request<T>(
 
     // 204 or empty body
     if (!text) return undefined as unknown as T
-    return JSON.parse(text) as T
+    try {
+      return JSON.parse(text) as T
+    } catch (err) {
+      // The write was accepted; only its answer is unreadable.
+      throw read ? err : lostWriteError(err)
+    }
   }
 
   throw new Error(`Network error after ${maxRetries} attempts: ${String(lastError)}`)

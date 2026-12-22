@@ -261,7 +261,7 @@ export function registerRulesTools(server: McpServer, client: HasznoClient): voi
   )
 
   // ===========================================================
-  //  WRITE: run all manual rules
+  //  WRITE: run all enabled rules
   // ===========================================================
 
   server.registerTool(
