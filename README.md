@@ -6,6 +6,8 @@
 
 The server runs on stdio transport and exposes the Haszno pricing platform: products, price proposals, automation rules, orders, supplier catalog, and product ideas.
 
+[**Haszno Intelligence**](https://haszno.com/en/adat-api) · Explore market prices, price history, search trends and domain data in the Haszno Data API catalogue.
+
 ---
 
 ## Related repos
@@ -119,7 +121,8 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 - `haszno_auth_revoke_token` — permanently revokes the current Bearer token; Bearer only; requires `confirm: true`
 
 ### Account (`haszno_account_*`, `haszno_ping`)
-- `haszno_ping` — check connectivity
+- `haszno_account_doctor` — diagnose health, then authentication. Returns status and scope without identity or raw error details. A failed health check skips authentication; 401 and 403 have separate recovery guidance.
+- `haszno_ping` — check public API connectivity; use `haszno_account_whoami` to verify credentials and token scope
 - `haszno_account_get_settings` — fetch pricing rules
 - `haszno_account_update_settings` — update pricing rules
 - `haszno_account_get_stats` — shop summary
@@ -229,9 +232,19 @@ haszno_propose_action({
 
 > **Requires a shop token** (`haszno_…`). Applying sends the user's stored CV and contact data to the advertiser — it is a write action in the user's name. Apply only to jobs that genuinely match the user's profile; never mass-apply; respect the 20/day cap; report every application back to the user. CV content and applicants' personal data are sensitive — do not share with other services or logs.
 
+**Job board (any Haszno API token; postings from LinkedIn, Himalayas, arbeitnow, …)**
+- `haszno_jobs_search` — search live postings: location (countries, remote), salary (original currency + HUF estimate), Haszno Trust Score (score, level, scam warning); filters q, country, remote, sector, withSalary, posted, trust/minTrust, sort
+- `haszno_job_get` — one posting with its description and the trust-score breakdown
+- `haszno_job_apply_packet` — the signed-in user's profile, saved cover letter and CV metadata, to fill the form on the posting's own site (e.g. Claude Code or Codex with a browser tool); the CV file comes from `haszno_shop_job_cv_get`
+- `haszno_job_form_answers` — AI answers for the employer form's fields from the user's profile and CV (Állás Plusz)
+- `haszno_job_report_application` — record the application as `kitoltve` or `bekuldve` (write token; only after the site confirmed it)
+- `haszno_job_external_applications` — the user's applications to board postings
+
 **Job-seeker (applicant) side**
 - `haszno_shop_job_profile_get` — get the authenticated user's job-seeker profile (or null if none)
 - `haszno_shop_job_profile_save` — create or update the job-seeker profile; consent must be true; autoApply only on explicit user request
+- `haszno_shop_job_profile_update` — fill in only the given fields of the profile (the Önéletrajzom page); never changes consent or autoApply
+- `haszno_shop_job_profile_sectors` — valid `desiredSectors` ids with labels
 - `haszno_shop_job_cv_upload` — upload a CV as PDF (local: filePath or base64; remote: base64 only); validates %PDF- magic and 4 MB limit
 - `haszno_shop_job_matches` — list active Haszno job-offer ads scored against the user's profile (excludes own ads and already-applied ads)
 - `haszno_shop_job_apply` — apply for a job ad; maps error codes (auto_apply_disabled, profile_required, already_applied, 429 daily cap) to actionable messages

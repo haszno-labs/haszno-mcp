@@ -4,6 +4,7 @@
  * Domain: account
  * Tools:
  *   haszno_ping                     — health check (read-only)
+ *   haszno_account_doctor           — health + authentication, without account details
  *   haszno_account_get_settings     — GET /api/settings (read-only)
  *   haszno_account_update_settings  — PUT /api/settings (write, confirm required)
  *   haszno_account_get_stats        — GET /api/stats (read-only)
@@ -16,6 +17,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { HasznoApiError } from '../client/error.js'
 import type { HasznoClient } from '../client/index.js'
 
 /** Wraps any value as a compact JSON text content block. */
@@ -29,6 +31,7 @@ function mkErr(message: string): { content: Array<{ type: 'text'; text: string }
 }
 
 export function registerAccountTools(server: McpServer, client: HasznoClient): void {
+  const urlHint = 'Check that HASZNO_API_URL or the configured base URL points to the Haszno server, without an /api suffix.'
 
   // ─── haszno_ping ────────────────────────────────────────────────────────────
   server.registerTool(
@@ -36,17 +39,58 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Ping / health check',
       description:
-        'Verifies that the Haszno API is reachable and responding. ' +
-        'Call this before any other tool to confirm connectivity, or whenever you want to check whether the backend is up. ' +
-        'Returns { ok: true } on success.',
+        'Checks whether the public Haszno health endpoint is reachable. Returns { ok: true } on success. ' +
+        'This does not verify credentials; use haszno_account_whoami to check your credentials and scope.',
       annotations: { readOnlyHint: true, destructiveHint: false },
     },
     async () => {
       try {
         const result = await client.health.check()
-        return json(result)
+        return result?.ok === true ? json(result) : mkErr(`Ping failed: unexpected health response. ${urlHint}`)
       } catch (e) {
-        return mkErr(`Ping failed: ${String(e)}`)
+        const detail = e instanceof HasznoApiError ? ` (HTTP ${e.status})`
+          : e instanceof SyntaxError ? ' (invalid health response)' : ''
+        return mkErr(`Ping failed${detail}. ${urlHint}`)
+      }
+    },
+  )
+
+  server.registerTool(
+    'haszno_account_doctor',
+    {
+      title: 'Diagnose the Haszno connection',
+      description: 'Read-only health and authentication checks. Returns status and token scope, not account details. ' +
+        'Use haszno_account_whoami if you need to identify the shop. Never ask for secrets in chat.',
+      annotations: { readOnlyHint: true, destructiveHint: false },
+    },
+    async () => {
+      const failed = (health: 'failed' | 'ok', auth: 'skipped' | 'unauthorized' | 'forbidden' | 'unknown', next: string) =>
+        ({ ...json({ ok: false, health, auth, next }), isError: true as const })
+      const retryable = (error: unknown) => error instanceof HasznoApiError
+        ? error.status === 408 || error.status === 429 || error.status >= 500
+        : !(error instanceof SyntaxError || error instanceof z.ZodError)
+      try {
+        if ((await client.health.check())?.ok !== true) return failed('failed', 'skipped', urlHint)
+      } catch (error) {
+        return failed('failed', 'skipped', retryable(error) ? 'Check connectivity and retry later. ' + urlHint : urlHint)
+      }
+
+      // Only return allowlisted fields, never server messages or identity data.
+      try {
+        const identity = z.object({
+          id: z.number().int().positive(),
+          shopId: z.number().int().positive(),
+          tokenScope: z.enum(['read', 'write', 'mcp:read', 'mcp:write', 'mcp:read mcp:write', 'mcp:write mcp:read']).nullish(),
+        }).parse(await client.auth.me())
+        return json({ ok: true, health: 'ok', auth: 'verified', tokenScope: identity.tokenScope ?? null })
+      } catch (error) {
+        if (error instanceof HasznoApiError && error.status === 401)
+          return failed('ok', 'unauthorized', 'Check local credentials or sign in again. Do not paste credentials into chat.')
+        if (error instanceof HasznoApiError && error.status === 403)
+          return failed('ok', 'forbidden', 'Stop and ask the shop owner to check access. Do not switch credentials.')
+        if (!retryable(error))
+          return failed('ok', 'unknown', 'Unexpected identity response. Check the API version and configured base URL.')
+        return failed('ok', 'unknown', 'Identity check unavailable. Check connectivity and retry later.')
       }
     },
   )

@@ -107,7 +107,7 @@ async function main() {
     apiPrefix: '/api/v1',
     toolsAvailable: credMode === 'shopToken'
       ? {
-          identity: ['haszno_account_whoami', 'haszno_ping'],
+          identity: ['haszno_account_doctor', 'haszno_account_whoami', 'haszno_ping'],
           products: ['haszno_products_list'],
           proposals: ['haszno_proposals_list', 'haszno_proposals_propose', 'haszno_proposals_market'],
           orders: ['haszno_orders_list', 'haszno_orders_get'],
