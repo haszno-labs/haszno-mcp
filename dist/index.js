@@ -704,13 +704,19 @@ function readOnlyHintFrom(rest) {
   }
   return void 0;
 }
+function withoutPage(arg) {
+  const meta = arg !== null && typeof arg === "object" ? arg._meta : void 0;
+  if (!meta || !("ui" in meta)) return arg;
+  const { ui: _ui, ...rest } = meta;
+  return { ...arg, _meta: rest };
+}
 function filterReadOnly(server) {
   const target = server;
   for (const method of ["registerTool", "tool"]) {
     if (typeof target[method] !== "function") continue;
     const original = target[method].bind(server);
     target[method] = (name, ...rest) => {
-      return readOnlyHintFrom(rest) === true ? original(name, ...rest) : void 0;
+      return readOnlyHintFrom(rest) === true ? original(name, ...rest.map(withoutPage)) : void 0;
     };
   }
 }
@@ -2644,6 +2650,8 @@ var MCP_APPS_PROTOCOL_JS = `
       if(cb){
         delete pending[msg.id];
         if(msg.error)cb.reject(new Error(msg.error.message||JSON.stringify(msg.error)));
+        // A tool that failed answers with isError, not with a protocol error.
+        else if(msg.result.isError){var c=(msg.result.content||[])[0];cb.reject(new Error(c&&c.text||'A m\u0171velet nem siker\xFClt.'));}
         else cb.resolve(msg.result);
       }
     }
@@ -6989,17 +6997,17 @@ async function main() {
     name: "haszno",
     version: package_default.version
   });
-  const toolGroups = parseToolGroups(process.env["HASZNO_TOOLS"]);
-  const unmatchedGroups = toolGroups && filterTools(server, toolGroups);
   const readOnlyMode = parseReadOnly(process.env["HASZNO_READ_ONLY"]);
   if (readOnlyMode) filterReadOnly(server);
+  const toolGroups = parseToolGroups(process.env["HASZNO_TOOLS"]);
+  const unmatchedGroups = toolGroups && filterTools(server, toolGroups);
   patchForToolContext(server);
   const credMode = apiKey && apiKey.startsWith("haszno_") ? "shopToken" : apiKey ? "legacyKey" : basicAuth ? "basic" : "unauthenticated";
   const capabilityDoc = {
     credentialMode: credMode,
     publicUrl: "https://haszno.com",
     apiPrefix: "/api/v1",
-    ...readOnlyMode && { readOnly: true, readOnlyNote: "HASZNO_READ_ONLY is set: only tools with readOnlyHint=true are registered. Write tools are hidden from this server instance. This is not a permission \u2014 use a read-only API token for real protection." },
+    ...readOnlyMode && { readOnly: true, readOnlyNote: "HASZNO_READ_ONLY is set: only tools that change nothing are registered. Tools named below that write are not available. This is not a permission \u2014 use a read-only API token for real protection." },
     ...toolGroups && { toolFilter: `HASZNO_TOOLS is set: tools are limited to the requested groups: ${toolGroups.join(", ")}. haszno_account_whoami, haszno_account_doctor and haszno_capabilities are always available; other tools named below are not.` },
     toolsAvailable: credMode === "shopToken" ? {
       identity: ["haszno_account_doctor", "haszno_account_whoami", "haszno_ping"],
@@ -7087,7 +7095,7 @@ async function main() {
   const unmatched = unmatchedGroups?.() ?? [];
   if (unmatched.length) process.stderr.write(`haszno-mcp: HASZNO_TOOLS matches no tool for: ${unmatched.join(", ")}
 `);
-  registerUiResources(server);
+  if (!readOnlyMode) registerUiResources(server);
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }

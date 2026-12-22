@@ -98,13 +98,14 @@ async function main() {
     version: manifest.version,
   })
 
+  // HASZNO_READ_ONLY=1 hides all write tools (those without readOnlyHint: true in their annotations).
+  // It runs before filterTools, so that a group with only write tools is not reported as a typing mistake.
+  const readOnlyMode = parseReadOnly(process.env['HASZNO_READ_ONLY'])
+  if (readOnlyMode) filterReadOnly(server)
+
   // HASZNO_TOOLS limits the server to some tool groups. This must run before any register*Tools() call.
   const toolGroups = parseToolGroups(process.env['HASZNO_TOOLS'])
   const unmatchedGroups = toolGroups && filterTools(server, toolGroups)
-
-  // HASZNO_READ_ONLY=1 hides all write tools (those without readOnlyHint: true in their annotations).
-  const readOnlyMode = parseReadOnly(process.env['HASZNO_READ_ONLY'])
-  if (readOnlyMode) filterReadOnly(server)
 
   // Patch registerTool so every handler runs inside the tool name context.
   // This must be called before any register*Tools() so the patch is in place.
@@ -122,7 +123,7 @@ async function main() {
     credentialMode: credMode,
     publicUrl: 'https://haszno.com',
     apiPrefix: '/api/v1',
-    ...(readOnlyMode && { readOnly: true, readOnlyNote: 'HASZNO_READ_ONLY is set: only tools with readOnlyHint=true are registered. Write tools are hidden from this server instance. This is not a permission — use a read-only API token for real protection.' }),
+    ...(readOnlyMode && { readOnly: true, readOnlyNote: 'HASZNO_READ_ONLY is set: only tools that change nothing are registered. Tools named below that write are not available. This is not a permission — use a read-only API token for real protection.' }),
     ...(toolGroups && { toolFilter: `HASZNO_TOOLS is set: tools are limited to the requested groups: ${toolGroups.join(', ')}. haszno_account_whoami, haszno_account_doctor and haszno_capabilities are always available; other tools named below are not.` }),
     toolsAvailable: credMode === 'shopToken'
       ? {
@@ -228,7 +229,8 @@ async function main() {
   // Clients that support MCP Apps (Claude web, ChatGPT, VS Code ≥ 2026-01-26, …)
   // will render these as interactive iframes.  Clients that do not support MCP Apps
   // ignore _meta.ui and fall back to the existing text/JSON content in every tool result.
-  registerUiResources(server)
+  // Their buttons call write tools, so read-only mode goes without them.
+  if (!readOnlyMode) registerUiResources(server)
 
   const transport = new StdioServerTransport()
   await server.connect(transport)
