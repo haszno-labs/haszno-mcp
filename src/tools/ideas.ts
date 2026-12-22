@@ -179,7 +179,7 @@ function registerAiDescriptionTool(server: McpServer, client: HasznoClient): voi
     {
       title: 'Haszno AI termékleiras generátor',
       description:
-        'Generates an AI Hungarian product description. Result is NOT auto-saved — apply with haszno_products_update. Requires confirm: true.',
+        'Generates an AI Hungarian product description. Result is NOT auto-saved — no tool saves it, so give it to the user to paste in the Haszno web app. Requires confirm: true.',
       inputSchema: {
         product_id: z.number().int().min(1).describe('Numeric id of the shop product to describe.'),
         confirm: z

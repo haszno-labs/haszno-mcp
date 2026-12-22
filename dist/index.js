@@ -1921,7 +1921,7 @@ function registerAiDescriptionTool(server, client) {
     "haszno_ideas_ai_description",
     {
       title: "Haszno AI term\xE9kleiras gener\xE1tor",
-      description: "Generates an AI Hungarian product description. Result is NOT auto-saved \u2014 apply with haszno_products_update. Requires confirm: true.",
+      description: "Generates an AI Hungarian product description. Result is NOT auto-saved \u2014 no tool saves it, so give it to the user to paste in the Haszno web app. Requires confirm: true.",
       inputSchema: {
         product_id: z6.number().int().min(1).describe("Numeric id of the shop product to describe."),
         confirm: z6.literal(true).describe("Must be true. Confirms you accept the AI API call and its cost.")
@@ -4731,7 +4731,7 @@ function registerShopTools(server, opts, flags = {}) {
       "haszno_shop_upload_image",
       {
         title: "Upload an ad image (remote mode \u2014 base64 only)",
-        description: "Uploads an image for a Haszno marketplace ad (remote mode: base64 only \u2014 no filePath). Returns { id, url }. Use url in haszno_shop_create_ad images[], id in haszno_shop_suggest_from_photos imageIds[]. Supported: image/jpeg, image/png, image/webp. Max 700 KB.",
+        description: "Uploads an image for a Haszno marketplace ad (remote mode: base64 only; filePath is not available, because the server cannot read the client's files). Returns { id, url }. Use url in haszno_shop_create_ad images[], id in haszno_shop_suggest_from_photos imageIds[]. Supported: image/jpeg, image/png, image/webp. Max 700 KB.",
         inputSchema: {
           base64: z16.string().describe(
             "Base64-encoded image data (without the data: URI prefix)."
@@ -5595,7 +5595,7 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_partner_syndication_upsert",
     {
       title: "Add or update a syndicated ad",
-      description: 'Adds or updates an ad in the partner feed. Requires sellerType="kereskedo" (403 otherwise; check with haszno_account_whoami). partnerPriceGross = max(askingPrice, askingPrice\xD7(1+markupPct/100) + markupFt). Requires confirm: true.',
+      description: 'Adds or updates an ad in the partner feed. Requires sellerType="kereskedo" (403 seller_type_required otherwise; set it with haszno_shop_set_seller_profile only if the user confirms that they are a registered trader). partnerPriceGross = max(askingPrice, askingPrice\xD7(1+markupPct/100) + markupFt). Requires confirm: true.',
       inputSchema: {
         adId: z16.number().int().positive().describe("ID of the marketplace ad to syndicate."),
         markupPct: z16.number().min(0).max(100).describe(

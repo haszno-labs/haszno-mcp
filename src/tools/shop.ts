@@ -517,7 +517,7 @@ export function registerShopTools(
       {
         title: 'Upload an ad image (remote mode — base64 only)',
         description:
-          'Uploads an image for a Haszno marketplace ad (remote mode: base64 only — no filePath). ' +
+          'Uploads an image for a Haszno marketplace ad (remote mode: base64 only; filePath is not available, because the server cannot read the client\'s files). ' +
           'Returns { id, url }. Use url in haszno_shop_create_ad images[], id in haszno_shop_suggest_from_photos imageIds[]. ' +
           'Supported: image/jpeg, image/png, image/webp. Max 700 KB.',
         inputSchema: {
@@ -1586,7 +1586,7 @@ export function registerShopTools(
       title: 'Add or update a syndicated ad',
       description:
         'Adds or updates an ad in the partner feed. ' +
-        'Requires sellerType="kereskedo" (403 otherwise; check with haszno_account_whoami). ' +
+        'Requires sellerType="kereskedo" (403 seller_type_required otherwise; set it with haszno_shop_set_seller_profile only if the user confirms that they are a registered trader). ' +
         'partnerPriceGross = max(askingPrice, askingPrice×(1+markupPct/100) + markupFt). ' +
         'Requires confirm: true.',
       inputSchema: {
