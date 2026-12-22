@@ -140,6 +140,8 @@ async function main() {
     });
 
     child.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+    // A program that exits early breaks this pipe; the close handler reports the cause.
+    child.stdin.on('error', () => {});
 
     child.on('error', (err) => {
       clearTimeout(timer);

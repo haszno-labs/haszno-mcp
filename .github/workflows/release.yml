@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       skip: ${{ steps.decide.outputs.skip }}
+      archive: ${{ steps.decide.outputs.archive }}
+      sha512: ${{ steps.decide.outputs.sha512 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,8 +31,10 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          npm pack --ignore-scripts --silent
+          ARCHIVE=$(npm pack --ignore-scripts --silent)
           echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "archive=$ARCHIVE" >> "$GITHUB_OUTPUT"
+          echo "sha512=$(sha512sum "$ARCHIVE" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.decide.outputs.skip != 'true'
         with:
@@ -65,6 +69,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: npm-archive
-      - run: npm publish ./*.tgz --access public --ignore-scripts
+      - run: |
+          # The test job ran third-party code, so make sure this is still the archive that was packed.
+          echo "$SHA512  ./$ARCHIVE" | sha512sum --check
+          npm publish "./$ARCHIVE" --access public --ignore-scripts
         env:
+          ARCHIVE: ${{ needs.pack.outputs.archive }}
+          SHA512: ${{ needs.pack.outputs.sha512 }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
