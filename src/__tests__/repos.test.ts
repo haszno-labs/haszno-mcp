@@ -136,6 +136,7 @@ it.each([
   { path: 'src/nézet.ts', delete: false },
   { path: '../nézet.ts', content: 'új tartalom' },
   { path: '.github/workflows/deploy.yml', content: 'új tartalom' },
+  { path: 'config/.envrc', content: 'új tartalom' },
   { path: ' src/nézet.ts', content: 'új tartalom' },
   { path: 'src/nézet.ts\n', delete: true },
 ])('rejects invalid file changes before calling the API ($path)', async (file) => {

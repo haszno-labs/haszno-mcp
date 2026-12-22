@@ -14,7 +14,7 @@ const path = z.string().min(1).max(400).refine(
   'Érvénytelen fájlútvonal',
 )
 const writePath = path.refine(
-  (value) => !/^\.(git|github\/workflows)\//.test(value) && !/(^|\/)\.env(\..*)?$/.test(value),
+  (value) => !/^\.(git|github\/workflows)\//.test(value) && !/(^|\/)\.env[^/]*$/.test(value),
   'Ezt a fájlt az ügynök nem módosíthatja',
 )
 const splitChange = 'Bontsd a módosítást több commitra.'
