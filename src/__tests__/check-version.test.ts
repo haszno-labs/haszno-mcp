@@ -10,7 +10,7 @@ let repo: string
 const git = (...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: repo })
 function commit(version: string, code: string, extra: object = {}) {
-  writeFileSync(join(repo, 'package.json'), JSON.stringify({ version, ...extra }, null, 2))
+  writeFileSync(join(repo, 'package.json'), JSON.stringify({ version, type: 'module', ...extra }, null, 2))
   writeFileSync(join(repo, 'dist/index.js'), code)
   git('add', '-A')
   git('commit', '-q', '--allow-empty', '-m', version)
