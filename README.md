@@ -111,6 +111,11 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 | `HASZNO_API_URL` | Base URL of your Haszno instance (default: `https://haszno.com`) |
 | `HASZNO_API_TOKEN` | Shop token (preferred; for `haszno_` prefixed tokens) |
 | `HASZNO_API_KEY` | API key — shop token or legacy key |
+| `HASZNO_TOOLS` | Load only some tool groups, for example `products,orders,shop_job` (default: every tool) |
+
+A group is the part of the tool name after `haszno_`. All 161 tools take about 175 KB of descriptions, so a filter
+saves context in agents that load every tool at the start. `haszno_account_whoami`, `haszno_account_doctor` and
+`haszno_capabilities` always stay. The filter is not a permission: use a read-only token to prevent writes.
 
 ---
 

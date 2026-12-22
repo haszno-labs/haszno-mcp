@@ -110,6 +110,12 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 | `HASZNO_API_URL` | A Haszno-példány alap URL-je (alapértelmezett: `https://haszno.com`) |
 | `HASZNO_API_TOKEN` | Bolt-token (ajánlott; `haszno_` előtagú tokenekhez) |
 | `HASZNO_API_KEY` | API kulcs — bolt-token vagy hagyományos kulcs |
+| `HASZNO_TOOLS` | Csak a megadott eszközcsoportok betöltése, például `products,orders,shop_job` (alapból minden eszköz) |
+
+A csoport az eszköznév `haszno_` utáni része. Mind a 161 eszköz leírása kb. 175 KB, ezért a szűrő kontextust takarít meg
+azoknál az ügynököknél, amelyek induláskor minden eszközt betöltenek. A `haszno_account_whoami`, a
+`haszno_account_doctor` és a `haszno_capabilities` mindig megmarad. A szűrő nem jogosultság: az írás ellen csak olvasó
+tokent használj.
 
 ---
 
