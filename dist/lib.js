@@ -124,7 +124,7 @@ async function request(method, path3, body, opts) {
       let requestId = response.headers.get("x-request-id") ?? void 0;
       try {
         const json5 = await response.json();
-        if (json5.error) message2 = json5.error;
+        message2 = json5.error || json5.message || message2;
         if (json5.code) code = json5.code;
         if (json5.requestId) requestId = json5.requestId;
       } catch {

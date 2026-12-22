@@ -43,6 +43,7 @@ import { registerBookingTools } from './tools/booking.js'
 import { registerAdminTools, fetchAdminWhoami, resolveAdminConnection, isAdminToken, ADMIN_TOKEN_PREFIX } from './tools/admin.js'
 import { registerRepoTools, REPO_MERGE_POLICY } from './tools/repos.js'
 import { registerCapabilityTools } from './tools/capabilities.js'
+import { registerMarketTools } from './tools/market.js'
 
 /** Read flat config from ~/.config/haszno/config.json with ~/.config/arfutar fallback. */
 function readHasznoConfig(): { apiUrl?: string; apiKey?: string; basicAuth?: string; adminToken?: string } {
@@ -127,6 +128,7 @@ async function main() {
           shop: ['haszno_shop_*'],
           booking: ['haszno_booking_*'],
           repos: ['haszno_repo_*'],
+          seoAndMarketData: ['haszno_market_*'],
           notes: [
             'haszno_proposals_approve / reject / rollback are NOT available — requires human session',
             'haszno_auth_revoke_token revokes this token (irreversible)',
@@ -194,6 +196,7 @@ async function main() {
   registerModulesTools(server, client)
   registerBookingTools(server, client)
   registerRepoTools(server, client)
+  registerMarketTools(server, httpOpts)
 
   // ── Admin tools — only when a valid admin token is configured ─────────────
   // Admin token must start with "haszno_adm_".  A startup whoami call confirms
