@@ -20,6 +20,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { createClient } from './client/index.js'
 import { patchForToolContext } from './client/tool-context.js'
+import { filterTools, parseToolGroups } from './client/tool-filter.js'
 
 import { registerCatalogTools } from './tools/catalog.js'
 import { registerProductsTools } from './tools/products.js'
@@ -107,6 +108,10 @@ async function main() {
     { instructions: INSTRUCTIONS },
   )
 
+  // HASZNO_TOOLS limits the server to some tool groups. This must run before any register*Tools() call.
+  const toolGroups = parseToolGroups(process.env['HASZNO_TOOLS'])
+  const unmatchedGroups = toolGroups && filterTools(server, toolGroups)
+
   // Patch registerTool so every handler runs inside the tool name context.
   // This must be called before any register*Tools() so the patch is in place.
   patchForToolContext(server)
@@ -123,6 +128,7 @@ async function main() {
     credentialMode: credMode,
     publicUrl: 'https://haszno.com',
     apiPrefix: '/api/v1',
+    ...(toolGroups && { toolFilter: `HASZNO_TOOLS is set: tools are limited to the requested groups: ${toolGroups.join(', ')}. haszno_account_whoami, haszno_account_doctor and haszno_capabilities are always available; other tools named below are not.` }),
     toolsAvailable: credMode === 'shopToken'
       ? {
           identity: ['haszno_account_doctor', 'haszno_account_whoami', 'haszno_ping'],
@@ -220,6 +226,9 @@ async function main() {
       `haszno-mcp: HASZNO_ADMIN_TOKEN is set but does not start with "${ADMIN_TOKEN_PREFIX}" — admin tools NOT registered\n`,
     )
   }
+
+  const unmatched = unmatchedGroups?.() ?? []
+  if (unmatched.length) process.stderr.write(`haszno-mcp: HASZNO_TOOLS matches no tool for: ${unmatched.join(', ')}\n`)
 
   // MCP Apps UI resources — ui://haszno/<domain>
   // Clients that support MCP Apps (Claude web, ChatGPT, VS Code ≥ 2026-01-26, …)
