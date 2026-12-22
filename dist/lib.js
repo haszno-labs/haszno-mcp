@@ -89,7 +89,7 @@ var HasznoApiError = class extends Error {
 // package.json
 var package_default = {
   name: "@haszno/mcp",
-  version: "0.8.0",
+  version: "0.10.0",
   description: "MCP server for the Haszno API (stdio transport) \u2014 also importable as a library via @haszno/mcp/lib",
   license: "MIT",
   type: "module",
@@ -123,6 +123,8 @@ var package_default = {
   },
   scripts: {
     build: "tsup",
+    bump: "npm version patch --no-git-tag-version && npm run build",
+    "bump:minor": "npm version minor --no-git-tag-version && npm run build",
     dev: "tsup --watch",
     typecheck: "tsc --noEmit",
     test: "vitest run --passWithNoTests"
