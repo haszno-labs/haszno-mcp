@@ -57,7 +57,7 @@ function patchForToolContext(server) {
 
 // src/client/error.ts
 function docsUrl(value) {
-  return typeof value === "string" && /^https:\/\/docs\.haszno\.com\/\S*$/.test(value) ? value : void 0;
+  return typeof value === "string" && /^https:\/\/docs\.haszno\.com\/[\w\-./#?=&%]*$/.test(value) ? value : void 0;
 }
 var HasznoApiError = class extends Error {
   constructor(status, message2, code, requestId, docs) {
@@ -250,7 +250,11 @@ async function request(method, path3, body, opts) {
     }
     if (!response.ok) throw apiError(method, response, text);
     if (!text) return void 0;
-    return JSON.parse(text);
+    try {
+      return JSON.parse(text);
+    } catch (err) {
+      throw read ? err : lostWriteError(err);
+    }
   }
   throw new Error(`Network error after ${maxRetries} attempts: ${String(lastError)}`);
 }
@@ -532,9 +536,12 @@ async function putRawBinary(apiPath, bytes, mimeType, extraHeaders, opts) {
     throw lostWriteError(e);
   });
   if (!response.ok) throw apiError("PUT", response, await response.text().catch(() => ""));
-  const text = await response.text();
-  if (!text) return void 0;
-  return JSON.parse(text);
+  try {
+    const text = await response.text();
+    return text ? JSON.parse(text) : void 0;
+  } catch (e) {
+    throw lostWriteError(e);
+  }
 }
 async function getRawBinary(apiPath, opts) {
   const baseUrl = resolveBaseUrl(opts);
@@ -1049,9 +1056,12 @@ async function uploadRawBinary(path3, bytes, mimeType, opts) {
     throw lostWriteError(e);
   });
   if (!response.ok) throw apiError("POST", response, await response.text().catch(() => ""));
-  const text = await response.text();
-  if (!text) return void 0;
-  return JSON.parse(text);
+  try {
+    const text = await response.text();
+    return text ? JSON.parse(text) : void 0;
+  } catch (e) {
+    throw lostWriteError(e);
+  }
 }
 async function validateCategoryAttributes(categoryKey, suppliedAttrs, opts) {
   let taxonomy;
