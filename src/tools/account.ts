@@ -39,8 +39,7 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Ping / health check',
       description:
-        'Checks whether the public Haszno health endpoint is reachable. Returns { ok: true } on success. ' +
-        'This does not verify credentials; use haszno_account_whoami to check your credentials and scope.',
+        'Checks whether the Haszno health endpoint is reachable. Does not verify credentials.',
       annotations: { readOnlyHint: true, destructiveHint: false },
     },
     async () => {
@@ -101,12 +100,8 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Get pricing rule settings',
       description:
-        "Returns the shop's pricing rule configuration: " +
-        '"undercutPct" — how many percent below the cheapest market competitor the system prices (e.g. 5 = 5% below); ' +
-        '"minMarginPct" — minimum gross-profit margin required before the rule applies (e.g. 10 = 10%); ' +
-        '"vatPct" — VAT rate used for net/gross conversions (e.g. 27 for Hungarian ÁFA); ' +
-        '"automationPaused" — when true the automatic proposal engine is halted. ' +
-        'All prices in the system are in HUF (gross). Read this before interpreting or proposing any pricing changes.',
+          "Returns the shop's pricing config: undercutPct (% below market min), minMarginPct (min margin %), " +
+        'vatPct (ÁFA rate), automationPaused. All prices are gross HUF. Read before proposing pricing changes.',
       annotations: { readOnlyHint: true, destructiveHint: false },
     },
     async () => {
@@ -125,14 +120,8 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Update pricing rule settings',
       description:
-        "Updates the shop's global pricing rule parameters. " +
-        'All three numeric fields are required. Use haszno_account_get_settings first to read the current values, ' +
-        'then adjust only what needs to change. ' +
-        '"undercutPct": percentage to undercut the cheapest market competitor (e.g. 5 → 5% lower). ' +
-        '"minMarginPct": minimum net profit margin % to keep (e.g. 10 → never price below 10% margin). ' +
-        '"vatPct": the shop\'s VAT rate for gross/net conversion (e.g. 27 for Hungarian ÁFA). ' +
-        'All money values in the system are gross HUF. ' +
-        'Requires confirm: true to prevent accidental changes — do NOT omit it.',
+        "Updates the shop's pricing rule parameters: undercutPct, minMarginPct, vatPct. " +
+        'Read current values with haszno_account_get_settings first. All prices gross HUF. Requires confirm: true.',
       inputSchema: {
         undercutPct: z.number().min(0).max(100).describe(
           'Percentage to undercut the cheapest market price (0–100). E.g. 5 = price 5% below the market minimum.',
@@ -169,13 +158,8 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Get account statistics',
       description:
-        "Returns a compact dashboard snapshot of the shop's current state: " +
-        '"products" — total number of products in the catalogue; ' +
-        '"losing" — products currently priced below cost (should be fixed urgently); ' +
-        '"overMarket" — products priced above the cheapest market competitor; ' +
-        '"toFix" — products that have a pending pricing problem (losing + overMarket combined); ' +
-        '"orders" — total number of orders received. ' +
-        "Use this to quickly assess the shop's health before deciding what to investigate next.",
+        "Returns a shop health snapshot: products count, losing (priced below cost), overMarket, toFix, orders. " +
+        "Use to quickly assess what needs investigation.",
       annotations: { readOnlyHint: true, destructiveHint: false },
     },
     async () => {
@@ -194,14 +178,8 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Get profit impact report',
       description:
-        "Returns the financial impact of Haszno's pricing optimisation over the last N days. " +
-        '"days" — the reporting window (defaults to 30 if omitted). ' +
-        '"extraProfit" — additional gross HUF profit earned compared to no-automation baseline; ' +
-        '"baseline" — baseline gross profit without Haszno; ' +
-        '"pctGain" — percentage uplift ((extraProfit / baseline) × 100); ' +
-        '"orders" — total orders in the window; ' +
-        '"autoForwardedOrders" — orders automatically forwarded to suppliers without manual action. ' +
-        'All money values are gross HUF.',
+        "Returns the financial impact of Haszno's pricing over the last N days (default 30). " +
+        'Fields: extraProfit, baseline, pctGain, orders, autoForwardedOrders. All money gross HUF.',
       inputSchema: {
         days: z.number().int().min(1).max(365).optional().describe(
           'Look-back window in days (1–365). Defaults to 30 when omitted.',
@@ -225,11 +203,8 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
     {
       title: 'List active supplier integrations',
       description:
-        "Returns the shop's own supplier integrations — the suppliers whose catalogues have been imported. " +
-        'Each entry includes: "id", "name", "orderMode" (simulated | email), "email" for email-based ordering, ' +
-        '"network" (true if this is a network/marketplace supplier), "category", "country", "shopUrl", "createdAt". ' +
-        'Note: this is different from haszno_catalog_list_suppliers which lists the full partner marketplace. ' +
-        "Use this to identify which supplier a product belongs to, or to understand the shop's supply chain.",
+        "Returns the shop's own active supplier integrations (not the full marketplace catalog). " +
+        'Use to identify which supplier a product belongs to.',
       annotations: { readOnlyHint: true, destructiveHint: false },
     },
     async () => {
@@ -248,13 +223,9 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Save API credentials to local config',
       description:
-        'Writes Haszno API credentials to ~/.config/haszno/config.json (chmod 600) so the CLI and MCP server ' +
-        'can read them without requiring environment variables on every invocation. ' +
-        'Provide "apiUrl" (default https://haszno.com) and either "apiKey" (sent as the x-api-key header) or ' +
-        '"basicAuth" ("user:pass" for HTTP Basic — only used while per-shop API keys are unavailable). ' +
-        'The file is created with restricted permissions (owner read/write only) and credentials are NEVER logged. ' +
-        'Requires confirm: true. ' +
-        'WARNING: overwrites any previously saved credentials.',
+        'Saves API credentials to ~/.config/haszno/config.json (chmod 600). ' +
+        'Provide apiUrl and either apiKey or basicAuth. Credentials never logged. ' +
+        'Requires confirm: true. WARNING: overwrites previously saved credentials.',
       inputSchema: {
         apiUrl: z.string().url().describe(
           'Base URL of the Haszno API, default https://haszno.com',
@@ -323,14 +294,9 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Who am I (identity check)',
       description:
-        'Returns the identity of the currently authenticated shop: id, email, name, shopId, shopName, ' +
-        'founderSince, role, and tokenScope.\n\n' +
-        'Works with every credential mode (Bearer shop token, HTTP Basic, x-api-key).\n\n' +
-        'The tokenScope field is especially useful for shop API tokens: ' +
-        '"read" means GET-only access; "write" means full agent access including POST /api/agent/proposals. ' +
-        'A null tokenScope means session or legacy key (all operations available).\n\n' +
-        'Use this as the recommended first call to verify credentials and discover your scope. ' +
-        'GET /api/v1/auth/me.',
+        'Returns the authenticated shop identity: id, email, name, shopId, shopName, role, tokenScope. ' +
+        'tokenScope: "read" = GET-only; "write" = full agent access; null = legacy/session key. ' +
+        'Recommended first call to verify credentials.',
       annotations: { readOnlyHint: true, destructiveHint: false },
     },
     async () => {
@@ -356,12 +322,8 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Revoke current Bearer token',
       description:
-        'Revokes the shop API token used by the current MCP session. ' +
-        'After revocation the token is dead immediately (the server does a live DB lookup on every request).\n\n' +
-        '**Only works with a Bearer shop API token (haszno_)** — calling this with Basic or x-api-key returns an error.\n\n' +
-        'POST /api/v1/auth/tokens/revoke-current — returns { ok: true }.\n\n' +
-        'Use this when decommissioning a CI/CD agent or rotating credentials. ' +
-        'Requires confirm: true.',
+        'Revokes the current Bearer shop API token immediately. ' +
+        'Only works with Bearer (haszno_) tokens. Use when decommissioning or rotating credentials. Requires confirm: true.',
       inputSchema: {
         confirm: z.literal(true).describe('Must be exactly true (safety gate — this is irreversible).'),
       },

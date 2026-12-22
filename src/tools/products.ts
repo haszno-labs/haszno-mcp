@@ -55,15 +55,10 @@ export function registerProductsTools(server: McpServer, client: HasznoClient): 
     {
       title: 'List shop products',
       description:
-        'Returns products in the shop catalogue with current price, margin and stock.\n\n' +
-        '**Shop API token (haszno_)**: calls GET /api/v1/agent/products — returns all products ' +
-        'scoped to this shop only, with fields: id, sku, name, listed, priceGross, stock, ' +
-        'supplierName, current (marginNet, marginPct), recommended (priceGross, floorGross). ' +
-        'The recommended.floorGross is the absolute price floor the agent must never go below. ' +
-        'No pagination — all products are returned in one response.\n\n' +
-        '**Legacy key / Basic**: calls GET /api/products (supports all=true to include unlisted products). ' +
-        'Returns additional fields: costNet, marketMinGross, marketShop, trendKeyword.\n\n' +
-        'All prices are gross HUF integers. Margins are net-on-net percentages.',
+        'Returns shop products with price, margin, and stock.\n\n' +
+        '**Shop API token (haszno_)**: all products for this shop; recommended.floorGross is the price floor the agent must never go below.\n\n' +
+        '**Legacy key / Basic**: also returns costNet, marketMinGross, marketShop, trendKeyword; supports all=true for unlisted.\n\n' +
+        'All prices gross HUF integers. Margins are net-on-net percentages.',
       inputSchema: {
         all: z.boolean().optional().describe(
           'Legacy mode only: when true, includes unlisted products. ' +
@@ -91,13 +86,9 @@ export function registerProductsTools(server: McpServer, client: HasznoClient): 
     {
       title: 'Update product market data',
       description:
-        'Updates a product\'s manually-recorded market price and/or gross price.\n\n' +
-        '**Requires legacy key or Basic auth** — not available with a shop API token (haszno_). ' +
-        'Shop-API-token users will receive an explanatory error; use the Haszno web app for price adjustments ' +
-        'or submit a price proposal via haszno_proposals_propose instead.\n\n' +
-        'PATCH /api/products/:id — fields: marketMinGross, marketShop (the cheapest known competitor), ' +
-        'and/or priceGross (direct price override, bypasses the pricing engine).\n\n' +
-        'Requires confirm: true.',
+        'Updates a product\'s recorded market price, or its own price directly (bypasses the pricing engine). ' +
+        '**Requires legacy key or Basic auth** — not available with shop API token. ' +
+        'Shop-token users: use haszno_proposals_propose instead. Requires confirm: true.',
       inputSchema: {
         id: z.number().int().positive().describe('Product ID.'),
         marketMinGross: z.number().int().positive().optional().describe(
@@ -133,11 +124,8 @@ export function registerProductsTools(server: McpServer, client: HasznoClient): 
     {
       title: 'List or unlist a product',
       description:
-        'Sets whether a product is listed (visible in the webshop) or unlisted (hidden).\n\n' +
-        '**Requires legacy key or Basic auth** — not available with a shop API token (haszno_). ' +
-        'Shop-API-token users will receive an explanatory error.\n\n' +
-        'POST /api/products/:id/listing — body: { listed: boolean }.\n\n' +
-        'Requires confirm: true.',
+        'Sets a product listed (visible) or unlisted (hidden). ' +
+        '**Requires legacy key or Basic auth** — not available with shop API token. Requires confirm: true.',
       inputSchema: {
         id: z.number().int().positive().describe('Product ID.'),
         listed: z.boolean().describe('true = visible in the webshop; false = hidden.'),
@@ -161,12 +149,9 @@ export function registerProductsTools(server: McpServer, client: HasznoClient): 
     {
       title: 'Apply recommended prices',
       description:
-        'Applies the AI-recommended prices to products immediately (no proposal required).\n\n' +
-        '**Requires legacy key or Basic auth** — not available with a shop API token (haszno_). ' +
-        'Shop-API-token users receive an explanatory error; use haszno_proposals_propose instead.\n\n' +
-        'POST /api/products/apply-prices — if ids is omitted, applies to ALL products. ' +
-        'Returns { changed, total }.\n\n' +
-        'Requires confirm: true.',
+        'Applies AI-recommended prices immediately (no proposal step). ' +
+        '**Requires legacy key or Basic auth** — not available with shop API token. ' +
+        'Omit ids to reprice ALL products. Requires confirm: true.',
       inputSchema: {
         ids: z.array(z.number().int().positive()).optional().describe(
           'Product IDs to reprice. Omit to reprice ALL products.',
@@ -191,10 +176,8 @@ export function registerProductsTools(server: McpServer, client: HasznoClient): 
     {
       title: 'Generate AI product description',
       description:
-        'Generates an AI-written product description for a given product and returns the text.\n\n' +
-        '**Requires legacy key or Basic auth** — not available with a shop API token (haszno_).\n\n' +
-        'POST /api/products/:id/ai-description — returns { text: string }. ' +
-        'The text is a suggestion only; it is not automatically saved to the product.',
+        'Generates an AI product description. Result is a suggestion — not auto-saved. ' +
+        '**Requires legacy key or Basic auth** — not available with shop API token.',
       inputSchema: {
         id: z.number().int().positive().describe('Product ID.'),
       },

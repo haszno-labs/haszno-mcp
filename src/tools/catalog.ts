@@ -30,10 +30,7 @@ export function registerCatalogTools(server: McpServer, client: HasznoClient): v
     {
       title: 'List partner categories',
       description:
-        'Returns the list of distinct product categories available in the Haszno partner network. ' +
-        'Call this first to discover valid values for the `category` filter used by ' +
-        '`haszno_catalog_list_suppliers` and `haszno_catalog_supplier_products`. ' +
-        'Returns: { categories: string[] } sorted alphabetically.',
+        'Returns distinct product categories in the Haszno partner network. Use for the category filter in catalog tools.',
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -52,15 +49,9 @@ export function registerCatalogTools(server: McpServer, client: HasznoClient): v
     {
       title: 'List partner suppliers',
       description:
-        'Lists dropshipping suppliers available in the Haszno partner network. ' +
-        'Each row: id, name, category, country, connected (bool — already imported into this shop), ' +
-        'productCount, avgResellerMarginPct (% average margin other resellers achieve; null if unknown), ' +
-        'shopUrl (supplier website). ' +
-        'Filter by category (exact, case-insensitive) or search by name substring. ' +
-        'Set connected=true to show only suppliers the shop already pulls products from. ' +
-        'Money: avgResellerMarginPct is a percentage, e.g. 18.5 means 18.5 %. ' +
-        `Pagination: default ${DEFAULT_LIMIT} per page. ` +
-        'Use haszno_catalog_list_categories to find valid category values.',
+        'Lists dropshipping suppliers in the Haszno partner network. ' +
+        'Filter by category, name search, or connected=true (already imported). ' +
+        'avgResellerMarginPct is the % margin other resellers achieve.',
       inputSchema: {
         category: z.string().optional().describe('Filter by category (case-insensitive exact match)'),
         search: z.string().optional().describe('Substring search on supplier name (case-insensitive)'),
@@ -122,16 +113,8 @@ export function registerCatalogTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Browse supplier catalogue',
       description:
-        "Returns products from a partner supplier's catalogue. " +
-        'Each product: id, sku, name, ean, category, ' +
-        'wholesaleNet (VAT-exclusive net cost in HUF), ' +
-        'rrpGross (supplier recommended retail price, VAT-inclusive HUF, may be null), ' +
-        'stock (units in supplier warehouse), ' +
-        "potentialMargin.priceGross / .marginNet / .marginPct (projected selling price and margin " +
-        "at the shop's current pricing rules — gross HUF and % respectively). " +
-        'Filter by name/SKU substring (search) or product category. ' +
-        `Paginated — default ${DEFAULT_LIMIT} per page. ` +
-        'Money note: wholesaleNet is net (VAT-excluded); rrpGross and potentialMargin.priceGross are gross (VAT-included).',
+        "Returns products from a partner supplier's catalogue with potential margin at current pricing rules. " +
+        'wholesaleNet = net HUF; rrpGross (may be null) / potentialMargin.priceGross = gross HUF. Filter by search or category.',
       inputSchema: {
         supplier_id: z.number().int().describe('Supplier ID (from haszno_catalog_list_suppliers)'),
         search: z
@@ -195,14 +178,8 @@ export function registerCatalogTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Supplier market view',
       description:
-        'Returns a full market overview for a partner supplier: supplier metadata and, for every ' +
-        'product in their catalogue, aggregated reseller-market statistics. ' +
-        'Per-product stats: resellerCount (how many shops carry it), ' +
-        'minGross / avgGross / maxGross (market price range, VAT-inclusive HUF, null if no data), ' +
-        'belowRrp (resellers priced under supplier RRP), lossCount (resellers selling at a loss), ' +
-        'saturation (0–100 market saturation score — higher = more competition). ' +
-        'Use this to evaluate a supplier before connecting. ' +
-        'Money: *Gross prices are HUF VAT-inclusive; wholesaleNet is HUF VAT-exclusive.',
+        'Returns supplier metadata with per-product reseller market stats: resellerCount, price range (gross HUF, null = no data), belowRrp, lossCount, saturation (0–100, higher = more competition). wholesaleNet = net HUF. ' +
+        'Use to evaluate a supplier before connecting.',
       inputSchema: {
         supplier_id: z.number().int().describe('Supplier ID (from haszno_catalog_list_suppliers)'),
       },
@@ -220,14 +197,9 @@ export function registerCatalogTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Connect partner supplier',
       description:
-        "Connects a partner supplier to the shop, importing all their products into the shop's " +
-        "product database. After a successful connect the supplier's products appear in the " +
-        'products domain and can be priced and published. ' +
-        'Returns: { status: string, imported: number, skipped: number }. ' +
-        'WRITE OPERATION — set confirm: true explicitly to execute; ' +
-        'confirm: false returns a preview only and makes no changes. ' +
-        'Recommended workflow: (1) call haszno_catalog_supplier_view to evaluate the supplier, ' +
-        '(2) call this tool with confirm: true once satisfied.',
+        'Connects a partner supplier, importing all their products. ' +
+        'confirm: false = preview only; confirm: true = execute. ' +
+        'Evaluate supplier with haszno_catalog_supplier_view first.',
       inputSchema: {
         supplier_id: z.number().int().describe('Supplier ID to connect'),
         confirm: z
@@ -261,14 +233,8 @@ export function registerCatalogTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Sync supplier products',
       description:
-        'Synchronises prices and stock from a connected partner supplier. ' +
-        'Returns: { costChanges: number, stockOuts: number, total: number }. ' +
-        'costChanges = products whose wholesale price changed; ' +
-        'stockOuts = products that went out of stock; ' +
-        'total = products evaluated. ' +
-        'Run this after a supplier announces a feed update or on a nightly schedule. ' +
-        'WRITE OPERATION — set confirm: true explicitly to execute; ' +
-        'confirm: false returns a preview only and makes no changes.',
+        'Syncs prices and stock from a connected supplier. Run after a feed update. ' +
+        'confirm: false = preview; confirm: true = execute.',
       inputSchema: {
         supplier_id: z.number().int().describe('Supplier ID of a connected supplier'),
         confirm: z

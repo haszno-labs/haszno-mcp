@@ -43,16 +43,8 @@ function registerIdeasListTool(server: McpServer, client: HasznoClient): void {
     {
       title: 'Haszno termékötlet lista',
       description:
-        'Get the ranked product idea shortlist for this shop. ' +
-        'Products are scored by Google Trends demand (HU) and margin safety. ' +
-        'Use this to find which new products to add, or which catalogue items ' +
-        'are currently trending in Hungary. ' +
-        'Returns: anchor keyword (the Google Trends normalisation base), geo, ' +
-        'total count, and an array of items each with: rank, id, sku, name, ' +
-        'supplier, stock, costNet_HUF (net cost in HUF), ' +
-        'suggestedPriceGross_HUF (VAT-inclusive), marginNet_HUF, marginPct, ' +
-        'trendScore (0–100; null if not yet scored). ' +
-        'Default limit 25; max 100. Read-only, no confirmation needed.',
+        'Returns ranked product ideas scored by Google Trends demand (HU) and margin safety. ' +
+        'trendScore 0–100 (null = not yet scored). Default limit 25; max 100.',
       inputSchema: {
         min_score: z
           .number()
@@ -127,17 +119,9 @@ function registerAiShortlistTool(server: McpServer, client: HasznoClient): void 
     {
       title: 'Haszno AI termékötlet shortlist',
       description:
-        'Get an AI-curated shortlist of up to 5 products that best fit this shop. ' +
-        'The AI evaluates own catalogue items (not yet listed, positive margin) and ' +
-        'partner network products, then picks the ones most complementary to the ' +
-        "shop's existing mix. " +
-        'Returns: summary (1–2 Hungarian sentences), picks (≤5 items — each with ' +
-        'name, supplier, recommendedPriceGross_HUF (VAT-inclusive), marginNet_HUF, ' +
-        'marginPct, fit score 0–100, aiReason in Hungarian), usage (model, ' +
-        'inputTokens, outputTokens, estimatedCostFt_HUF), and cached flag. ' +
-        '"cached: true" means the server returned a 24-hour cached result — ' +
-        'no additional AI spend occurred. ' +
-        'Requires confirm: true because it may trigger an AI API call on the server.',
+        'Returns AI-curated shortlist of ≤5 products best fitting this shop. ' +
+        'cached: true = 24-hour cached result, no extra AI cost. ' +
+        'Requires confirm: true (may trigger server-side AI call).',
       inputSchema: {
         confirm: z
           .literal(true)
@@ -195,13 +179,7 @@ function registerAiDescriptionTool(server: McpServer, client: HasznoClient): voi
     {
       title: 'Haszno AI termékleiras generátor',
       description:
-        'Generate an AI product description for a shop product. ' +
-        'Uses the product name and its trend keyword to write a Hungarian webshop ' +
-        'product description. The result is returned as text — it is NOT saved ' +
-        'automatically. Review it, then apply it via haszno_products_update if ' +
-        'satisfied. ' +
-        'Get the product_id from haszno_ideas_list or haszno_products_list. ' +
-        'Requires confirm: true because it triggers an AI API call on the server.',
+        'Generates an AI Hungarian product description. Result is NOT auto-saved — apply with haszno_products_update. Requires confirm: true.',
       inputSchema: {
         product_id: z.number().int().min(1).describe('Numeric id of the shop product to describe.'),
         confirm: z

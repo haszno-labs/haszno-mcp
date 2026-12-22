@@ -53,12 +53,7 @@ export function registerOrdersTools(server: McpServer, client: HasznoClient): vo
     {
       title: 'List orders',
       description:
-        'List orders from the Haszno fulfilment pipeline, optionally filtered by status. ' +
-        'Returns compact rows (no event log) sorted newest-first. ' +
-        'Use to monitor the pipeline, find orders awaiting action, or audit history. ' +
-        'Status values: received (new, not yet forwarded), forwarded (sent to supplier), ' +
-        'shipped (tracking confirmed), error (forwarding failed). ' +
-        'Money fields are whole forints (HUF), gross (VAT-inclusive).',
+        'Lists fulfilment pipeline orders, newest-first. Status: received (not yet forwarded), forwarded (sent to supplier), shipped, error (forwarding failed). Money gross HUF.',
       inputSchema: {
         status: z
           .enum(['received', 'forwarded', 'shipped', 'error'])
@@ -104,9 +99,7 @@ export function registerOrdersTools(server: McpServer, client: HasznoClient): vo
     {
       title: 'Get order details',
       description:
-        'Retrieve a single order with full details: items (SKU, qty, unit price in HUF gross), ' +
-        'event log (timeline of status changes with timestamps), supplier order ID, and tracking number. ' +
-        'Use after haszno_orders_list to drill into a specific order.',
+        'Returns a single order with full detail: items, event log, supplier order ID, tracking number.',
       inputSchema: {
         id: z.number().int().positive().describe('Haszno order ID (integer).'),
       },
@@ -139,12 +132,7 @@ export function registerOrdersTools(server: McpServer, client: HasznoClient): vo
     {
       title: 'Mark order as shipped',
       description:
-        'Mark an order as shipped (sets status to "shipped" and records a tracking event). ' +
-        'Idempotent — safe to call again if already shipped. ' +
-        'Only use this for orders in "forwarded" state; calling it on "received" or "error" orders ' +
-        'may produce unexpected results. ' +
-        'Returns the updated order object including tracking number if set by the supplier. ' +
-        'Requires confirm: true to prevent accidental execution.',
+        'Marks an order as shipped. Idempotent. Only for "forwarded" orders, not "received" or "error". Requires confirm: true.',
       inputSchema: {
         id: z.number().int().positive().describe('ID of the order to mark as shipped.'),
         confirm: z
@@ -168,13 +156,8 @@ export function registerOrdersTools(server: McpServer, client: HasznoClient): vo
     {
       title: 'Receive / inject a new order',
       description:
-        'Inject a new order into the Haszno forwarding pipeline via the shop webhook. ' +
-        'The system will attempt to forward it to the connected supplier automatically ' +
-        '(email or simulated, depending on supplier configuration). ' +
-        'Use this only when integrating a shop checkout flow or testing end-to-end order handling. ' +
-        'Each item SKU must already exist in the Haszno product catalogue; unknown SKUs return an error. ' +
-        'Returns the new order ID on success. ' +
-        'Requires confirm: true to prevent accidental writes.',
+        'Injects an order into the forwarding pipeline, which then sends it to the supplier automatically (by email if the supplier is set up that way). Each SKU must exist in the catalogue. ' +
+        'Use for checkout integration or end-to-end testing. Requires confirm: true.',
       inputSchema: {
         externalId: z
           .string()
@@ -221,12 +204,7 @@ export function registerOrdersTools(server: McpServer, client: HasznoClient): vo
     {
       title: 'Create demo order (demo environment only)',
       description:
-        'Create a randomly-generated demo order using in-stock products. ' +
-        'ONLY call this against a demo or staging environment ' +
-        '(HASZNO_API_URL must contain "demo", "staging", or "localhost"). ' +
-        'Calling against a production shop will be blocked by this tool. ' +
-        'Useful for end-to-end testing of the forwarding pipeline without manual order construction. ' +
-        'Requires confirm: true.',
+        'Creates a random demo order. Only works in demo/staging environments (HASZNO_API_URL must contain "demo", "staging", or "localhost"). Requires confirm: true.',
       inputSchema: {
         confirm: z
           .literal(true)
