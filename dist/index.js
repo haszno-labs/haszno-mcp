@@ -128,10 +128,10 @@ async function request(method, path5, body, opts) {
       let code;
       let requestId = response.headers.get("x-request-id") ?? void 0;
       try {
-        const json7 = await response.json();
-        if (json7.error) message2 = json7.error;
-        if (json7.code) code = json7.code;
-        if (json7.requestId) requestId = json7.requestId;
+        const json8 = await response.json();
+        if (json8.error) message2 = json8.error;
+        if (json8.code) code = json8.code;
+        if (json8.requestId) requestId = json8.requestId;
       } catch {
       }
       throw new HasznoApiError(response.status, message2, code, requestId);
@@ -317,10 +317,10 @@ function createShopTokenClient(opts) {
       getResearchBrief: () => get("/api/agent/research-brief", o),
       postFindings: (day, body) => post(`/api/agent/daily-report/${day}/findings`, body, o),
       listActions: (params) => {
-        const qs = new URLSearchParams();
-        if (params?.status) qs.set("status", params.status);
-        if (params?.limit != null) qs.set("limit", String(params.limit));
-        const suffix = qs.toString() ? `?${qs.toString()}` : "";
+        const qs2 = new URLSearchParams();
+        if (params?.status) qs2.set("status", params.status);
+        if (params?.limit != null) qs2.set("limit", String(params.limit));
+        const suffix = qs2.toString() ? `?${qs2.toString()}` : "";
         return get(`/api/agent/actions${suffix}`, o);
       },
       proposeAction: (body) => post("/api/agent/actions", body, o),
@@ -395,8 +395,8 @@ function createLegacyClient(opts) {
     },
     products: {
       list: (params) => {
-        const qs = params?.all ? "?all=1" : "";
-        return get(`/api/products${qs}`, o);
+        const qs2 = params?.all ? "?all=1" : "";
+        return get(`/api/products${qs2}`, o);
       },
       update: (id, body) => patch(`/api/products/${id}`, body, o),
       setListing: (id, body) => post(`/api/products/${id}/listing`, body, o),
@@ -406,8 +406,8 @@ function createLegacyClient(opts) {
     stats: {
       get: () => get("/api/stats", o),
       getImpact: (params) => {
-        const qs = params?.days != null ? `?days=${params.days}` : "";
-        return get(`/api/impact${qs}`, o);
+        const qs2 = params?.days != null ? `?days=${params.days}` : "";
+        return get(`/api/impact${qs2}`, o);
       }
     },
     suppliers: {
@@ -438,15 +438,15 @@ function createLegacyClient(opts) {
       runAll: () => post("/api/rules/run-all", null, o),
       trigger: (body) => post("/api/rules/trigger", body, o),
       listRuns: (params) => {
-        const qs = params?.limit != null ? `?limit=${params.limit}` : "";
-        return get(`/api/rule-runs${qs}`, o);
+        const qs2 = params?.limit != null ? `?limit=${params.limit}` : "";
+        return get(`/api/rule-runs${qs2}`, o);
       },
       undoUnlists: (body) => post("/api/rule-runs/undo", body, o)
     },
     proposals: {
       list: (params) => {
-        const qs = params?.status ? `?status=${params.status}` : "";
-        return get(`/api/proposals${qs}`, o);
+        const qs2 = params?.status ? `?status=${params.status}` : "";
+        return get(`/api/proposals${qs2}`, o);
       },
       approve: (body) => post("/api/proposals/approve", body ?? {}, o),
       reject: (body) => post("/api/proposals/reject", body, o),
@@ -468,30 +468,30 @@ function createLegacyClient(opts) {
     },
     catalogue: {
       search: (params) => {
-        const qs = new URLSearchParams();
-        if (params.q) qs.set("q", params.q);
-        if (params.cats) qs.set("cats", params.cats);
-        if (params.partner != null) qs.set("partner", String(params.partner));
-        if (params.minMarginPct != null) qs.set("minMarginPct", String(params.minMarginPct));
-        if (params.maxPrice != null) qs.set("maxPrice", String(params.maxPrice));
-        if (params.minPrice != null) qs.set("minPrice", String(params.minPrice));
-        if (params.inStock) qs.set("inStock", "1");
-        if (params.hasImage) qs.set("hasImage", "1");
-        if (params.country) qs.set("country", params.country);
-        if (params.sort) qs.set("sort", params.sort);
-        if (params.page != null) qs.set("page", String(params.page));
-        if (params.pageSize != null) qs.set("pageSize", String(params.pageSize));
-        const suffix = qs.toString() ? `?${qs.toString()}` : "";
+        const qs2 = new URLSearchParams();
+        if (params.q) qs2.set("q", params.q);
+        if (params.cats) qs2.set("cats", params.cats);
+        if (params.partner != null) qs2.set("partner", String(params.partner));
+        if (params.minMarginPct != null) qs2.set("minMarginPct", String(params.minMarginPct));
+        if (params.maxPrice != null) qs2.set("maxPrice", String(params.maxPrice));
+        if (params.minPrice != null) qs2.set("minPrice", String(params.minPrice));
+        if (params.inStock) qs2.set("inStock", "1");
+        if (params.hasImage) qs2.set("hasImage", "1");
+        if (params.country) qs2.set("country", params.country);
+        if (params.sort) qs2.set("sort", params.sort);
+        if (params.page != null) qs2.set("page", String(params.page));
+        if (params.pageSize != null) qs2.set("pageSize", String(params.pageSize));
+        const suffix = qs2.toString() ? `?${qs2.toString()}` : "";
         return get(`/api/catalogue/products${suffix}`, o);
       }
     },
     importList: {
       list: (params) => {
-        const qs = new URLSearchParams();
-        if (params?.status) qs.set("status", params.status);
-        if (params?.partner != null) qs.set("partner", String(params.partner));
-        if (params?.q) qs.set("q", params.q);
-        const suffix = qs.toString() ? `?${qs.toString()}` : "";
+        const qs2 = new URLSearchParams();
+        if (params?.status) qs2.set("status", params.status);
+        if (params?.partner != null) qs2.set("partner", String(params.partner));
+        if (params?.q) qs2.set("q", params.q);
+        const suffix = qs2.toString() ? `?${qs2.toString()}` : "";
         return get(`/api/import-list${suffix}`, o);
       },
       add: (body) => post("/api/import-list", body, o),
@@ -522,11 +522,11 @@ function createLegacyClient(opts) {
     },
     blog: {
       list: (params) => {
-        const qs = new URLSearchParams();
-        if (params?.period) qs.set("period", params.period);
-        if (params?.page != null) qs.set("page", String(params.page));
-        if (params?.perPage != null) qs.set("perPage", String(params.perPage));
-        const suffix = qs.toString() ? `?${qs.toString()}` : "";
+        const qs2 = new URLSearchParams();
+        if (params?.period) qs2.set("period", params.period);
+        if (params?.page != null) qs2.set("page", String(params.page));
+        if (params?.perPage != null) qs2.set("perPage", String(params.perPage));
+        const suffix = qs2.toString() ? `?${qs2.toString()}` : "";
         return get(`/api/blog${suffix}`, o);
       },
       get: (slug) => get(`/api/blog/${slug}`, o)
@@ -3577,23 +3577,23 @@ function registerExternalJobTools(server, opts) {
     },
     async (args) => {
       try {
-        const qs = new URLSearchParams();
+        const qs2 = new URLSearchParams();
         const set = (k, v) => {
-          if (v !== void 0 && v !== null && v !== "") qs.set(k, String(v));
+          if (v !== void 0 && v !== null && v !== "") qs2.set(k, String(v));
         };
         set("q", args.q);
         set("country", args.country?.toUpperCase());
-        if (args.remote) qs.set("remote", "1");
+        if (args.remote) qs2.set("remote", "1");
         set("sector", args.sector);
         set("employment", args.employment);
-        if (args.withSalary) qs.set("salary", "1");
+        if (args.withSalary) qs2.set("salary", "1");
         set("posted", args.posted);
         set("trust", args.trust);
         set("minTrust", args.minTrust);
         set("sort", args.sort);
         set("page", args.page);
         set("pageSize", args.pageSize);
-        const suffix = qs.toString() ? `?${qs}` : "";
+        const suffix = qs2.toString() ? `?${qs2}` : "";
         return json3(await get(`/api/v1/shop/agent/jobs${suffix}`, opts));
       } catch (e) {
         return fail(e, "jobs_search");
@@ -3630,10 +3630,10 @@ function registerExternalJobTools(server, opts) {
     async (args) => {
       if (args.externalJobId == null && !args.url) return fail("externalJobId vagy url kell.", "job_apply_packet");
       try {
-        const qs = new URLSearchParams();
-        if (args.externalJobId != null) qs.set("externalJobId", String(args.externalJobId));
-        if (args.url) qs.set("url", args.url);
-        return json3(await get(`/api/v1/shop/jobs/autofill/packet?${qs}`, opts));
+        const qs2 = new URLSearchParams();
+        if (args.externalJobId != null) qs2.set("externalJobId", String(args.externalJobId));
+        if (args.url) qs2.set("url", args.url);
+        return json3(await get(`/api/v1/shop/jobs/autofill/packet?${qs2}`, opts));
       } catch (e) {
         return fail(e, "job_apply_packet");
       }
@@ -4109,9 +4109,9 @@ function registerJobTools(server, opts, flags = {}) {
     },
     async (args) => {
       try {
-        const qs = new URLSearchParams();
-        if (args.limit != null) qs.set("limit", String(args.limit));
-        const suffix = qs.toString() ? `?${qs}` : "";
+        const qs2 = new URLSearchParams();
+        if (args.limit != null) qs2.set("limit", String(args.limit));
+        const suffix = qs2.toString() ? `?${qs2}` : "";
         const result = await get(`/api/v1/shop/jobs/matches${suffix}`, opts);
         return json4(result);
       } catch (e) {
@@ -4199,10 +4199,10 @@ POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
     },
     async (args) => {
       try {
-        const qs = new URLSearchParams();
-        if (args.adId != null) qs.set("adId", String(args.adId));
-        if (args.status) qs.set("status", args.status);
-        const suffix = qs.toString() ? `?${qs}` : "";
+        const qs2 = new URLSearchParams();
+        if (args.adId != null) qs2.set("adId", String(args.adId));
+        if (args.status) qs2.set("status", args.status);
+        const suffix = qs2.toString() ? `?${qs2}` : "";
         const result = await get(`/api/v1/shop/my/job-applications${suffix}`, opts);
         return json4(result);
       } catch (e) {
@@ -4394,18 +4394,18 @@ function registerShopTools(server, opts, flags = {}) {
     },
     async (args) => {
       try {
-        const qs = new URLSearchParams();
-        if (args.q) qs.set("q", args.q);
-        if (args.cat) qs.set("cat", args.cat);
-        if (args.sub) qs.set("sub", args.sub);
-        if (args.min != null) qs.set("min", String(args.min));
-        if (args.max != null) qs.set("max", String(args.max));
-        if (args.county) qs.set("county", args.county);
-        if (args.city) qs.set("city", args.city);
-        if (args.cond) qs.set("cond", args.cond);
-        if (args.sort) qs.set("sort", args.sort);
-        if (args.page != null) qs.set("page", String(args.page));
-        const suffix = qs.toString() ? `?${qs}` : "";
+        const qs2 = new URLSearchParams();
+        if (args.q) qs2.set("q", args.q);
+        if (args.cat) qs2.set("cat", args.cat);
+        if (args.sub) qs2.set("sub", args.sub);
+        if (args.min != null) qs2.set("min", String(args.min));
+        if (args.max != null) qs2.set("max", String(args.max));
+        if (args.county) qs2.set("county", args.county);
+        if (args.city) qs2.set("city", args.city);
+        if (args.cond) qs2.set("cond", args.cond);
+        if (args.sort) qs2.set("sort", args.sort);
+        if (args.page != null) qs2.set("page", String(args.page));
+        const suffix = qs2.toString() ? `?${qs2}` : "";
         const result = await get(`/api/v1/shop/ads${suffix}`, opts);
         return json5(result);
       } catch (e) {
@@ -4446,11 +4446,11 @@ function registerShopTools(server, opts, flags = {}) {
     },
     async (args) => {
       try {
-        const qs = new URLSearchParams();
-        qs.set("cat", args.cat);
-        if (args.sub) qs.set("sub", args.sub);
-        if (args.q) qs.set("q", args.q);
-        const result = await get(`/api/v1/shop/assist/price-hint?${qs}`, opts);
+        const qs2 = new URLSearchParams();
+        qs2.set("cat", args.cat);
+        if (args.sub) qs2.set("sub", args.sub);
+        if (args.q) qs2.set("q", args.q);
+        const result = await get(`/api/v1/shop/assist/price-hint?${qs2}`, opts);
         return json5(result);
       } catch (e) {
         return mapApiError2(e, "price_hint");
@@ -4487,11 +4487,11 @@ function registerShopTools(server, opts, flags = {}) {
     },
     async (args) => {
       try {
-        const qs = new URLSearchParams();
-        if (args.adId != null) qs.set("adId", String(args.adId));
-        if (args.limit != null) qs.set("limit", String(args.limit));
-        if (args.offset != null) qs.set("offset", String(args.offset));
-        const suffix = qs.toString() ? `?${qs}` : "";
+        const qs2 = new URLSearchParams();
+        if (args.adId != null) qs2.set("adId", String(args.adId));
+        if (args.limit != null) qs2.set("limit", String(args.limit));
+        if (args.offset != null) qs2.set("offset", String(args.offset));
+        const suffix = qs2.toString() ? `?${qs2}` : "";
         const result = await get(`/api/v1/shop/my/inquiries${suffix}`, opts);
         return json5(result);
       } catch (e) {
@@ -4529,11 +4529,11 @@ function registerShopTools(server, opts, flags = {}) {
     },
     async (args) => {
       try {
-        const qs = new URLSearchParams();
-        if (args.role) qs.set("role", args.role);
-        if (args.status) qs.set("status", args.status);
-        if (args.page != null) qs.set("page", String(args.page));
-        const suffix = qs.toString() ? `?${qs}` : "";
+        const qs2 = new URLSearchParams();
+        if (args.role) qs2.set("role", args.role);
+        if (args.status) qs2.set("status", args.status);
+        if (args.page != null) qs2.set("page", String(args.page));
+        const suffix = qs2.toString() ? `?${qs2}` : "";
         const result = await get(`/api/v1/shop/my/reservations${suffix}`, opts);
         return json5(result);
       } catch (e) {
@@ -6078,13 +6078,441 @@ function registerBookingTools(server, client) {
   );
 }
 
-// src/tools/repos.ts
+// src/tools/admin.ts
 import { z as z19 } from "zod";
+var ADMIN_TOKEN_PREFIX = "haszno_adm_";
+var ADMIN_BASE = "/api/support/admin";
+var MAX_RESPONSE_CHARS = 8e3;
+function isAdminToken(key) {
+  return !!key?.startsWith(ADMIN_TOKEN_PREFIX);
+}
+function resolveAdminConnection(env, config, apiUrl) {
+  if (env.adminToken) return { adminToken: env.adminToken, baseUrl: apiUrl };
+  return { adminToken: config.adminToken, baseUrl: env.apiUrl ?? config.apiUrl };
+}
+function maskToken(token) {
+  return `haszno_adm_\u2026${token.slice(-4)}`;
+}
+function maskText(text) {
+  return text.replace(/haszno_adm_[^\s"'<>]+/g, "haszno_adm_\u2026[masked]");
+}
+function toText(value) {
+  const s = JSON.stringify(value === void 0 ? { ok: true } : value, null, 2);
+  if (s.length <= MAX_RESPONSE_CHARS) return s;
+  return s.slice(0, MAX_RESPONSE_CHARS) + `
+\u2026 (truncated; ${s.length - MAX_RESPONSE_CHARS} more chars)`;
+}
+function json6(value) {
+  return { content: [{ type: "text", text: toText(value) }] };
+}
+function mkErr5(message2) {
+  return { content: [{ type: "text", text: message2 }], isError: true };
+}
+function mapError(e, context) {
+  if (e instanceof HasznoApiError) {
+    const extra = e.status === 401 ? " (admin token invalid or expired)" : e.status === 403 ? " (token does not have permission for this operation)" : e.status === 404 ? " (not found)" : e.status === 429 ? " (rate limited \u2014 retry later)" : "";
+    const reqId = e.requestId ? ` [requestId: ${e.requestId}]` : "";
+    return mkErr5(maskText(`${context}: [${e.status}] ${e.message}${extra}${reqId}`));
+  }
+  return mkErr5(maskText(`${context}: ${String(e)}`));
+}
+function adminOpts(opts) {
+  return {
+    apiKey: opts.adminToken,
+    baseUrl: opts.baseUrl,
+    noEnvFallback: true,
+    fetch: opts.fetch
+  };
+}
+function adminWriteOpts(opts) {
+  return { ...adminOpts(opts), maxRetries: 1 };
+}
+async function adminGet(path5, opts) {
+  return request("GET", path5, void 0, adminOpts(opts));
+}
+async function adminPost(path5, body, opts) {
+  return request("POST", path5, body, adminWriteOpts(opts));
+}
+function isAdminPath(path5) {
+  if (!path5.startsWith("/")) return false;
+  try {
+    const { origin, pathname } = new URL(path5, "https://haszno.invalid");
+    return origin === "https://haszno.invalid" && /^\/api\/(?:support\/)?admin\//.test(pathname);
+  } catch {
+    return false;
+  }
+}
+function requireConfirm2(confirm, description2) {
+  if (confirm === true) return null;
+  return mkErr5(
+    `Confirmation required. This action would: ${description2}
+Pass confirm: true to proceed.`
+  );
+}
+function qs(params) {
+  const parts = Object.entries(params).filter(([, v]) => v !== void 0 && v !== false && v !== "").map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
+  return parts.length ? "?" + parts.join("&") : "";
+}
+async function fetchAdminWhoami(opts) {
+  try {
+    return await request("GET", `${ADMIN_BASE}/whoami`, void 0, {
+      ...adminOpts(opts),
+      timeoutMs: 5e3,
+      maxRetries: 1
+    });
+  } catch (e) {
+    if (e instanceof HasznoApiError && e.status === 401) {
+      process.stderr.write(
+        `haszno-mcp: admin token ${maskToken(opts.adminToken)} failed whoami (401) \u2014 admin tools will NOT be registered
+`
+      );
+      return null;
+    }
+    process.stderr.write(
+      `haszno-mcp: admin whoami check failed (${maskText((e instanceof Error ? e.message : String(e)).replaceAll(opts.adminToken, maskToken(opts.adminToken)))}) \u2014 admin tools will NOT be registered
+`
+    );
+    return null;
+  }
+}
+function registerAdminTools(server, opts, whoami) {
+  const isReadOnly = !!(whoami.readOnly || whoami.scope === "admin:read");
+  server.registerTool(
+    "haszno_admin_whoami",
+    {
+      title: "Admin identity check",
+      description: "Returns the identity and permission scope of the active admin token. Team-internal: do not share with shop users.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true }
+    },
+    async () => {
+      try {
+        const data = await adminGet(`${ADMIN_BASE}/whoami`, opts);
+        return json6(data);
+      } catch (e) {
+        return mapError(e, "admin_whoami");
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_admin_summary",
+    {
+      title: "Visit summary",
+      description: "Team-internal visit analytics summary: visits grouped by audience verdict (sure human, human, suspect, unknown, agent, team). Do not share with shop users.",
+      inputSchema: {
+        days: z19.number().int().min(1).max(365).optional().describe("Look-back window in days (default: server default, typically 30).")
+      },
+      annotations: { readOnlyHint: true }
+    },
+    async ({ days }) => {
+      try {
+        const data = await adminGet(`${ADMIN_BASE}/visits/summary${qs({ days })}`, opts);
+        return json6(data);
+      } catch (e) {
+        return mapError(e, "admin_summary");
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_admin_visits",
+    {
+      title: "Visit list",
+      description: "Team-internal detailed visit log. Supports filtering by audience type, minimum human score, free-text query, and pagination. Do not share with shop users.",
+      inputSchema: {
+        days: z19.number().int().min(1).max(365).optional().describe("Look-back window in days."),
+        who: z19.enum(["user", "visitor", "agent", "human", "team", "noteam", "errors"]).optional().describe("Filter by audience type."),
+        min: z19.number().int().min(0).max(100).optional().describe("Minimum human-probability score (0\u2013100)."),
+        team: z19.boolean().optional().describe("When true, include team visits."),
+        q: z19.string().optional().describe("Free-text search."),
+        limit: z19.number().int().min(1).max(200).optional().describe("Maximum rows to return."),
+        before: z19.string().optional().describe("ISO datetime \u2014 return visits before this timestamp (pagination cursor)."),
+        steps: z19.boolean().optional().describe("Include per-visit page/click trail.")
+      },
+      annotations: { readOnlyHint: true }
+    },
+    async ({ days, who, min, team, q, limit, before, steps }) => {
+      try {
+        const data = await adminGet(
+          `${ADMIN_BASE}/visits${qs({ days, who, min, team: team ? 1 : void 0, q, limit, before, steps: steps ? 1 : void 0 })}`,
+          opts
+        );
+        return json6(data);
+      } catch (e) {
+        return mapError(e, "admin_visits");
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_admin_insights",
+    {
+      title: "Site insights",
+      description: 'Team-internal analytics: pages, geography, paths, bots (the console Statistics view). Use section to drill into one part (e.g. "pages", "geo"). Do not share with shop users.',
+      inputSchema: {
+        days: z19.number().int().min(1).max(365).optional().describe("Look-back window in days."),
+        section: z19.string().optional().describe('Dot-separated path to a sub-section of the response (e.g. "pages").')
+      },
+      annotations: { readOnlyHint: true }
+    },
+    async ({ days, section }) => {
+      try {
+        const data = await adminGet(`${ADMIN_BASE}/insights${qs({ days })}`, opts);
+        const result = section ? pickSection(data, section) : data;
+        return json6(result);
+      } catch (e) {
+        return mapError(e, "admin_insights");
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_admin_errors",
+    {
+      title: "Error log",
+      description: "Team-internal recorded errors grouped by failure type. Use section to drill into one part. Do not share with shop users.",
+      inputSchema: {
+        days: z19.number().int().min(1).max(365).optional().describe("Look-back window in days."),
+        section: z19.string().optional().describe("Dot-separated path to a sub-section of the response.")
+      },
+      annotations: { readOnlyHint: true }
+    },
+    async ({ days, section }) => {
+      try {
+        const data = await adminGet(`${ADMIN_BASE}/errors${qs({ days })}`, opts);
+        const result = section ? pickSection(data, section) : data;
+        return json6(result);
+      } catch (e) {
+        return mapError(e, "admin_errors");
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_admin_activity",
+    {
+      title: "Activity log",
+      description: "Team-internal latest activity events (audit log). Do not share with shop users.",
+      inputSchema: {
+        limit: z19.number().int().min(1).max(200).optional().describe("Maximum events to return (default: server default).")
+      },
+      annotations: { readOnlyHint: true }
+    },
+    async ({ limit }) => {
+      try {
+        const data = await adminGet(`${ADMIN_BASE}/activity${qs({ limit })}`, opts);
+        return json6(data);
+      } catch (e) {
+        return mapError(e, "admin_activity");
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_admin_team",
+    {
+      title: "Team accounts",
+      description: "Team-internal list of admin accounts and their status. Do not share with shop users.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true }
+    },
+    async () => {
+      try {
+        const data = await adminGet(`${ADMIN_BASE}/team`, opts);
+        return json6(data);
+      } catch (e) {
+        return mapError(e, "admin_team");
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_admin_conversations",
+    {
+      title: "Support conversations list",
+      description: "Team-internal support inbox. Optionally filter by status. Do not share with shop users.",
+      inputSchema: {
+        status: z19.enum(["open", "closed", "pending", "resolved"]).optional().describe("Filter by conversation status.")
+      },
+      annotations: { readOnlyHint: true }
+    },
+    async ({ status }) => {
+      try {
+        const data = await adminGet(`${ADMIN_BASE}/conversations${qs({ status })}`, opts);
+        return json6(data);
+      } catch (e) {
+        return mapError(e, "admin_conversations");
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_admin_conversation",
+    {
+      title: "Support conversation detail",
+      description: "Team-internal full conversation with messages by ID. Do not share with shop users.",
+      inputSchema: {
+        id: z19.string().min(1).describe("Conversation ID (from haszno_admin_conversations).")
+      },
+      annotations: { readOnlyHint: true }
+    },
+    async ({ id }) => {
+      try {
+        const data = await adminGet(`${ADMIN_BASE}/conversations/${encodeURIComponent(id)}`, opts);
+        return json6(data);
+      } catch (e) {
+        return mapError(e, "admin_conversation");
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_admin_get",
+    {
+      title: "Generic admin GET",
+      description: "Perform an arbitrary GET request to an admin API path. Path must start with /api/support/admin/ or /api/admin/. Team-internal: do not share with shop users.",
+      inputSchema: {
+        path: z19.string().min(1).describe("API path \u2014 must start with /api/support/admin/ or /api/admin/."),
+        section: z19.string().optional().describe("Dot-separated path to a sub-section of the response.")
+      },
+      annotations: { readOnlyHint: true }
+    },
+    async ({ path: apiPath, section }) => {
+      if (!isAdminPath(apiPath)) {
+        return mkErr5(
+          `admin_get: path must start with /api/support/admin/ or /api/admin/. Got: ${apiPath}`
+        );
+      }
+      try {
+        const data = await adminGet(apiPath, opts);
+        const result = section ? pickSection(data, section) : data;
+        return json6(result);
+      } catch (e) {
+        return mapError(e, "admin_get");
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_admin_jobs",
+    {
+      title: "Background job list",
+      description: "Team-internal list of available background jobs (slug, path, description). Use haszno_admin_run_job to trigger one. Do not share with shop users.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true }
+    },
+    async () => {
+      try {
+        const data = await adminGet(`${ADMIN_BASE}/jobs`, opts);
+        return json6(data);
+      } catch (e) {
+        return mapError(e, "admin_jobs");
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_admin_deploy_status",
+    {
+      title: "Deployment status",
+      description: "Team-internal release status: live deployment, recent deployments and the latest release requests. Do not share with shop users.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true }
+    },
+    async () => {
+      try {
+        const data = await adminGet(`${ADMIN_BASE}/deploy/status`, opts);
+        return json6(data);
+      } catch (e) {
+        return mapError(e, "admin_deploy_status");
+      }
+    }
+  );
+  if (!isReadOnly) {
+    server.registerTool(
+      "haszno_admin_run_job",
+      {
+        title: "Run background job",
+        description: "Team-internal: trigger a background job by slug. Get the slug from haszno_admin_jobs. Requires confirm: true. Do not share with shop users.",
+        inputSchema: {
+          slug: z19.string().min(1).describe("Job slug (from haszno_admin_jobs)."),
+          confirm: z19.boolean().optional().describe("Must be true to proceed.")
+        },
+        annotations: { destructiveHint: true }
+      },
+      async ({ slug, confirm }) => {
+        const gate = requireConfirm2(confirm, `run background job "${slug}"`);
+        if (gate) return gate;
+        try {
+          const data = await adminPost(`${ADMIN_BASE}/jobs/${encodeURIComponent(slug)}/run`, {}, opts);
+          return json6(data);
+        } catch (e) {
+          return mapError(e, "admin_run_job");
+        }
+      }
+    );
+    server.registerTool(
+      "haszno_admin_deploy",
+      {
+        title: "Request a release",
+        description: "Team-internal: queue a production release of main. The owner machine release timer picks it up within about 5 minutes, builds locally, deploys and runs smoke checks (no Vercel build). Only release admins (HASZNO_RELEASE_ADMINS) may call it; repeated requests return the pending one. Requires confirm: true. Do not share with shop users.",
+        inputSchema: {
+          ref: z19.literal("main").default("main").describe('Only "main" is released.'),
+          confirm: z19.boolean().optional().describe("Must be true to proceed.")
+        },
+        annotations: { destructiveHint: true }
+      },
+      async ({ ref, confirm }) => {
+        const gate = requireConfirm2(confirm, `deploy ref "${ref ?? "main"}"`);
+        if (gate) return gate;
+        try {
+          const data = await adminPost(`${ADMIN_BASE}/deploy`, { ref: ref ?? "main" }, opts);
+          return json6(data);
+        } catch (e) {
+          return mapError(e, "admin_deploy");
+        }
+      }
+    );
+    server.registerTool(
+      "haszno_admin_request",
+      {
+        title: "Generic admin write request",
+        description: "Team-internal: perform an arbitrary write (POST/PUT/PATCH/DELETE) to an admin API path. Path must start with /api/support/admin/ or /api/admin/. Requires confirm: true. Do not share with shop users.",
+        inputSchema: {
+          method: z19.enum(["POST", "PUT", "PATCH", "DELETE"]).describe("HTTP method."),
+          path: z19.string().min(1).describe("API path \u2014 must start with /api/support/admin/ or /api/admin/."),
+          body: z19.record(z19.string(), z19.unknown()).optional().describe("Request body (JSON object)."),
+          confirm: z19.boolean().optional().describe("Must be true to proceed.")
+        },
+        annotations: { destructiveHint: true }
+      },
+      async ({ method, path: apiPath, body, confirm }) => {
+        if (!isAdminPath(apiPath)) {
+          return mkErr5(
+            `admin_request: path must start with /api/support/admin/ or /api/admin/. Got: ${apiPath}`
+          );
+        }
+        const gate = requireConfirm2(confirm, `${method} ${apiPath}`);
+        if (gate) return gate;
+        try {
+          const data = await request(method, apiPath, body ?? {}, adminWriteOpts(opts));
+          return json6(data);
+        } catch (e) {
+          return mapError(e, "admin_request");
+        }
+      }
+    );
+  }
+}
+function pickSection(value, path5) {
+  let v = value;
+  for (const key of path5.split(".")) {
+    if (v === null || typeof v !== "object" || !(key in v)) {
+      const available = v && typeof v === "object" ? Object.keys(v).join(", ") : "(not an object)";
+      throw new Error(`section "${path5}": no key "${key}"; available: ${available}`);
+    }
+    v = v[key];
+  }
+  return v;
+}
+
+// src/tools/repos.ts
+import { z as z20 } from "zod";
 var REPO_MERGE_POLICY = "A pull requestet kiz\xE1r\xF3lag ember vonhatja \xF6ssze a GitHubon.";
-var repoId = z19.number().int().positive().describe("A Haszn\xF3n bek\xF6t\xF6tt k\xF3dt\xE1r azonos\xEDt\xF3ja.");
-var changeId = z19.number().int().positive().describe("A Haszno-m\xF3dos\xEDt\xE1s azonos\xEDt\xF3ja.");
-var branch = z19.string().trim().regex(/^[A-Za-z0-9._\/-]{1,120}$/).refine((value) => !value.includes(".."), "\xC9rv\xE9nytelen \xE1gn\xE9v");
-var path3 = z19.string().min(1).max(400).refine(
+var repoId = z20.number().int().positive().describe("A Haszn\xF3n bek\xF6t\xF6tt k\xF3dt\xE1r azonos\xEDt\xF3ja.");
+var changeId = z20.number().int().positive().describe("A Haszno-m\xF3dos\xEDt\xE1s azonos\xEDt\xF3ja.");
+var branch = z20.string().trim().regex(/^[A-Za-z0-9._\/-]{1,120}$/).refine((value) => !value.includes(".."), "\xC9rv\xE9nytelen \xE1gn\xE9v");
+var path3 = z20.string().min(1).max(400).refine(
   (value) => value === value.trim() && !value.includes("\\") && !value.includes("\0") && value.split("/").every((part) => part !== "" && part !== "." && part !== ".."),
   "\xC9rv\xE9nytelen f\xE1jl\xFAtvonal"
 );
@@ -6093,9 +6521,9 @@ var writePath = path3.refine(
   "Ezt a f\xE1jlt az \xFCgyn\xF6k nem m\xF3dos\xEDthatja"
 );
 var splitChange = "Bontsd a m\xF3dos\xEDt\xE1st t\xF6bb commitra.";
-var files = z19.array(z19.union([
-  z19.strictObject({ path: writePath, content: z19.string() }),
-  z19.strictObject({ path: writePath, delete: z19.literal(true) })
+var files = z20.array(z20.union([
+  z20.strictObject({ path: writePath, content: z20.string() }),
+  z20.strictObject({ path: writePath, delete: z20.literal(true) })
 ])).min(1).max(50).refine((items) => new Set(items.map((item) => item.path)).size === items.length, "Egy f\xE1jl csak egyszer szerepelhet").refine(
   (items) => items.every((item) => !("content" in item) || Buffer.byteLength(item.content) <= 1e6),
   `Egy f\xE1jl legfeljebb 1 000 000 b\xE1jt lehet UTF-8 k\xF3dol\xE1ssal. ${splitChange}`
@@ -6103,12 +6531,12 @@ var files = z19.array(z19.union([
   (items) => items.reduce((size, item) => size + ("content" in item ? Buffer.byteLength(item.content) : 0), 0) <= 3e6,
   `A f\xE1jlok \xF6sszesen legfeljebb 3 000 000 b\xE1jtot tehetnek ki UTF-8 k\xF3dol\xE1ssal. ${splitChange}`
 ).describe("Add meg a teljes \xFAj f\xE1jltartalmat a content mez\u0151ben, t\xF6rl\xE9shez pedig a delete mez\u0151 legyen true.");
-var message = z19.string().trim().min(3).max(500);
+var message = z20.string().trim().min(3).max(500);
 var readOnly = { readOnlyHint: true, openWorldHint: true };
 var write = { readOnlyHint: false, idempotentHint: false, openWorldHint: true };
 var checkBeforeRetry = "Id\u0151t\xFAll\xE9p\xE9s ut\xE1n ellen\u0151rizd a m\xF3dos\xEDt\xE1s \xE1llapot\xE1t a haszno_repo_list_changes eszk\xF6zzel, miel\u0151tt \xFAjrapr\xF3b\xE1lod.";
 var description = (text) => `${text} ${REPO_MERGE_POLICY}`;
-var json6 = (value) => ({
+var json7 = (value) => ({
   content: [{ type: "text", text: JSON.stringify(value, null, 2) }]
 });
 function validateCommitBody(body) {
@@ -6123,37 +6551,37 @@ function registerRepoTools(server, client) {
     description: description("Felsorolja a bolthoz kapcsolt GitHub-k\xF3dt\xE1rakat \xE9s a kapcsolat \xE1llapot\xE1t."),
     annotations: readOnly,
     inputSchema: {}
-  }, async () => json6(await client.repos.list()));
+  }, async () => json7(await client.repos.list()));
   server.registerTool("haszno_repo_tree", {
     title: "K\xF3dt\xE1r f\xE1jlf\xE1ja",
     description: description("List\xE1zza a k\xF3dt\xE1r f\xE1jljait \xE9s mapp\xE1it a megadott \xE1gon, illetve mapp\xE1ban, ha megadod."),
     annotations: readOnly,
     inputSchema: { repoId, ref: branch.optional(), path: path3.optional() }
-  }, async ({ repoId: repoId2, ...params }) => json6(await client.repos.tree(repoId2, params)));
+  }, async ({ repoId: repoId2, ...params }) => json7(await client.repos.tree(repoId2, params)));
   server.registerTool("haszno_repo_read_file", {
     title: "F\xE1jl olvas\xE1sa a k\xF3dt\xE1rb\xF3l",
     description: description("Visszaadja a f\xE1jl tartalm\xE1t, \xE9s jelzi, ha a m\xE9retkorl\xE1t miatt csonkolta."),
     annotations: readOnly,
     inputSchema: { repoId, path: path3, ref: branch.optional() }
-  }, async ({ repoId: repoId2, ...params }) => json6(await client.repos.readFile(repoId2, params)));
+  }, async ({ repoId: repoId2, ...params }) => json7(await client.repos.readFile(repoId2, params)));
   server.registerTool("haszno_repo_search", {
     title: "Keres\xE9s a k\xF3dban",
     description: description("Keres a megadott k\xF3dt\xE1r k\xF3dj\xE1ban, \xE9s visszaadja a tal\xE1latok el\xE9r\xE9si \xFAtj\xE1t."),
     annotations: readOnly,
-    inputSchema: { repoId, q: z19.string().trim().min(2).max(200).describe("Keres\u0151kifejez\xE9s.") }
-  }, async ({ repoId: repoId2, q }) => json6(await client.repos.search(repoId2, q)));
+    inputSchema: { repoId, q: z20.string().trim().min(2).max(200).describe("Keres\u0151kifejez\xE9s.") }
+  }, async ({ repoId: repoId2, q }) => json7(await client.repos.search(repoId2, q)));
   server.registerTool("haszno_repo_list_runs", {
     title: "GitHub Actions-fut\xE1sok list\xE1z\xE1sa",
     description: description("List\xE1zza a k\xF3dt\xE1r GitHub Actions-fut\xE1sait \xE9s az eredm\xE9ny\xFCket."),
     annotations: readOnly,
     inputSchema: { repoId }
-  }, async ({ repoId: repoId2 }) => json6(await client.repos.listRuns(repoId2)));
+  }, async ({ repoId: repoId2 }) => json7(await client.repos.listRuns(repoId2)));
   server.registerTool("haszno_repo_list_changes", {
     title: "V\xE1ltoztat\xE1si javaslatok list\xE1z\xE1sa",
     description: description("List\xE1zza a Haszn\xF3n kereszt\xFCl nyitott pull requesteket \xE9s az \xE1llapotukat."),
     annotations: readOnly,
     inputSchema: { repoId }
-  }, async ({ repoId: repoId2 }) => json6(await client.repos.listChanges(repoId2)));
+  }, async ({ repoId: repoId2 }) => json7(await client.repos.listChanges(repoId2)));
   server.registerTool("haszno_repo_get_change", {
     title: "V\xE1ltoztat\xE1si javaslat r\xE9szletei",
     description: description("Megmutatja a pull request \xE1llapot\xE1t, az ellen\u0151rz\xE9seket, a hozz\xE1sz\xF3l\xE1sokat \xE9s az \xE9rintett f\xE1jlokat."),
@@ -6161,7 +6589,7 @@ function registerRepoTools(server, client) {
     inputSchema: { repoId, changeId }
   }, async ({ repoId: repoId2, changeId: changeId2 }) => {
     const change = await client.repos.getChange(repoId2, changeId2);
-    const result = json6(change);
+    const result = json7(change);
     if (change.checksUnavailable) {
       result.content.push({ type: "text", text: "A GitHub-ellen\u0151rz\xE9sek nem \xE9rhet\u0151k el." });
     }
@@ -6175,27 +6603,27 @@ function registerRepoTools(server, client) {
     annotations: write,
     inputSchema: {
       repoId,
-      title: z19.string().trim().min(3).max(200),
-      body: z19.string().trim().max(2e4).optional(),
+      title: z20.string().trim().min(3).max(200),
+      body: z20.string().trim().max(2e4).optional(),
       branch: branch.optional().describe("\xC1gn\xE9v ut\xF3tagja. A Haszno adja hozz\xE1 a haszno/ el\u0151tagot \xE9s az egyedi azonos\xEDt\xF3t."),
       baseBranch: branch.optional().describe("C\xE9l\xE1g. Alap\xE9rtelmez\xE9sben a k\xF3dt\xE1r alap\xE9rtelmezett \xE1ga."),
       commitMessage: message.optional(),
-      draft: z19.boolean().optional(),
+      draft: z20.boolean().optional(),
       files
     }
-  }, async ({ repoId: repoId2, ...body }) => json6(await client.repos.proposeChange(repoId2, validateCommitBody(body))));
+  }, async ({ repoId: repoId2, ...body }) => json7(await client.repos.proposeChange(repoId2, validateCommitBody(body))));
   server.registerTool("haszno_repo_add_commit", {
     title: "\xDAj commit a v\xE1ltoztat\xE1si javaslathoz",
     description: description(`Commitot ad a nyitott pull request haszno/ el\u0151tag\xFA \xE1g\xE1hoz. ${checkBeforeRetry}`),
     annotations: write,
     inputSchema: { repoId, changeId, message, files }
-  }, async ({ repoId: repoId2, changeId: changeId2, ...body }) => json6(await client.repos.addCommit(repoId2, changeId2, validateCommitBody(body))));
+  }, async ({ repoId: repoId2, changeId: changeId2, ...body }) => json7(await client.repos.addCommit(repoId2, changeId2, validateCommitBody(body))));
   server.registerTool("haszno_repo_comment", {
     title: "Hozz\xE1sz\xF3l\xE1s a pull requesthez",
     description: description("Hozz\xE1sz\xF3l\xE1st k\xFCld a Haszn\xF3n kereszt\xFCl nyitott pull requesthez."),
     annotations: { ...write, destructiveHint: false },
-    inputSchema: { repoId, changeId, body: z19.string().trim().min(1).max(2e4) }
-  }, async ({ repoId: repoId2, changeId: changeId2, body }) => json6(await client.repos.comment(repoId2, changeId2, { body })));
+    inputSchema: { repoId, changeId, body: z20.string().trim().min(1).max(2e4) }
+  }, async ({ repoId: repoId2, changeId: changeId2, body }) => json7(await client.repos.comment(repoId2, changeId2, { body })));
   server.registerTool("haszno_repo_skill", {
     title: "\xDAtmutat\xF3 a k\xF3dt\xE1rak haszn\xE1lat\xE1hoz",
     description: description("Bemutatja a k\xF3dolvas\xE1st, a v\xE1ltoztat\xE1si javaslat elk\xE9sz\xEDt\xE9s\xE9t \xE9s a pull request \xE1tad\xE1s\xE1t."),
@@ -6216,13 +6644,13 @@ function registerRepoTools(server, client) {
 }
 
 // src/tools/capabilities.ts
-import { z as z20 } from "zod";
+import { z as z21 } from "zod";
 function registerCapabilityTools(server, httpOpts) {
   server.registerTool("haszno_capabilities", {
     description: "Find up to five Haszno marketplace operations by Hungarian or English task. Returns scope, risk, and MCP/CLI choices without running them. With no query, show API versions (limit is ignored).",
     inputSchema: {
-      query: z20.string().trim().min(1).max(160).optional(),
-      limit: z20.number().int().min(1).max(5).optional()
+      query: z21.string().trim().min(1).max(160).optional(),
+      limit: z21.number().int().min(1).max(5).optional()
     },
     annotations: { readOnlyHint: true, destructiveHint: false }
   }, async ({ query, limit }) => {
@@ -6271,11 +6699,16 @@ async function main() {
     if (!basicAuth) basicAuth = config.basicAuth;
     if (!apiUrl) apiUrl = config.apiUrl;
   }
+  const { adminToken, baseUrl: adminBaseUrl } = resolveAdminConnection(
+    { adminToken: process.env["HASZNO_ADMIN_TOKEN"], apiUrl: envApiUrl },
+    readHasznoConfig(),
+    apiUrl
+  );
   const httpOpts = { apiKey, basicAuth, baseUrl: apiUrl };
   const client = createClient(httpOpts);
   const server = new McpServer({
     name: "haszno",
-    version: "0.7.0"
+    version: "0.8.0"
   });
   patchForToolContext(server);
   const credMode = apiKey && apiKey.startsWith("haszno_") ? "shopToken" : apiKey ? "legacyKey" : basicAuth ? "basic" : "unauthenticated";
@@ -6352,6 +6785,18 @@ async function main() {
   registerModulesTools(server, client);
   registerBookingTools(server, client);
   registerRepoTools(server, client);
+  if (adminToken && isAdminToken(adminToken)) {
+    const adminOpts2 = { adminToken, baseUrl: adminBaseUrl };
+    const whoami = await fetchAdminWhoami(adminOpts2);
+    if (whoami) {
+      registerAdminTools(server, adminOpts2, whoami);
+    }
+  } else if (adminToken) {
+    process.stderr.write(
+      `haszno-mcp: HASZNO_ADMIN_TOKEN is set but does not start with "${ADMIN_TOKEN_PREFIX}" \u2014 admin tools NOT registered
+`
+    );
+  }
   registerUiResources(server);
   const transport = new StdioServerTransport();
   await server.connect(transport);
