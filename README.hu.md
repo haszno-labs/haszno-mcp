@@ -6,6 +6,8 @@
 
 A szerver stdio transzporton fut, és hozzáférést ad a Haszno árazási platformhoz: termékek, árajánlatok, automatikák, megrendelések, partnerkatakógus és termékötletek.
 
+[**Haszno Intelligence**](https://haszno.com/hu/adat-api) · A Haszno Adat-API katalógusában piaci árakat, ártörténetet, keresési trendeket és domainadatokat találsz.
+
 ---
 
 ## Kapcsolódó repók
@@ -114,13 +116,25 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 ## Eszközök (tool-ok)
 
 ### Fiók (`haszno_account_*`)
-- `haszno_ping` — kapcsolat ellenőrzése
+- `haszno_account_doctor` — először az API elérhetőségét, majd a hitelesítést ellenőrzi. Nem ír ki fiókadatokat vagy nyers hibákat. Sikertelen állapotellenőrzésnél kihagyja a hitelesítést, a 401 és 403 hibához külön útmutatást ad.
+- `haszno_ping` — kapcsolat ellenőrzése a nyilvános API-val; a hitelesítéshez és a token jogosultságának ellenőrzéséhez használd a `haszno_account_whoami` eszközt
 - `haszno_account_get_settings` — árszabályok lekérése
 - `haszno_account_update_settings` — árszabályok frissítése
 - `haszno_account_get_stats` — bolt összefoglalója
 - `haszno_account_get_impact` — haszon-mérő (N nap)
 - `haszno_account_list_suppliers` — saját beszállítók listája
 - `haszno_account_configure` — API hitelesítés mentése
+
+### Modulok (`haszno_modules_*`)
+
+A Haszno app menüje a bekapcsolt modulokat követi: amit az agent bekapcsol, annak a menüje azonnal megjelenik.
+
+| Eszköz | Mit csinál |
+|---|---|
+| `haszno_modules_manifest` | Minden modul: be van-e kapcsolva, milyen oldalakat ad a menühöz, és milyen CLI-paranccsal / MCP-eszközzel szerkeszthető |
+| `haszno_modules_enable` | Bekapcsolás (ingyenes és próbaidős modul azonnal; fizetős modulnál fizetési link, `on: false`) |
+| `haszno_modules_disable` | Kikapcsolás (`confirm: true`); kifizetett időszak a végéig fut |
+| `haszno_modules_list_prices` / `_list_my` / `_activate` / `_cancel` / `_resume` | Árlista és előfizetés-kezelés |
 
 ### Partnerkatakógus (`haszno_catalog_*`)
 - `haszno_catalog_list_categories` — kategóriák

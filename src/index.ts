@@ -39,6 +39,8 @@ import { registerShopTools } from './tools/shop.js'
 import { registerModulesTools } from './tools/modules.js'
 import { registerBookingTools } from './tools/booking.js'
 import { registerAdminTools, fetchAdminWhoami, isAdminToken, ADMIN_TOKEN_PREFIX } from './tools/admin.js'
+import { registerRepoTools, REPO_MERGE_POLICY } from './tools/repos.js'
+import { registerCapabilityTools } from './tools/capabilities.js'
 
 /** Read flat config from ~/.config/haszno/config.json with ~/.config/arfutar fallback. */
 function readHasznoConfig(): { apiUrl?: string; apiKey?: string; basicAuth?: string; adminToken?: string } {
@@ -115,22 +117,25 @@ async function main() {
     apiPrefix: '/api/v1',
     toolsAvailable: credMode === 'shopToken'
       ? {
-          identity: ['haszno_account_whoami', 'haszno_ping'],
+          identity: ['haszno_account_doctor', 'haszno_account_whoami', 'haszno_ping'],
           products: ['haszno_products_list'],
           proposals: ['haszno_proposals_list', 'haszno_proposals_propose', 'haszno_proposals_market'],
           orders: ['haszno_orders_list', 'haszno_orders_get'],
           shop: ['haszno_shop_*'],
           booking: ['haszno_booking_*'],
+          repos: ['haszno_repo_*'],
           notes: [
             'haszno_proposals_approve / reject / rollback are NOT available — requires human session',
             'haszno_auth_revoke_token revokes this token (irreversible)',
             'Write tools need a write-scope token; check tokenScope in haszno_account_whoami',
+            REPO_MERGE_POLICY,
           ],
         }
       : {
           all: 'All tools available based on server configuration',
+          repos: ['haszno_repo_skill'],
           notes: [
-            'Legacy key / Basic: all tool namespaces work',
+            'A kódtárak API-műveleteihez Haszno bolt-token kell.',
             'Per-shop Bearer (haszno_) is the preferred credential for external agents',
           ],
         },
@@ -182,8 +187,10 @@ async function main() {
   registerBlogTools(server, client)
   registerManagerTools(server, client)
   registerShopTools(server, httpOpts)
+  registerCapabilityTools(server, httpOpts)
   registerModulesTools(server, client)
   registerBookingTools(server, client)
+  registerRepoTools(server, client)
 
   // ── Admin tools — only when a valid admin token is configured ─────────────
   // Admin token must start with "haszno_adm_".  A startup whoami call confirms

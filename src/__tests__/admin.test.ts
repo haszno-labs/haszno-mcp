@@ -373,6 +373,11 @@ describe('path guard — haszno_admin_get', () => {
     expect(isError).toBe(true)
     expect(text).toContain('/api/support/admin/')
   })
+
+  it.each(['/api/admin/../v1/products', '/api/support/admin/%2e%2e/%2E%2e/v1/products', '/api/admin\\..\\v1', '//evil.hu/api/admin/x'])(
+    'rejects a path that leaves the admin base: %s', async (path) => {
+      expect((await call(getToolCb, 'haszno_admin_get', { path })).isError).toBe(true)
+    })
 })
 
 describe('path guard — haszno_admin_request', () => {

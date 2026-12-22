@@ -564,17 +564,52 @@ export interface ModulePriceList {
 
 export type ModuleSubscriptionStatus = 'pending' | 'active' | 'cancelled' | 'ended'
 
+/** One row of GET /api/shop/modules/my (api/src/billing/modules.ts listShopModules). */
 export interface ModuleSubscription {
   moduleId: string
-  status: ModuleSubscriptionStatus
-  activatedAt: string | null
-  expiresAt: string | null
+  status: ModuleSubscriptionStatus | 'none' | 'trial'
+  billable: boolean
+  priceHuf: number
+  paidThroughAt: string | null
   cancelledAt: string | null
+  /** The module's menu is shown in the Haszno app. */
+  inWorkspace: boolean
 }
 
 export interface ShopModuleList {
-  isOwner: boolean
-  modules: ModuleSubscription[]
+  items: ModuleSubscription[]
+  monthlyTotalHuf: number
+  trialEndsAt?: string | null
+}
+
+/** GET /api/agent/modules — one module with its live state and how an agent edits it. */
+export interface AgentModule {
+  id: string
+  label: string
+  summary: string
+  /** Menu pages that appear in the Haszno app while the module is on. */
+  menu: { path: string; label: string }[]
+  home: string
+  edit: { cli: string[]; mcpTools: string[]; api: string[]; firstSteps: string[] }
+  on: boolean
+  subscription: { status: string; billable: boolean; priceHuf: number; paidThroughAt: string | null } | null
+}
+
+export interface AgentModulesView {
+  workspace: { mode: 'demo' | 'production'; modulesChosen: boolean; modules: string[] }
+  trialEndsAt: string | null
+  modules: AgentModule[]
+  nextStep: string
+}
+
+export interface AgentModuleSwitchResult {
+  moduleId: string
+  status: string
+  on: boolean
+  message: string
+  checkout?: { redirectUrl: string; orderRef: string; provider: string; amountHuf: number } | null
+  manifest?: Omit<AgentModule, 'on' | 'subscription'>
+  nextStep?: string | null
 }
 
 export interface ModuleActivateResult {
@@ -590,3 +625,67 @@ export interface ModuleActivateResult {
     amountHuf: number
   } | null
 }
+
+// Wire types for /api/agent/repos.
+export type CodeRepo = {
+  id: number
+  fullName: string
+  role: 'storefront' | 'backend' | 'other'
+  defaultBranch: string
+  mergeDeploys: boolean
+  note: string
+  htmlUrl: string
+  createdAt: string
+}
+
+export type ReposOverview = {
+  githubConnected: boolean
+  githubLogin: string | null
+  repos: CodeRepo[]
+  policy: string
+}
+
+export type RepoTree = {
+  ref: string
+  truncated: boolean
+  entries: { path: string; type: 'file' | 'dir'; size: number | null }[]
+}
+
+export type RepoFile = { path: string; ref: string; sha: string; size: number; content: string; truncated: boolean }
+export type RepoSearchResult = { items: { path: string; htmlUrl: string }[]; total: number }
+export type RepoRuns = {
+  runs: { id: number; name: string; branch: string; status: string; conclusion: string | null; htmlUrl: string; createdAt: string }[]
+}
+
+export type RepoChange = {
+  id: number
+  repoId: number
+  branch: string
+  baseBranch: string
+  prNumber: number
+  prUrl: string
+  title: string
+  status: 'open' | 'merged' | 'closed'
+  createdAt: string
+  updatedAt: string
+}
+
+export type RepoChangeDetail = RepoChange & {
+  mergeable: boolean | null
+  checks: { name: string; status: string; conclusion: string | null }[]
+  checksUnavailable?: boolean
+  comments: { author: string; body: string; createdAt: string }[]
+  files: { path: string; status: string; additions: number; deletions: number }[]
+}
+
+export type FileChange = { path: string; content: string } | { path: string; delete: true }
+export type ProposeChangeInput = {
+  title: string
+  body?: string
+  branch?: string
+  baseBranch?: string
+  commitMessage?: string
+  draft?: boolean
+  files: FileChange[]
+}
+export type AddCommitInput = { message: string; files: FileChange[] }

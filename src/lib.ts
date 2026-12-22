@@ -35,8 +35,10 @@
  */
 export { registerShopTools } from './tools/shop.js'
 export { registerJobTools } from './tools/jobs.js'
+export { registerExternalJobTools } from './tools/external-jobs.js'
 export { registerModulesTools } from './tools/modules.js'
 export { registerBookingTools } from './tools/booking.js'
+export { registerRepoTools } from './tools/repos.js'
 export { createClient } from './client/index.js'
 export { patchForToolContext } from './client/tool-context.js'
 export type { HttpOptions } from './client/http.js'

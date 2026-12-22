@@ -110,6 +110,17 @@ async function adminPost<T>(path: string, body: unknown, opts: AdminHttpOptions)
   return request<T>('POST', path, body, adminOpts(opts))
 }
 
+/** True for paths that still point under an admin base after the URL parser resolved "..", "%2e%2e" and "\\". */
+function isAdminPath(path: string): boolean {
+  if (!path.startsWith('/')) return false
+  try {
+    const { origin, pathname } = new URL(path, 'https://haszno.invalid')
+    return origin === 'https://haszno.invalid' && /^\/api\/(?:support\/)?admin\//.test(pathname)
+  } catch {
+    return false
+  }
+}
+
 /** Confirm-gate: returns an error result if `confirm` is not true. */
 function requireConfirm(
   confirm: boolean | undefined,
@@ -435,7 +446,7 @@ export function registerAdminTools(
       annotations: { readOnlyHint: true },
     },
     async ({ path: apiPath, section }) => {
-      if (!apiPath.startsWith('/api/support/admin/') && !apiPath.startsWith('/api/admin/')) {
+      if (!isAdminPath(apiPath)) {
         return mkErr(
           'admin_get: path must start with /api/support/admin/ or /api/admin/. ' +
           `Got: ${apiPath}`,
@@ -585,7 +596,7 @@ export function registerAdminTools(
         annotations: { destructiveHint: true },
       },
       async ({ method, path: apiPath, body, confirm }) => {
-        if (!apiPath.startsWith('/api/support/admin/') && !apiPath.startsWith('/api/admin/')) {
+        if (!isAdminPath(apiPath)) {
           return mkErr(
             'admin_request: path must start with /api/support/admin/ or /api/admin/. ' +
             `Got: ${apiPath}`,
