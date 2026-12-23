@@ -20,6 +20,7 @@
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { request } from '../client/http.js'
+import { sameApiUrl } from '../client/config.js'
 import { HasznoApiError } from '../client/error.js'
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -56,16 +57,16 @@ export function isAdminToken(key: string | undefined): key is string {
 }
 
 /**
- * Picks the admin token and the host it belongs to. A token from the config file keeps that file's apiUrl
- * (unless a URL variable overrides it), so it is never sent to another host.
+ * Picks the admin token and the host it belongs to. A token from the config file is only ever used with that
+ * file's apiUrl: when a URL variable names another server, the file's token is left out.
  */
 export function resolveAdminConnection(
   env: { adminToken?: string; apiUrl?: string },
   config: { adminToken?: string; apiUrl?: string },
-  apiUrl: string | undefined,
 ): { adminToken?: string; baseUrl?: string } {
-  if (env.adminToken) return { adminToken: env.adminToken, baseUrl: apiUrl }
-  return { adminToken: config.adminToken, baseUrl: env.apiUrl ?? config.apiUrl }
+  if (env.adminToken) return { adminToken: env.adminToken, baseUrl: env.apiUrl }
+  if (env.apiUrl && !sameApiUrl(env.apiUrl, config.apiUrl)) return { baseUrl: env.apiUrl }
+  return { adminToken: config.adminToken, baseUrl: config.apiUrl }
 }
 
 /** Masks the token for safe error messages: haszno_adm_…abcd */

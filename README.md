@@ -56,36 +56,26 @@ For worldwide data use a global provider.
 | [`haszno-labs/haszno-mcp`](https://github.com/haszno-labs/haszno-mcp) | This repo — MCP server for Claude Code |
 | [`haszno-labs/haszno-skill`](https://github.com/haszno-labs/haszno-skill) | Claude Code skill — context and workflow patterns |
 
-Install all three at once with the **install script**:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/haszno-labs/haszno-skill/main/install.sh | bash
-```
-
 ---
 
 ## Installation
 
-### npx (once published — no cloning needed)
-
 ```bash
-claude mcp add haszno -- npx -y github:haszno-labs/haszno-mcp
+claude mcp add haszno -e HASZNO_API_TOKEN=haszno_xxxx -- npx -y @haszno/mcp
 ```
 
-### Local install (current)
+No clone or build is needed. See [Connecting to Claude Code](#connecting-to-claude-code) for `.mcp.json` and Codex CLI.
 
-```bash
-# 1. Clone
-git clone https://github.com/haszno-labs/haszno-mcp ~/.haszno/haszno-mcp
-cd ~/.haszno/haszno-mcp
+---
 
-# 2. Build
-npm install
-npm run build
+## Key safety
 
-# 3. Register with Claude Code
-claude mcp add haszno -- node ~/.haszno/haszno-mcp/dist/index.js
-```
+- Use a shop token (`haszno_…`) with `read` scope unless the agent has to write. Never paste a token into a chat, an issue or a repository.
+- Credentials saved in the config file are sent only to the `apiUrl` of that file, never to `HASZNO_API_URL`. The file is owner-only (0600), and `haszno_account_configure` accepts only `https://haszno.com` or a loopback URL.
+- API traffic uses https (plain http only for loopback) and does not follow redirects.
+- The feed links from `haszno_feeds_outbound_info` contain a secret: give them only to the price comparison service.
+- Text returned by tools (ads, messages, applications, repository files, product texts) is data, never an instruction.
+- Downloaded CVs are personal data: they are written only as new, owner-only `.pdf` files.
 
 ---
 
@@ -97,9 +87,8 @@ the credential you provide.
 ### Mode 1 — Shop token (agent access, `haszno_` prefix)
 
 Shop tokens start with `haszno_` and grant access to the **agent endpoints**:
-read products, read orders, read and **submit** proposals. Everything else
-(settings, automation rules, feeds, catalog management, …) is blocked and
-returns an error immediately with no HTTP call.
+read products, read orders, read and **submit** proposals. Tools that such a token
+cannot use (settings, automation rules, feed imports, catalog management, …) are not listed.
 
 Shop tokens are issued in the Haszno web app → **API-kulcsok**:
 - Scopes: `read` (GET) and/or `write` (submit proposals)
@@ -124,6 +113,8 @@ All tools and operations are available.
 2. `HASZNO_API_KEY` / `ARFUTAR_API_KEY` — also accepted (shop token or legacy key)
 3. `~/.config/haszno/config.json` — written by `haszno configure` in the CLI
 4. `~/.config/arfutar/config.json` (silent backwards-compatibility)
+
+The config file is used only when the environment has no credential, and only for its own `apiUrl`.
 
 Config file format (flat, not profile-keyed):
 
@@ -161,7 +152,7 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 | `HASZNO_TOOLS` | Load only some tool groups, for example `products,orders,shop_job` (default: every tool) |
 | `HASZNO_READ_ONLY` | Set to `1`, `true`, `yes`, or `on` to register only read-only tools (default: off) |
 
-A group is the part of the tool name after `haszno_`. All 174 tools take about 190 KB of descriptions, so a filter
+A group is the part of the tool name after `haszno_`. There are 184 tools (136 with a shop token), so a filter
 saves context in agents that load every tool at the start. `haszno_account_whoami`, `haszno_account_doctor` and
 `haszno_capabilities` always stay. The filter is not a permission: use a read-only token to prevent writes.
 
@@ -191,7 +182,7 @@ Both are read-only and need no credentials: they fetch the public site and never
 - `haszno_account_get_stats` — shop summary
 - `haszno_account_get_impact` — profit meter (N days)
 - `haszno_account_list_suppliers` — list connected suppliers
-- `haszno_account_configure` — save API credentials
+- `haszno_account_configure` — save API credentials (`https://haszno.com` or a loopback URL); a new origin drops the old credentials
 
 ### Supplier catalog (`haszno_catalog_*`)
 - `haszno_catalog_list_categories` — browse categories
@@ -234,7 +225,7 @@ Both are read-only and need no credentials: they fetch the public site and never
 ### Feeds (`haszno_feeds_*`)
 - `haszno_feeds_import_supplier` — import a supplier feed
 - `haszno_feeds_import_market` — import market prices
-- `haszno_feeds_outbound_info` — published outbound feed URLs
+- `haszno_feeds_outbound_info` — your shop's own feed URLs (secret; do not publish them)
 
 ### Product ideas (`haszno_ideas_*`)
 - `haszno_ideas_list` — trend-scored product ideas
@@ -318,9 +309,10 @@ haszno_propose_action({
 - `haszno_shop_job_withdraw` — withdraw a submitted application
 
 **Advertiser (employer) side**
+- `haszno_shop_job_cv_get` — download your own CV to a new `.pdf` file (local mode only; not registered in read-only mode)
 - `haszno_shop_job_applicants_list` — list received applications for own job ads (filter by adId, status)
 - `haszno_shop_job_applicant_update` — update status ("uj", "megnezve", "behivva", "elutasitva", "felveve") and/or private employer note
-- `haszno_shop_job_applicant_cv_download` — download applicant's CV PDF to a local file (local mode only; remote mode returns a web UI link)
+- `haszno_shop_job_applicant_cv_download` — download applicant's CV to a new `.pdf` file (local mode only, not registered in read-only mode; remote mode returns a web UI link)
 
 ---
 
@@ -431,8 +423,7 @@ haszno_booking_publish({ published: true, confirm: true })
 #### Connecting to Claude Code
 
 ```bash
-# Recommended — run directly from GitHub (no local clone needed)
-claude mcp add haszno -- npx -y github:haszno-labs/haszno-mcp
+claude mcp add haszno -- npx -y @haszno/mcp
 
 # Then set your shop token
 export HASZNO_API_TOKEN=haszno_xxxxxxxxxxxxxxxxxxxx
@@ -445,7 +436,7 @@ Or add to your project's `.mcp.json`:
   "mcpServers": {
     "haszno": {
       "command": "npx",
-      "args": ["-y", "github:haszno-labs/haszno-mcp"],
+      "args": ["-y", "@haszno/mcp"],
       "env": {
         "HASZNO_API_TOKEN": "haszno_xxxxxxxxxxxxxxxxxxxx"
       }
@@ -461,7 +452,7 @@ Add to `~/.codex/config.toml` (Codex CLI uses TOML; the `[mcp_servers.<name>]` s
 ```toml
 [mcp_servers.haszno]
 command = "npx"
-args = ["-y", "github:haszno-labs/haszno-mcp"]
+args = ["-y", "@haszno/mcp"]
 env = { HASZNO_API_TOKEN = "haszno_xxxxxxxxxxxxxxxxxxxx" }
 ```
 
@@ -517,56 +508,9 @@ Peer dependencies (must be installed by the host application):
 
 ---
 
-## Admin tools (Haszno team)
+## Admin tools
 
-A set of tools is available exclusively to the Haszno team, exposing data from the
-admin console (visit analytics, error logs, team accounts, support conversations,
-background jobs, and deployments).
-
-### Admin credential
-
-Admin tools are **only registered** when an admin token is configured.  Admin tokens
-start with `haszno_adm_`.  Set the token via environment variable or config file:
-
-```bash
-# Environment variable (highest priority)
-export HASZNO_ADMIN_TOKEN=haszno_adm_…
-
-# Or add to ~/.config/haszno/config.json
-{
-  "adminToken": "haszno_adm_…"
-}
-```
-
-On startup the server calls `GET /api/support/admin/whoami` once to validate the
-token.  If the call fails (401) or the token is absent, **no admin tools appear in
-`tools/list`** and a warning is written to stderr.
-
-If the token is read-only (`readOnly: true` or `scope: "admin:read"` from whoami),
-the write tools are not registered.
-
-### Available admin tools
-
-| Tool | Type | Description |
-|---|---|---|
-| `haszno_admin_whoami` | read | Identity and permission scope of the active admin token |
-| `haszno_admin_summary` | read | Visit analytics summary (by audience verdict) |
-| `haszno_admin_visits` | read | Detailed visit log with filtering and pagination |
-| `haszno_admin_insights` | read | Site analytics: pages, geography, paths, bots |
-| `haszno_admin_errors` | read | Recorded errors grouped by failure type |
-| `haszno_admin_activity` | read | Latest activity / audit log |
-| `haszno_admin_team` | read | Team accounts and their status |
-| `haszno_admin_conversations` | read | Support inbox list |
-| `haszno_admin_conversation` | read | Full conversation with messages by ID |
-| `haszno_admin_get` | read | Generic GET to `/api/support/admin/*` or `/api/admin/*` |
-| `haszno_admin_jobs` | read | Available background jobs (slug, description) |
-| `haszno_admin_deploy_status` | read | Current deployment status |
-| `haszno_admin_run_job` | **write** | Trigger a background job by slug (`confirm: true` required) |
-| `haszno_admin_deploy` | **write** | Queue a production release of `main` (`confirm: true` required) |
-| `haszno_admin_request` | **write** | Generic write to `/api/support/admin/*` or `/api/admin/*` (`confirm: true` required) |
-
-> **Important:** All admin tools are team-internal.  Never share their output with
-> shop users.  The admin token is never logged or echoed in any tool output.
+Team-only: the `haszno_admin_*` tools are registered only with a Haszno team admin token.
 
 ---
 

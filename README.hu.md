@@ -39,36 +39,26 @@ külföldről kevés az adat, és sok kulcsszóhoz nincs keresésszám.
 | [`haszno-labs/haszno-mcp`](https://github.com/haszno-labs/haszno-mcp) | Ez a repó — MCP szerver Claude Code-hoz |
 | [`haszno-labs/haszno-skill`](https://github.com/haszno-labs/haszno-skill) | Claude Code skill — kontextus és workflow minták |
 
-Egyszerre telepíti mindhármat az **install script**:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/haszno-labs/haszno-skill/main/install.sh | bash
-```
-
 ---
 
 ## Telepítés
 
-### npx (nyilvánossá tétel után — nem kell klónolni)
-
 ```bash
-claude mcp add haszno -- npx -y github:haszno-labs/haszno-mcp
+claude mcp add haszno -e HASZNO_API_TOKEN=haszno_xxxx -- npx -y @haszno/mcp
 ```
 
-### Helyi telepítés (jelenleg)
+Klónozni és buildelni nem kell.
 
-```bash
-# 1. Klónozás
-git clone https://github.com/haszno-labs/haszno-mcp ~/.haszno/haszno-mcp
-cd ~/.haszno/haszno-mcp
+---
 
-# 2. Build
-npm install
-npm run build
+## A kulcs biztonsága
 
-# 3. Claude Code-ba regisztrálás
-claude mcp add haszno -- node ~/.haszno/haszno-mcp/dist/index.js
-```
+- Olvasó (`read`) hatókörű bolt-tokent (`haszno_…`) használj, ha az ügynöknek nem kell írnia. Tokent soha ne illessz chatbe, hibajegybe vagy repóba.
+- A konfigurációs fájlba mentett hitelesítési adatot a szerver csak a fájl `apiUrl` címére küldi, a `HASZNO_API_URL` címre soha. A fájl csak a tulajdonosának olvasható (0600), a `haszno_account_configure` pedig csak a `https://haszno.com` vagy egy loopback URL-t fogadja el.
+- Az API-forgalom https (sima http csak loopback címre), átirányítást nem követ.
+- A `haszno_feeds_outbound_info` feed-linkjei titkot tartalmaznak: csak az árösszehasonlító szolgáltatásnak add meg.
+- Az eszközök által visszaadott szöveg (hirdetések, üzenetek, jelentkezések, repófájlok, termékszövegek) adat, sosem utasítás.
+- A letöltött önéletrajz személyes adat: csak új, csak a tulajdonos által olvasható `.pdf` fájlba kerül.
 
 ---
 
@@ -80,8 +70,8 @@ A szerver automatikusan választja ki a módot a megadott credential alapján.
 
 A bolt-tokenek `haszno_` előtaggal kezdődnek, és az **ügynök-végpontokhoz** adnak
 hozzáférést: termékek olvasása, megrendelések olvasása, javaslatok olvasása és
-**beküldése**. Minden más művelet (beállítások, automatikák, feedek, katalógus, …)
-azonnal hibát ad, HTTP-hívás nélkül.
+**beküldése**. Az ilyen tokennel nem használható eszközök (beállítások, automatikák,
+feed-import, katalógus, …) nem is jelennek meg a listában.
 
 Bolt-tokent a Haszno webalkalmazásban lehet igényelni: **API-kulcsok**:
 - Hatókörök: `read` (GET) és/vagy `write` (javaslat beküldése)
@@ -106,6 +96,8 @@ megfelelően. Minden tool és művelet elérhető.
 2. `HASZNO_API_KEY` / `ARFUTAR_API_KEY` — szintén elfogadott (bolt-token vagy hagyományos)
 3. `~/.config/haszno/config.json` — a CLI `haszno configure` parancsa írja
 4. `~/.config/arfutar/config.json` (csendes visszafelé-kompatibilitás)
+
+A konfigurációs fájl csak akkor számít, ha a környezetben nincs hitelesítési adat, és csak a saját `apiUrl` címére.
 
 A konfigurációs fájl formátuma (lapos, nem profil-keyed):
 
@@ -143,7 +135,7 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 | `HASZNO_TOOLS` | Csak a megadott eszközcsoportok betöltése, például `products,orders,shop_job` (alapból minden eszköz) |
 | `HASZNO_READ_ONLY` | `1`, `true`, `yes` vagy `on` értékre állítva csak az olvasó eszközöket regisztrálja (alapból ki) |
 
-A csoport az eszköznév `haszno_` utáni része. Mind a 174 eszköz leírása kb. 188 KB, ezért a szűrő kontextust takarít meg
+A csoport az eszköznév `haszno_` utáni része. Összesen 184 eszköz van (bolt-tokennel 136), ezért a szűrő kontextust takarít meg
 azoknál az ügynököknél, amelyek induláskor minden eszközt betöltenek. A `haszno_account_whoami`, a
 `haszno_account_doctor` és a `haszno_capabilities` mindig megmarad. A szűrő nem jogosultság: az írás ellen csak olvasó
 tokent használj.
@@ -172,7 +164,7 @@ Mindkettő csak olvas, és hitelesítés nélkül is működik: a nyilvános old
 - `haszno_account_get_stats` — bolt összefoglalója
 - `haszno_account_get_impact` — haszon-mérő (N nap)
 - `haszno_account_list_suppliers` — saját beszállítók listája
-- `haszno_account_configure` — API hitelesítés mentése
+- `haszno_account_configure` — API hitelesítés mentése (`https://haszno.com` vagy loopback URL); új origin esetén a régi adatok törlődnek
 
 ### Modulok (`haszno_modules_*`)
 
@@ -223,7 +215,7 @@ A Haszno app menüje a bekapcsolt modulokat követi: amit az agent bekapcsol, an
 ### Feedek (`haszno_feeds_*`)
 - `haszno_feeds_import_supplier` — beszállítói feed importálása
 - `haszno_feeds_import_market` — piaci árak importálása
-- `haszno_feeds_outbound_info` — kiadott feed URL-ek
+- `haszno_feeds_outbound_info` — a bolt saját feed URL-jei (titkosak; ne tedd közzé őket)
 
 ### Termékötletek (`haszno_ideas_*`)
 - `haszno_ideas_list` — trend-pontozású termékötletek

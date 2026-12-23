@@ -689,3 +689,9 @@ export type ProposeChangeInput = {
   files: FileChange[]
 }
 export type AddCommitInput = { message: string; files: FileChange[] }
+
+/** Response of GET /api/feeds/token. The token and the URLs that contain it are secrets. */
+export interface FeedLinks {
+  token: string
+  urls: Record<string, string>
+}

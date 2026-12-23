@@ -16,6 +16,7 @@ const fsMock = vi.hoisted(() => ({
   readFileSyncResult: null as Buffer | null,
   readFileSyncError: null as Error | null,
   writeFileSyncError: null as Error | null,
+  writes: [] as Array<{ path: string; options: unknown }>,
 }))
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -28,7 +29,9 @@ vi.mock('node:fs', async (importOriginal) => {
       // Default: a minimal valid PDF (starts with %PDF-)
       return Buffer.from('%PDF-1.4 test content')
     }),
-    writeFileSync: vi.fn().mockImplementation(() => {
+    mkdtempSync: vi.fn().mockImplementation((prefix: string) => `${prefix}abc123`),
+    writeFileSync: vi.fn().mockImplementation((path: string, _data: unknown, options: unknown) => {
+      fsMock.writes.push({ path, options })
       if (fsMock.writeFileSyncError) throw fsMock.writeFileSyncError
     }),
   }
@@ -589,6 +592,55 @@ describe('registerJobTools', () => {
       registerJobTools(stub.server, makeOpts(fn))
       const result = await stub.getToolCb('haszno_shop_job_applicant_cv_download')({ id: 999 })
       expect(isError(result)).toBe(true)
+    })
+  })
+
+  // ─── CV files on disk ─────────────────────────────────────────────────────
+
+  describe.each([
+    ['haszno_shop_job_cv_get', {}, 'haszno-my-cv.pdf'],
+    ['haszno_shop_job_applicant_cv_download', { id: 11 }, 'haszno-cv-11.pdf'],
+  ] as const)('%s saving', (name, args, fileName) => {
+    beforeEach(() => {
+      fsMock.writes = []
+      fsMock.writeFileSyncError = null
+    })
+
+    const run = async (savePath: string | undefined, body = Buffer.from('%PDF-x')) => {
+      const { fn, calls } = makeFetch(200, body, true)
+      registerJobTools(stub.server, makeOpts(fn))
+      return { result: await stub.getToolCb(name)({ ...args, savePath }), calls }
+    }
+
+    it('creates a new owner-only file and never overwrites', async () => {
+      const { result } = await run('/tmp/new.PDF')
+      expect(isError(result)).toBe(false)
+      expect(fsMock.writes).toEqual([{ path: '/tmp/new.PDF', options: { flag: 'wx', mode: 0o600 } }])
+    })
+
+    it('uses a fresh temp directory without savePath', async () => {
+      const { result } = await run(undefined)
+      const { savedPath } = parseResult(result) as { savedPath: string }
+      expect(savedPath).toMatch(new RegExp(`haszno-cv-abc123[/\\\\]${fileName}$`))
+    })
+
+    it('refuses a path that is not .pdf before calling the API', async () => {
+      const { result, calls } = await run('/home/u/.bashrc')
+      expect(isError(result)).toBe(true)
+      expect(calls).toHaveLength(0)
+      expect(fsMock.writes).toEqual([])
+    })
+
+    it('does not save an answer that is not a PDF', async () => {
+      const { result } = await run('/tmp/x.pdf', Buffer.from('#!/bin/sh'))
+      expect(isError(result)).toBe(true)
+      expect(fsMock.writes).toEqual([])
+    })
+
+    it('is not read-only, so read-only mode does not register it', () => {
+      const configs = new Map<string, { annotations?: { readOnlyHint?: boolean } }>()
+      registerJobTools({ registerTool: (n: string, config: never) => configs.set(n, config) } as unknown as McpServer, makeOpts(makeFetch(200, {}).fn))
+      expect(configs.get(name)?.annotations?.readOnlyHint).toBe(false)
     })
   })
 

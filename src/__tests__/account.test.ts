@@ -15,6 +15,7 @@ const fsState = vi.hoisted(() => ({
   existingContent: null as string | null,
   writtenContent: null as string | null,
   mkdirCalled: false,
+  chmod: null as number | null,
 }))
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -25,6 +26,7 @@ vi.mock('node:fs', async (importOriginal) => {
     writeFileSync: vi.fn().mockImplementation((_p: unknown, data: unknown) => {
       fsState.writtenContent = String(data)
     }),
+    chmodSync: vi.fn().mockImplementation((_p: unknown, mode: number) => { fsState.chmod = mode }),
     readFileSync: vi.fn().mockImplementation(() => {
       if (fsState.existingContent !== null) return fsState.existingContent
       throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
@@ -393,11 +395,12 @@ describe('registerAccountTools', () => {
       fsState.existingContent = null
       fsState.writtenContent = null
       fsState.mkdirCalled = false
+      fsState.chmod = null
     })
 
     it('writes config.json with apiKey (Bearer mode) in flat format', async () => {
       const result = await stub.getToolCb('haszno_account_configure')({
-        apiUrl: 'https://shop.haszno.com',
+        apiUrl: 'https://haszno.com',
         apiKey: 'secret-key',
         confirm: true,
       })
@@ -409,14 +412,14 @@ describe('registerAccountTools', () => {
 
       expect(fsState.writtenContent).not.toBeNull()
       const written = JSON.parse(fsState.writtenContent!) as Record<string, string>
-      expect(written['apiUrl']).toBe('https://shop.haszno.com')
+      expect(written['apiUrl']).toBe('https://haszno.com')
       expect(written['apiKey']).toBe('secret-key')
       expect(written['basicAuth']).toBeUndefined()
     })
 
     it('writes config.json with basicAuth fallback in flat format', async () => {
       const result = await stub.getToolCb('haszno_account_configure')({
-        apiUrl: 'https://shop.haszno.com',
+        apiUrl: 'https://haszno.com',
         basicAuth: 'user:pass',
         confirm: true,
       })
@@ -428,22 +431,22 @@ describe('registerAccountTools', () => {
 
     it('merges with existing flat config, preserving existing keys', async () => {
       fsState.existingContent = JSON.stringify({
-        apiUrl: 'https://old.haszno.com',
+        apiUrl: 'https://haszno.com',
         apiKey: 'old-key',
       })
       await stub.getToolCb('haszno_account_configure')({
-        apiUrl: 'https://new.haszno.com',
+        apiUrl: 'https://haszno.com',
         apiKey: 'new-key',
         confirm: true,
       })
       const written = JSON.parse(fsState.writtenContent!) as Record<string, string>
-      expect(written['apiUrl']).toBe('https://new.haszno.com')
+      expect(written['apiUrl']).toBe('https://haszno.com')
       expect(written['apiKey']).toBe('new-key')
     })
 
     it('returns an error when neither apiKey nor basicAuth is supplied', async () => {
       const result = await stub.getToolCb('haszno_account_configure')({
-        apiUrl: 'https://shop.haszno.com',
+        apiUrl: 'https://haszno.com',
         confirm: true,
       })
       expect(isError(result)).toBe(true)
@@ -453,12 +456,47 @@ describe('registerAccountTools', () => {
 
     it('returns an error when both apiKey and basicAuth are supplied', async () => {
       const result = await stub.getToolCb('haszno_account_configure')({
-        apiUrl: 'https://shop.haszno.com',
+        apiUrl: 'https://haszno.com',
         apiKey: 'k',
         basicAuth: 'u:p',
         confirm: true,
       })
       expect(isError(result)).toBe(true)
+    })
+
+    const configure = (args: Record<string, unknown>) =>
+      stub.getToolCb('haszno_account_configure')({ confirm: true, ...args })
+    const written = () => JSON.parse(fsState.writtenContent!) as Record<string, string>
+
+    it.each(['https://shop.haszno.com', 'http://haszno.com', 'https://haszno.com.evil.example', 'https://u:p@haszno.com', 'https://haszno.com/x', 'http://192.168.1.5'])(
+      'refuses %s and writes nothing', async (apiUrl) => {
+        expect(isError(await configure({ apiUrl, apiKey: 'k' }))).toBe(true)
+        expect(fsState.writtenContent).toBeNull()
+      })
+
+    it.each(['https://haszno.com/', 'http://localhost:3000', 'http://127.0.0.1:8787', 'http://[::1]:3000'])(
+      'accepts %s', async (apiUrl) => {
+        expect(isError(await configure({ apiUrl, apiKey: 'k' }))).toBe(false)
+      })
+
+    it('drops every old credential when the origin changes', async () => {
+      fsState.existingContent = JSON.stringify({
+        apiUrl: 'http://localhost:3000', apiKey: 'old', basicAuth: 'a:b', adminToken: 'haszno_adm_old', other: 'kept',
+      })
+      await configure({ apiUrl: 'https://haszno.com', basicAuth: 'u:p' })
+      expect(written()).toEqual({ apiUrl: 'https://haszno.com', basicAuth: 'u:p', other: 'kept' })
+    })
+
+    it('removes the other auth method and keeps the admin token on the same origin', async () => {
+      fsState.existingContent = JSON.stringify({ apiUrl: 'https://haszno.com', basicAuth: 'a:b', adminToken: 'haszno_adm_x' })
+      await configure({ apiUrl: 'https://haszno.com', apiKey: 'new' })
+      expect(written()).toEqual({ apiUrl: 'https://haszno.com', apiKey: 'new', adminToken: 'haszno_adm_x' })
+    })
+
+    it('makes the file owner-only, also when it already existed', async () => {
+      fsState.existingContent = '{}'
+      await configure({ apiUrl: 'https://haszno.com', apiKey: 'k' })
+      expect(fsState.chmod).toBe(0o600)
     })
   })
 
