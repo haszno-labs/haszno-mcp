@@ -91,7 +91,7 @@ export function registerPeersTools(server: McpServer, client: HasznoClient): voi
         'Requires confirm=true. The code is single-use and invalidated after acceptance. ' +
         'Returns the created PeerLink: { id, supplierId, partner, createdAt }.',
       inputSchema: {
-        code: z.string().min(1).describe('Invite code received from the partner (e.g. "abc123xyz")'),
+        code: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/, 'Letters, digits, "-" and "_" only').describe('Invite code received from the partner (e.g. "abc123xyz")'),
         acceptorId: z
           .string().min(1).max(120)
           .describe('Your shop/tenant identifier (the accepting party)'),

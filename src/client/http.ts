@@ -12,6 +12,8 @@
  *
  * Never logs or exposes credentials.
  *
+ * Every request goes through safeFetch: https only (http for loopback), no redirects.
+ *
  * Retries (max 3 attempts, exponential back-off):
  *   - GET/HEAD: network error, timeout, 5xx and 429.
  *   - Writes: 429 only (the server refused the request). A lost answer or a 5xx may mean the write
@@ -48,6 +50,52 @@ export interface HttpOptions {
    * explicitly in opts — never read from the host server's environment.
    */
   noEnvFallback?: boolean
+}
+
+export const DEFAULT_API_URL = 'https://haszno.com'
+/** Base URL host of the hosted server; only reachable through its own fetch. */
+const HOSTED_HOST = 'haszno.internal'
+/** Largest binary body that is sent or accepted. */
+export const MAX_BINARY_BYTES = 10 * 1024 * 1024
+const BINARY_TIMEOUT_MS = 120_000
+
+export function resolveBaseUrl(opts: HttpOptions): string {
+  return (
+    opts.baseUrl ??
+    (opts.noEnvFallback ? undefined : (process.env['HASZNO_API_URL'] ?? process.env['ARFUTAR_API_URL'])) ??
+    DEFAULT_API_URL
+  ).replace(/\/$/, '')
+}
+
+/** `hostname` as the URL parser returns it (IPv6 in brackets). */
+export function isLoopback(hostname: string): boolean {
+  return hostname === 'localhost' || hostname === '[::1]' || /^127\.\d+\.\d+\.\d+$/.test(hostname)
+}
+
+/** Refuses plain http to another machine. */
+function assertSafeUrl(url: string, customFetch?: typeof fetch): void {
+  const { protocol, hostname, host } = new URL(url)
+  const allowed = protocol === 'https:' ||
+    (protocol === 'http:' && (isLoopback(hostname) || (customFetch !== undefined && hostname === HOSTED_HOST)))
+  if (!allowed) throw new Error(`Refusing ${protocol}//${host}: use https (http is allowed for loopback only).`)
+}
+
+/** fetch for API traffic: safe URL only, and never follows a redirect. */
+export async function safeFetch(url: string, init: RequestInit, customFetch?: typeof fetch): Promise<Response> {
+  assertSafeUrl(url, customFetch)
+  return (customFetch ?? fetch)(url, { ...init, redirect: 'error' })
+}
+
+/** Reads a response body and stops as soon as it is larger than `maxBytes`. */
+export async function readCapped(response: Response, maxBytes = MAX_BINARY_BYTES): Promise<Buffer> {
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for await (const chunk of response.body ?? []) {
+    size += chunk.byteLength
+    if (size > maxBytes) throw new Error(`The answer is larger than ${maxBytes} bytes`)
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
 }
 
 function buildAuthHeader(opts: HttpOptions): Record<string, string> {
@@ -130,13 +178,9 @@ export async function request<T>(
   body: unknown,
   opts: HttpOptions,
 ): Promise<T> {
-  const baseUrl = (
-    opts.baseUrl ??
-    (opts.noEnvFallback ? undefined : (process.env['HASZNO_API_URL'] ?? process.env['ARFUTAR_API_URL'])) ??
-    'https://haszno.com'
-  ).replace(/\/$/, '')
-  const url = `${baseUrl}${path}`
-  const fetchFn = opts.fetch ?? fetch
+  const url = `${resolveBaseUrl(opts)}${path}`
+  // Before the attempts: a refused URL is not a lost write.
+  assertSafeUrl(url, opts.fetch)
 
   const maxRetries = opts.maxRetries ?? 3
   const retryDelayMs = opts.retryDelayMs ?? 500
@@ -165,12 +209,12 @@ export async function request<T>(
     let text = ''
     let failure: unknown
     try {
-      response = await fetchFn(url, {
+      response = await safeFetch(url, {
         method,
         headers,
         body: body !== undefined ? JSON.stringify(body) : undefined,
         signal: controller.signal,
-      })
+      }, opts.fetch)
       text = await response.text()
     } catch (err) {
       failure = err
@@ -223,4 +267,55 @@ export function patch<T>(path: string, body: unknown, opts: HttpOptions): Promis
 
 export function del<T>(path: string, opts: HttpOptions): Promise<T> {
   return request<T>('DELETE', path, undefined, opts)
+}
+
+function binaryHeaders(opts: HttpOptions): Record<string, string> {
+  return { Accept: 'application/json', 'User-Agent': USER_AGENT, ...buildAuthHeader(opts) }
+}
+
+/** Sends a raw binary body (image, CV). One attempt only; a lost answer means the outcome is uncertain. */
+export async function sendBinary<T>(
+  method: 'POST' | 'PUT',
+  path: string,
+  bytes: Buffer,
+  mimeType: string,
+  extraHeaders: Record<string, string>,
+  opts: HttpOptions,
+): Promise<T> {
+  if (bytes.length > MAX_BINARY_BYTES) throw new Error(`The file is larger than ${MAX_BINARY_BYTES} bytes`)
+  const url = `${resolveBaseUrl(opts)}${path}`
+  assertSafeUrl(url, opts.fetch)
+  let response: Response
+  try {
+    response = await safeFetch(url, {
+      method,
+      headers: { ...binaryHeaders(opts), 'Content-Type': mimeType, ...extraHeaders },
+      body: bytes,
+      signal: AbortSignal.timeout(opts.timeoutMs ?? BINARY_TIMEOUT_MS),
+    }, opts.fetch)
+  } catch (e) {
+    throw lostWriteError(e)
+  }
+
+  if (!response.ok) throw apiError(method, response, await response.text().catch(() => ''))
+
+  try {
+    const text = (await readCapped(response)).toString('utf8')
+    return (text ? JSON.parse(text) : undefined) as T
+  } catch (e) {
+    throw lostWriteError(e)
+  }
+}
+
+/** Downloads a binary file, bounded in time and size. */
+export async function getBinary(path: string, opts: HttpOptions): Promise<Buffer> {
+  const response = await safeFetch(`${resolveBaseUrl(opts)}${path}`, {
+    method: 'GET',
+    headers: binaryHeaders(opts),
+    signal: AbortSignal.timeout(opts.timeoutMs ?? BINARY_TIMEOUT_MS),
+  }, opts.fetch)
+
+  if (!response.ok) throw apiError('GET', response, await response.text().catch(() => ''))
+
+  return readCapped(response)
 }

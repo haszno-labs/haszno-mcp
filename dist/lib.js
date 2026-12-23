@@ -89,7 +89,7 @@ var HasznoApiError = class extends Error {
 // package.json
 var package_default = {
   name: "@haszno/mcp",
-  version: "0.12.0",
+  version: "0.13.0",
   mcpName: "io.github.haszno-labs/haszno",
   description: "MCP server for Haszno: SEO data for Hungary (keywords, backlinks, competitors, site audits), market prices, and your webshop's products, pricing and orders",
   keywords: [
@@ -176,6 +176,35 @@ var SHOP_TOKEN_PREFIX = "haszno_";
 function isShopToken(key) {
   return !!key?.startsWith(SHOP_TOKEN_PREFIX);
 }
+var DEFAULT_API_URL = "https://haszno.com";
+var HOSTED_HOST = "haszno.internal";
+var MAX_BINARY_BYTES = 10 * 1024 * 1024;
+var BINARY_TIMEOUT_MS = 12e4;
+function resolveBaseUrl(opts) {
+  return (opts.baseUrl ?? (opts.noEnvFallback ? void 0 : process.env["HASZNO_API_URL"] ?? process.env["ARFUTAR_API_URL"]) ?? DEFAULT_API_URL).replace(/\/$/, "");
+}
+function isLoopback(hostname) {
+  return hostname === "localhost" || hostname === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(hostname);
+}
+function assertSafeUrl(url, customFetch) {
+  const { protocol, hostname, host } = new URL(url);
+  const allowed = protocol === "https:" || protocol === "http:" && (isLoopback(hostname) || customFetch !== void 0 && hostname === HOSTED_HOST);
+  if (!allowed) throw new Error(`Refusing ${protocol}//${host}: use https (http is allowed for loopback only).`);
+}
+async function safeFetch(url, init, customFetch) {
+  assertSafeUrl(url, customFetch);
+  return (customFetch ?? fetch)(url, { ...init, redirect: "error" });
+}
+async function readCapped(response, maxBytes = MAX_BINARY_BYTES) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body ?? []) {
+    size += chunk.byteLength;
+    if (size > maxBytes) throw new Error(`The answer is larger than ${maxBytes} bytes`);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
 function buildAuthHeader(opts) {
   const key = opts.noEnvFallback ? opts.apiKey : opts.apiKey ?? process.env["HASZNO_API_TOKEN"] ?? process.env["HASZNO_API_KEY"] ?? process.env["ARFUTAR_API_KEY"];
   if (key) {
@@ -223,9 +252,8 @@ function retryAfterMs(response) {
   return ms <= MAX_RETRY_AFTER_MS ? ms : void 0;
 }
 async function request(method, path3, body, opts) {
-  const baseUrl = (opts.baseUrl ?? (opts.noEnvFallback ? void 0 : process.env["HASZNO_API_URL"] ?? process.env["ARFUTAR_API_URL"]) ?? "https://haszno.com").replace(/\/$/, "");
-  const url = `${baseUrl}${path3}`;
-  const fetchFn = opts.fetch ?? fetch;
+  const url = `${resolveBaseUrl(opts)}${path3}`;
+  assertSafeUrl(url, opts.fetch);
   const maxRetries = opts.maxRetries ?? 3;
   const retryDelayMs = opts.retryDelayMs ?? 500;
   const timeoutMs = opts.timeoutMs ?? 3e4;
@@ -249,12 +277,12 @@ async function request(method, path3, body, opts) {
     let text = "";
     let failure;
     try {
-      response = await fetchFn(url, {
+      response = await safeFetch(url, {
         method,
         headers,
         body: body !== void 0 ? JSON.stringify(body) : void 0,
         signal: controller.signal
-      });
+      }, opts.fetch);
       text = await response.text();
     } catch (err) {
       failure = err;
@@ -294,6 +322,41 @@ function patch(path3, body, opts) {
 }
 function del(path3, opts) {
   return request("DELETE", path3, void 0, opts);
+}
+function binaryHeaders(opts) {
+  return { Accept: "application/json", "User-Agent": USER_AGENT, ...buildAuthHeader(opts) };
+}
+async function sendBinary(method, path3, bytes, mimeType, extraHeaders, opts) {
+  if (bytes.length > MAX_BINARY_BYTES) throw new Error(`The file is larger than ${MAX_BINARY_BYTES} bytes`);
+  const url = `${resolveBaseUrl(opts)}${path3}`;
+  assertSafeUrl(url, opts.fetch);
+  let response;
+  try {
+    response = await safeFetch(url, {
+      method,
+      headers: { ...binaryHeaders(opts), "Content-Type": mimeType, ...extraHeaders },
+      body: bytes,
+      signal: AbortSignal.timeout(opts.timeoutMs ?? BINARY_TIMEOUT_MS)
+    }, opts.fetch);
+  } catch (e) {
+    throw lostWriteError(e);
+  }
+  if (!response.ok) throw apiError(method, response, await response.text().catch(() => ""));
+  try {
+    const text = (await readCapped(response)).toString("utf8");
+    return text ? JSON.parse(text) : void 0;
+  } catch (e) {
+    throw lostWriteError(e);
+  }
+}
+async function getBinary(path3, opts) {
+  const response = await safeFetch(`${resolveBaseUrl(opts)}${path3}`, {
+    method: "GET",
+    headers: binaryHeaders(opts),
+    signal: AbortSignal.timeout(opts.timeoutMs ?? BINARY_TIMEOUT_MS)
+  }, opts.fetch);
+  if (!response.ok) throw apiError("GET", response, await response.text().catch(() => ""));
+  return readCapped(response);
 }
 
 // src/tools/jobs.ts
@@ -523,64 +586,31 @@ function mapApplyError(e, adId) {
   }
   return mkErr(`apply: ${String(e)}`);
 }
-function buildAuthHeaders(opts) {
-  const key = opts.noEnvFallback ? opts.apiKey : opts.apiKey ?? process.env["HASZNO_API_TOKEN"] ?? process.env["HASZNO_API_KEY"] ?? process.env["ARFUTAR_API_KEY"];
-  const headers = {
-    Accept: "application/json",
-    "User-Agent": USER_AGENT
-  };
-  if (key) {
-    if (key.startsWith(SHOP_TOKEN_PREFIX)) headers["Authorization"] = `Bearer ${key}`;
-    else headers["x-api-key"] = key;
-  } else {
-    const basic = opts.noEnvFallback ? opts.basicAuth : opts.basicAuth ?? process.env["HASZNO_BASIC"] ?? process.env["ARFUTAR_BASIC"];
-    if (basic) {
-      headers["Authorization"] = `Basic ${Buffer.from(basic).toString("base64")}`;
-    }
-  }
-  return headers;
-}
-function resolveBaseUrl(opts) {
-  return (opts.baseUrl ?? (opts.noEnvFallback ? void 0 : process.env["HASZNO_API_URL"] ?? process.env["ARFUTAR_API_URL"]) ?? "https://haszno.com").replace(/\/$/, "");
-}
-async function putRawBinary(apiPath, bytes, mimeType, extraHeaders, opts) {
-  const baseUrl = resolveBaseUrl(opts);
-  const fetchFn = opts.fetch ?? fetch;
-  const response = await fetchFn(`${baseUrl}${apiPath}`, {
-    method: "PUT",
-    headers: {
-      ...buildAuthHeaders(opts),
-      "Content-Type": mimeType,
-      ...extraHeaders
-    },
-    body: bytes
-  }).catch((e) => {
-    throw lostWriteError(e);
-  });
-  if (!response.ok) throw apiError("PUT", response, await response.text().catch(() => ""));
-  try {
-    const text = await response.text();
-    return text ? JSON.parse(text) : void 0;
-  } catch (e) {
-    throw lostWriteError(e);
-  }
-}
-async function getRawBinary(apiPath, opts) {
-  const baseUrl = resolveBaseUrl(opts);
-  const fetchFn = opts.fetch ?? fetch;
-  const response = await fetchFn(`${baseUrl}${apiPath}`, {
-    method: "GET",
-    headers: buildAuthHeaders(opts)
-  });
-  if (!response.ok) throw apiError("GET", response, await response.text().catch(() => ""));
-  const arrayBuffer = await response.arrayBuffer();
-  return Buffer.from(arrayBuffer);
-}
 var PDF_MAGIC = Buffer.from("%PDF-");
 var MAX_CV_SIZE_BYTES = 4 * 1024 * 1024;
 function isPdf(buf) {
   if (buf.length < 5) return false;
   return buf.subarray(0, 5).equals(PDF_MAGIC);
+}
+var SAVE_PATH_HINT = "Absolute path of a new .pdf file (an existing file is never overwritten). When omitted, the file goes into a new private temp directory.";
+async function saveCv(apiPath, savePath, defaultName, opts, context) {
+  if (savePath !== void 0 && !/\.pdf$/i.test(savePath)) {
+    return mkErr(`${context}: A savePath csak .pdf f\xE1jl lehet (savePath must end in .pdf).`);
+  }
+  try {
+    const pdf = await getBinary(apiPath, opts);
+    if (!isPdf(pdf)) return mkErr(`${context}: A szerver v\xE1lasza nem PDF, nem mentett\xFCk el.`);
+    let dest = savePath;
+    try {
+      dest ??= path.join(fs.mkdtempSync(path.join(os.tmpdir(), "haszno-cv-")), defaultName);
+      fs.writeFileSync(dest, pdf, { flag: "wx", mode: 384 });
+    } catch (e) {
+      return mkErr(`${context}: Nem siker\xFClt menteni a f\xE1jlt (${dest ?? "temp"}): ${String(e)}`);
+    }
+    return json2({ savedPath: dest, sizeBytes: pdf.length });
+  } catch (e) {
+    return mapApiError(e, context);
+  }
 }
 function registerJobTools(server, opts, flags = {}) {
   if (flags.remote) {
@@ -727,26 +757,13 @@ function registerJobTools(server, opts, flags = {}) {
       "haszno_shop_job_cv_get",
       {
         title: "Download own CV to a local file",
-        description: "Downloads the authenticated user's own CV PDF to a local file. Provide savePath for the destination (e.g. /tmp/my-cv.pdf). If savePath is omitted, the file is saved to the system temp directory. Returns the saved file path and size. CV content is personal data \u2014 do not paste it into other services or logs. GET /api/v1/shop/jobs/profile/cv \u2192 PDF (binary).",
+        description: "Downloads the authenticated user's own CV PDF to a local file. savePath must be a new .pdf file; without it the file goes into a new private temp directory. Returns the saved file path and size. CV content is personal data \u2014 do not paste it into other services or logs. GET /api/v1/shop/jobs/profile/cv \u2192 PDF (binary).",
         inputSchema: {
-          savePath: z2.string().optional().describe("Absolute path where the PDF will be saved (e.g. /tmp/my-cv.pdf). Defaults to a temp file.")
+          savePath: z2.string().optional().describe(SAVE_PATH_HINT)
         },
-        annotations: { readOnlyHint: true, destructiveHint: false }
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
       },
-      async (args) => {
-        try {
-          const pdfBuffer = await getRawBinary("/api/v1/shop/jobs/profile/cv", opts);
-          const dest = args.savePath ?? path.join(os.tmpdir(), "haszno-my-cv.pdf");
-          try {
-            fs.writeFileSync(dest, pdfBuffer);
-          } catch (e) {
-            return mkErr(`job_cv_get: Nem siker\xFClt menteni a f\xE1jlt (${dest}): ${String(e)}`);
-          }
-          return json2({ savedPath: dest, sizeBytes: pdfBuffer.length });
-        } catch (e) {
-          return mapApiError(e, "job_cv_get");
-        }
-      }
+      async (args) => saveCv("/api/v1/shop/jobs/profile/cv", args.savePath, "haszno-my-cv.pdf", opts, "job_cv_get")
     );
   }
   if (flags.remote) {
@@ -775,7 +792,8 @@ function registerJobTools(server, opts, flags = {}) {
           return mkErr(`cv_upload: A f\xE1jl m\xE9rete (${(buffer.length / 1024 / 1024).toFixed(1)} MB) meghaladja a 4 MB-os hat\xE1rt.`);
         }
         try {
-          const result = await putRawBinary(
+          const result = await sendBinary(
+            "PUT",
             "/api/v1/shop/jobs/profile/cv",
             buffer,
             "application/pdf",
@@ -832,7 +850,8 @@ function registerJobTools(server, opts, flags = {}) {
           return mkErr(`cv_upload: A f\xE1jl m\xE9rete (${(buffer.length / 1024 / 1024).toFixed(1)} MB) meghaladja a 4 MB-os hat\xE1rt.`);
         }
         try {
-          const result = await putRawBinary(
+          const result = await sendBinary(
+            "PUT",
             "/api/v1/shop/jobs/profile/cv",
             buffer,
             "application/pdf",
@@ -1008,27 +1027,20 @@ POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
       "haszno_shop_job_applicant_cv_download",
       {
         title: "Download applicant CV to a local file",
-        description: "Downloads a job applicant's CV PDF to a local file (advertiser side). Provide savePath for the destination (e.g. /tmp/applicant-cv.pdf). If savePath is omitted, the file is saved to the system temp directory. Returns the saved file path and size. CV content and applicants' personal data are sensitive \u2014 do not paste them into other services or logs. GET /api/v1/shop/my/job-applications/{id}/cv \u2192 PDF (binary).",
+        description: "Downloads a job applicant's CV PDF to a local file (advertiser side). savePath must be a new .pdf file; without it the file goes into a new private temp directory. Returns the saved file path and size. CV content and applicants' personal data are sensitive \u2014 do not paste them into other services or logs. GET /api/v1/shop/my/job-applications/{id}/cv \u2192 PDF (binary).",
         inputSchema: {
           id: z2.number().int().positive().describe("Application ID (from haszno_shop_job_applicants_list)"),
-          savePath: z2.string().optional().describe("Absolute path where the PDF will be saved (e.g. /tmp/cv.pdf). Defaults to a temp file.")
+          savePath: z2.string().optional().describe(SAVE_PATH_HINT)
         },
-        annotations: { readOnlyHint: true, destructiveHint: false }
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
       },
-      async (args) => {
-        try {
-          const pdfBuffer = await getRawBinary(`/api/v1/shop/my/job-applications/${args.id}/cv`, opts);
-          const dest = args.savePath ?? path.join(os.tmpdir(), `haszno-cv-${args.id}.pdf`);
-          try {
-            fs.writeFileSync(dest, pdfBuffer);
-          } catch (e) {
-            return mkErr(`job_applicant_cv_download: Nem siker\xFClt menteni a f\xE1jlt (${dest}): ${String(e)}`);
-          }
-          return json2({ savedPath: dest, sizeBytes: pdfBuffer.length });
-        } catch (e) {
-          return mapApiError(e, "job_applicant_cv_download");
-        }
-      }
+      async (args) => saveCv(
+        `/api/v1/shop/my/job-applications/${args.id}/cv`,
+        args.savePath,
+        `haszno-cv-${args.id}.pdf`,
+        opts,
+        "job_applicant_cv_download"
+      )
     );
   }
 }
@@ -1046,44 +1058,6 @@ function mapApiError2(e, context) {
     return mkErr2(`${context}: [${e.status}] ${e.message}${extra}`);
   }
   return mkErr2(`${context}: ${String(e)}`);
-}
-function buildBearerHeaders(opts) {
-  const key = opts.noEnvFallback ? opts.apiKey : opts.apiKey ?? process.env["HASZNO_API_TOKEN"] ?? process.env["HASZNO_API_KEY"] ?? process.env["ARFUTAR_API_KEY"];
-  const headers = {
-    Accept: "application/json",
-    "User-Agent": USER_AGENT
-  };
-  if (key) {
-    if (key.startsWith(SHOP_TOKEN_PREFIX)) headers["Authorization"] = `Bearer ${key}`;
-    else headers["x-api-key"] = key;
-  } else {
-    const basic = opts.noEnvFallback ? opts.basicAuth : opts.basicAuth ?? process.env["HASZNO_BASIC"] ?? process.env["ARFUTAR_BASIC"];
-    if (basic) {
-      headers["Authorization"] = `Basic ${Buffer.from(basic).toString("base64")}`;
-    }
-  }
-  return headers;
-}
-async function uploadRawBinary(path3, bytes, mimeType, opts) {
-  const baseUrl = (opts.baseUrl ?? (opts.noEnvFallback ? void 0 : process.env["HASZNO_API_URL"] ?? process.env["ARFUTAR_API_URL"]) ?? "https://haszno.com").replace(/\/$/, "");
-  const fetchFn = opts.fetch ?? fetch;
-  const response = await fetchFn(`${baseUrl}${path3}`, {
-    method: "POST",
-    headers: {
-      ...buildBearerHeaders(opts),
-      "Content-Type": mimeType
-    },
-    body: bytes
-  }).catch((e) => {
-    throw lostWriteError(e);
-  });
-  if (!response.ok) throw apiError("POST", response, await response.text().catch(() => ""));
-  try {
-    const text = await response.text();
-    return text ? JSON.parse(text) : void 0;
-  } catch (e) {
-    throw lostWriteError(e);
-  }
 }
 async function validateCategoryAttributes(categoryKey, suppliedAttrs, opts) {
   let taxonomy;
@@ -1320,7 +1294,7 @@ function registerShopTools(server, opts, flags = {}) {
       return mkErr2(`A k\xE9p val\xF3di form\xE1tuma (${mime}) nem egyezik a megadott mimeType \xE9rt\xE9kkel (${mimeType}).`);
     }
     try {
-      const result = await uploadRawBinary("/api/v1/shop/images", buffer, mime, opts);
+      const result = await sendBinary("POST", "/api/v1/shop/images", buffer, mime, {}, opts);
       return json3(result);
     } catch (e) {
       return mapApiError2(e, "upload_image");
@@ -1400,10 +1374,12 @@ function registerShopTools(server, opts, flags = {}) {
           return uploadBase64(args.base64, args.mimeType);
         }
         try {
-          const result = await uploadRawBinary(
+          const result = await sendBinary(
+            "POST",
             "/api/v1/shop/images",
             buffer,
             detectedMime,
+            {},
             opts
           );
           return json3(result);
@@ -2991,6 +2967,10 @@ function notSupportedLegacy(op) {
     return Promise.reject(new LegacyKeyNotSupportedError(op));
   };
 }
+function segment(value) {
+  if (value === "." || value === "..") throw new Error(`Invalid value in a URL path: "${value}"`);
+  return encodeURIComponent(value);
+}
 function createClient(opts = {}) {
   const shopToken = detectShopToken(opts);
   if (shopToken) {
@@ -3032,6 +3012,7 @@ function createShopTokenClient(opts) {
       list: notSupported("suppliers.list")
     },
     feeds: {
+      links: () => get("/api/feeds/token", o),
       importFeed: notSupported("feeds.importFeed"),
       importMarketPrices: notSupported("feeds.importMarketPrices")
     },
@@ -3108,9 +3089,9 @@ function createShopTokenClient(opts) {
     },
     manager: {
       listReports: () => get("/api/daily-reports", o),
-      getReport: (day) => day === "latest" ? get("/api/agent/daily-report", o) : get(`/api/agent/daily-report/${day}`, o),
+      getReport: (day) => day === "latest" ? get("/api/agent/daily-report", o) : get(`/api/agent/daily-report/${segment(day)}`, o),
       getResearchBrief: () => get("/api/agent/research-brief", o),
-      postFindings: (day, body) => post(`/api/agent/daily-report/${day}/findings`, body, o),
+      postFindings: (day, body) => post(`/api/agent/daily-report/${segment(day)}/findings`, body, o),
       listActions: (params) => {
         const qs = new URLSearchParams();
         if (params?.status) qs.set("status", params.status);
@@ -3125,12 +3106,12 @@ function createShopTokenClient(opts) {
     modules: {
       listPrices: () => get("/api/shop/modules/prices", o),
       listMy: () => get("/api/shop/modules/my", o),
-      activate: (moduleId) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
-      cancel: (moduleId) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
-      resume: (moduleId) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
+      activate: (moduleId) => post(`/api/shop/modules/${segment(moduleId)}/activate`, null, o),
+      cancel: (moduleId) => post(`/api/shop/modules/${segment(moduleId)}/cancel`, null, o),
+      resume: (moduleId) => post(`/api/shop/modules/${segment(moduleId)}/resume`, null, o),
       manifest: () => get("/api/agent/modules", o),
-      enable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/enable`, null, o),
-      disable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/disable`, null, o)
+      enable: (moduleId) => post(`/api/agent/modules/${segment(moduleId)}/enable`, null, o),
+      disable: (moduleId) => post(`/api/agent/modules/${segment(moduleId)}/disable`, null, o)
     },
     // /api/agent/booking/* — booking module; Bearer haszno_… required
     booking: {
@@ -3148,7 +3129,7 @@ function createShopTokenClient(opts) {
       setHours: (body) => put("/api/agent/booking/hours", body, o),
       addClosure: (body) => post("/api/agent/booking/exceptions", body, o),
       publish: (body) => post("/api/agent/booking/publish", body, o),
-      listAppointments: (params) => get(`/api/agent/booking/appointments?from=${params.from}&to=${params.to}`, o)
+      listAppointments: (params) => get(`/api/agent/booking/appointments?${new URLSearchParams({ from: params.from, to: params.to })}`, o)
     },
     repos: {
       list: () => get(repos, o),
@@ -3209,6 +3190,7 @@ function createLegacyClient(opts) {
       list: () => get("/api/suppliers", o)
     },
     feeds: {
+      links: () => get("/api/feeds/token", o),
       importFeed: (body) => post("/api/feeds/import", body, o),
       importMarketPrices: (body) => post("/api/market-prices/import", body, o)
     },
@@ -3309,8 +3291,8 @@ function createLegacyClient(opts) {
     peers: {
       createInvite: (body) => post("/api/peers/invites", body, o),
       listInvites: () => get("/api/peers/invites", o),
-      revokeInvite: (code) => del(`/api/peers/invites/${code}`, o),
-      acceptInvite: (code, body) => post(`/api/peers/invites/${code}/accept`, body, o),
+      revokeInvite: (code) => del(`/api/peers/invites/${segment(code)}`, o),
+      acceptInvite: (code, body) => post(`/api/peers/invites/${segment(code)}/accept`, body, o),
       listLinks: () => get("/api/peers/links", o),
       removeLink: (id) => del(`/api/peers/links/${id}`, o),
       setVisibility: (id, body) => put(`/api/peers/suppliers/${id}/visibility`, body, o)
@@ -3324,7 +3306,7 @@ function createLegacyClient(opts) {
         const suffix = qs.toString() ? `?${qs.toString()}` : "";
         return get(`/api/blog${suffix}`, o);
       },
-      get: (slug) => get(`/api/blog/${slug}`, o)
+      get: (slug) => get(`/api/blog/${segment(slug)}`, o)
     },
     // manager.* requires a shop token (haszno_…). In legacy mode these endpoints
     // either return synthetic demo data (GET /api/agent/actions → HTTP 200 with
@@ -3344,9 +3326,9 @@ function createLegacyClient(opts) {
     modules: {
       listPrices: () => get("/api/shop/modules/prices", o),
       listMy: () => get("/api/shop/modules/my", o),
-      activate: (moduleId) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
-      cancel: (moduleId) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
-      resume: (moduleId) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
+      activate: (moduleId) => post(`/api/shop/modules/${segment(moduleId)}/activate`, null, o),
+      cancel: (moduleId) => post(`/api/shop/modules/${segment(moduleId)}/cancel`, null, o),
+      resume: (moduleId) => post(`/api/shop/modules/${segment(moduleId)}/resume`, null, o),
       // /api/agent/* needs a Bearer shop token (requireBearerToken): a legacy key fails fast with a clear hint.
       manifest: notSupportedLegacy("modules.manifest"),
       enable: notSupportedLegacy("modules.enable"),

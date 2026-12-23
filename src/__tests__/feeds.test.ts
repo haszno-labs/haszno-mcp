@@ -4,11 +4,10 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { HasznoClient } from '../client/index.js'
+import { HasznoApiError } from '../client/error.js'
 import {
   registerFeedsTools,
   resolveContent,
-  buildAuthHeaders,
-  getBaseUrl,
   countXmlTags,
   sampleArukereso,
   sampleGoogle,
@@ -52,9 +51,16 @@ function makeMockServer() {
 // Minimal HasznoClient mock
 // ---------------------------------------------------------------------------
 
+const FEED_BASE = 'https://test.example.com/feed/s/secret-token'
+const LINKS = {
+  token: 'secret-token',
+  urls: { arukereso: `${FEED_BASE}/arukereso.xml`, google: `${FEED_BASE}/google.xml` },
+}
+
 function makeMockClient(overrides: Partial<HasznoClient['feeds']> = {}) {
   return {
     feeds: {
+      links: vi.fn().mockResolvedValue(LINKS),
       importFeed: vi.fn().mockResolvedValue({ created: 5, updated: 3, total: 8 }),
       importMarketPrices: vi.fn().mockResolvedValue({ matched: 4, total: 6 }),
       ...overrides,
@@ -101,70 +107,6 @@ describe('resolveContent()', () => {
     expect(() => resolveContent(undefined, '/home/u/.config/arfutar/config.json')).toThrow(/\.csv/)
     expect(() => resolveContent(undefined, '/home/u/.config/feeds/x.csv')).toThrow(/hidden/)
     expect(() => resolveContent(undefined, '/etc/passwd')).toThrow(/\.csv/)
-  })
-})
-
-describe('buildAuthHeaders()', () => {
-  const originalEnv = process.env
-
-  beforeEach(() => {
-    process.env = { ...originalEnv }
-    delete process.env['HASZNO_API_KEY']
-    delete process.env['HASZNO_BASIC']
-  })
-
-  afterEach(() => {
-    process.env = originalEnv
-  })
-
-  it('returns empty object when no credentials are set', () => {
-    expect(buildAuthHeaders()).toEqual({})
-  })
-
-  it('returns x-api-key header when HASZNO_API_KEY is set', () => {
-    process.env['HASZNO_API_KEY'] = 'test-key'
-    const headers = buildAuthHeaders()
-    expect(headers['x-api-key']).toBe('test-key')
-  })
-
-  it('returns Basic header when HASZNO_BASIC is set', () => {
-    process.env['HASZNO_BASIC'] = 'user:pass'
-    const headers = buildAuthHeaders()
-    expect(headers['Authorization']).toMatch(/^Basic /)
-  })
-
-  it('prefers the API key over Basic when both are set', () => {
-    process.env['HASZNO_API_KEY'] = 'key'
-    process.env['HASZNO_BASIC'] = 'user:pass'
-    const headers = buildAuthHeaders()
-    expect(headers).toEqual({ 'x-api-key': 'key' })
-  })
-})
-
-describe('getBaseUrl()', () => {
-  const originalEnv = process.env
-
-  beforeEach(() => {
-    process.env = { ...originalEnv }
-    delete process.env['HASZNO_API_URL']
-  })
-
-  afterEach(() => {
-    process.env = originalEnv
-  })
-
-  it('returns default URL when env is not set', () => {
-    expect(getBaseUrl()).toBe('https://haszno.com')
-  })
-
-  it('strips trailing slash', () => {
-    process.env['HASZNO_API_URL'] = 'https://myshop.hu/'
-    expect(getBaseUrl()).toBe('https://myshop.hu')
-  })
-
-  it('uses env value', () => {
-    process.env['HASZNO_API_URL'] = 'https://custom.example.com'
-    expect(getBaseUrl()).toBe('https://custom.example.com')
   })
 })
 
@@ -417,21 +359,11 @@ describe('haszno_feeds_import_market', () => {
 // ---- haszno_feeds_outbound_info ------------------------------------------
 
 describe('haszno_feeds_outbound_info', () => {
-  const originalEnv = process.env
+  afterEach(() => vi.unstubAllGlobals())
 
-  beforeEach(() => {
-    process.env = { ...originalEnv }
-    delete process.env['HASZNO_API_URL']
-    delete process.env['HASZNO_API_KEY']
-    delete process.env['HASZNO_BASIC']
-  })
-
-  afterEach(() => {
-    process.env = originalEnv
-  })
-
-  it('returns URLs without fetching when fetch_summary is false (default)', async () => {
-    process.env['HASZNO_API_URL'] = 'https://test.example.com'
+  it('returns the shop\'s own feed links, marked as secret, without fetching them', async () => {
+    const mockFetch = vi.fn()
+    vi.stubGlobal('fetch', mockFetch)
     const server = makeMockServer()
     registerFeedsTools(server as never, makeMockClient())
 
@@ -439,14 +371,30 @@ describe('haszno_feeds_outbound_info', () => {
       fetch_summary: false,
     })
 
-    const r = result as { arukereso_url: string; google_url: string }
-    expect(r.arukereso_url).toBe('https://test.example.com/feed/arukereso.xml')
-    expect(r.google_url).toBe('https://test.example.com/feed/google.xml')
+    const r = result as { arukereso_url: string; google_url: string; secret: string }
+    expect(r.arukereso_url).toBe(LINKS.urls.arukereso)
+    expect(r.google_url).toBe(LINKS.urls.google)
+    expect(r.secret).toContain('never publish')
+    expect(mockFetch).not.toHaveBeenCalled()
+  })
+
+  it('points to the web app when the key may not read the links', async () => {
+    const server = makeMockServer()
+    registerFeedsTools(server as never, makeMockClient({ links: vi.fn().mockRejectedValue(new HasznoApiError(401, 'no')) }))
+    const { result, isError } = await callTool(server, 'haszno_feeds_outbound_info', { fetch_summary: false })
+    expect(isError).toBeFalsy()
+    expect(result).toMatchObject({ available: false, open: 'https://haszno.com/app/feedek' })
+  })
+
+  it('does not fall back to another feed when the server gives no link', async () => {
+    const server = makeMockServer()
+    registerFeedsTools(server as never, makeMockClient({ links: vi.fn().mockResolvedValue({ token: 't', urls: {} }) }))
+    const { result } = await callTool(server, 'haszno_feeds_outbound_info', { fetch_summary: false })
+    expect(JSON.stringify(result)).toContain('no feed links')
+    expect(JSON.stringify(result)).not.toContain('/feed/arukereso.xml')
   })
 
   it('fetches feeds and returns summary when fetch_summary is true', async () => {
-    process.env['HASZNO_API_URL'] = 'https://test.example.com'
-
     const arukeresoXml = `<?xml version="1.0"?>
 <products>
   <product>
@@ -473,14 +421,8 @@ describe('haszno_feeds_outbound_info', () => {
 </rss>`
 
     // Mock global fetch
-    const mockFetch = vi.fn().mockImplementation((url: string) => {
-      const body = url.includes('arukereso') ? arukeresoXml : googleXml
-      return Promise.resolve({
-        ok: true,
-        status: 200,
-        text: () => Promise.resolve(body),
-      })
-    })
+    const mockFetch = vi.fn().mockImplementation(async (url: string) =>
+      new Response(url.includes('arukereso') ? arukeresoXml : googleXml))
     vi.stubGlobal('fetch', mockFetch)
 
     const server = makeMockServer()
@@ -490,12 +432,13 @@ describe('haszno_feeds_outbound_info', () => {
       fetch_summary: true,
     })
 
-    vi.unstubAllGlobals()
-
     const r = result as {
       arukereso: { item_count: number; sample: unknown[] }
       google: { item_count: number; sample: unknown[] }
     }
+    // The token in the URL is the only credential, and a redirect is not followed.
+    expect(mockFetch).toHaveBeenCalledWith(LINKS.urls.google, expect.objectContaining({ redirect: 'error' }))
+    expect(mockFetch.mock.calls[0]![1]).not.toHaveProperty('headers')
     expect(r.arukereso.item_count).toBe(2)
     expect(r.arukereso.sample).toHaveLength(2)
     expect(r.google.item_count).toBe(1)
@@ -503,13 +446,7 @@ describe('haszno_feeds_outbound_info', () => {
   })
 
   it('returns error info when feed fetch fails', async () => {
-    process.env['HASZNO_API_URL'] = 'https://test.example.com'
-
-    const mockFetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 503,
-      text: () => Promise.resolve('Service Unavailable'),
-    })
+    const mockFetch = vi.fn().mockImplementation(async () => new Response('Service Unavailable', { status: 503 }))
     vi.stubGlobal('fetch', mockFetch)
 
     const server = makeMockServer()
@@ -518,8 +455,6 @@ describe('haszno_feeds_outbound_info', () => {
     const { result } = await callTool(server, 'haszno_feeds_outbound_info', {
       fetch_summary: true,
     })
-
-    vi.unstubAllGlobals()
 
     const r = result as { arukereso: { error: string }; google: { error: string } }
     expect(r.arukereso.error).toContain('503')

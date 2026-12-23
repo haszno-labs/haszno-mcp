@@ -27,9 +27,8 @@ import * as path from 'node:path'
 import * as os from 'node:os'
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { get, post, put, patch, del, type HttpOptions, SHOP_TOKEN_PREFIX, apiError, lostWriteError } from '../client/http.js'
+import { get, post, put, patch, del, getBinary, sendBinary, type HttpOptions } from '../client/http.js'
 import { HasznoApiError } from '../client/error.js'
-import { USER_AGENT } from '../version.js'
 import { registerExternalJobTools } from './external-jobs.js'
 
 // ── Shared helpers ─────────────────────────────────────────────────────────────
@@ -110,105 +109,6 @@ function mapApplyError(e: unknown, adId: number): { content: Array<{ type: 'text
   return mkErr(`apply: ${String(e)}`)
 }
 
-// ── Raw binary PUT helper (CV upload) ─────────────────────────────────────────
-
-/**
- * Build auth headers for raw binary requests (no Content-Type — caller sets it).
- * Mirrors the logic in shop.ts buildBearerHeaders.
- */
-function buildAuthHeaders(opts: HttpOptions): Record<string, string> {
-  const key = opts.noEnvFallback
-    ? opts.apiKey
-    : (opts.apiKey ??
-       process.env['HASZNO_API_TOKEN'] ??
-       process.env['HASZNO_API_KEY'] ??
-       process.env['ARFUTAR_API_KEY'])
-
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    'User-Agent': USER_AGENT,
-  }
-
-  if (key) {
-    if (key.startsWith(SHOP_TOKEN_PREFIX)) headers['Authorization'] = `Bearer ${key}`
-    else headers['x-api-key'] = key
-  } else {
-    const basic = opts.noEnvFallback
-      ? opts.basicAuth
-      : (opts.basicAuth ?? process.env['HASZNO_BASIC'] ?? process.env['ARFUTAR_BASIC'])
-    if (basic) {
-      headers['Authorization'] = `Basic ${Buffer.from(basic).toString('base64')}`
-    }
-  }
-  return headers
-}
-
-function resolveBaseUrl(opts: HttpOptions): string {
-  return (
-    opts.baseUrl ??
-    (opts.noEnvFallback ? undefined : (process.env['HASZNO_API_URL'] ?? process.env['ARFUTAR_API_URL'])) ??
-    'https://haszno.com'
-  ).replace(/\/$/, '')
-}
-
-/**
- * PUT raw binary bytes to a path with optional extra headers.
- * Used for CV upload (PUT /api/v1/shop/jobs/profile/cv).
- */
-async function putRawBinary<T>(
-  apiPath: string,
-  bytes: Buffer,
-  mimeType: string,
-  extraHeaders: Record<string, string>,
-  opts: HttpOptions,
-): Promise<T> {
-  const baseUrl = resolveBaseUrl(opts)
-  const fetchFn = opts.fetch ?? fetch
-
-  const response = await fetchFn(`${baseUrl}${apiPath}`, {
-    method: 'PUT',
-    headers: {
-      ...buildAuthHeaders(opts),
-      'Content-Type': mimeType,
-      ...extraHeaders,
-    },
-    body: bytes,
-  }).catch((e: unknown) => {
-    throw lostWriteError(e)
-  })
-
-  if (!response.ok) throw apiError('PUT', response, await response.text().catch(() => ''))
-
-  try {
-    const text = await response.text()
-    return (text ? JSON.parse(text) : undefined) as T
-  } catch (e) {
-    throw lostWriteError(e)
-  }
-}
-
-/**
- * GET binary response (e.g. a PDF file) from an API path.
- * Returns the raw Buffer.
- */
-async function getRawBinary(
-  apiPath: string,
-  opts: HttpOptions,
-): Promise<Buffer> {
-  const baseUrl = resolveBaseUrl(opts)
-  const fetchFn = opts.fetch ?? fetch
-
-  const response = await fetchFn(`${baseUrl}${apiPath}`, {
-    method: 'GET',
-    headers: buildAuthHeaders(opts),
-  })
-
-  if (!response.ok) throw apiError('GET', response, await response.text().catch(() => ''))
-
-  const arrayBuffer = await response.arrayBuffer()
-  return Buffer.from(arrayBuffer)
-}
-
 // ── PDF validation ─────────────────────────────────────────────────────────────
 
 const PDF_MAGIC = Buffer.from('%PDF-')
@@ -217,6 +117,39 @@ const MAX_CV_SIZE_BYTES = 4 * 1024 * 1024 // 4 MB
 function isPdf(buf: Buffer): boolean {
   if (buf.length < 5) return false
   return buf.subarray(0, 5).equals(PDF_MAGIC)
+}
+
+// ── CV download to a local file ────────────────────────────────────────────────
+
+const SAVE_PATH_HINT =
+  'Absolute path of a new .pdf file (an existing file is never overwritten). ' +
+  'When omitted, the file goes into a new private temp directory.'
+
+/** Downloads a CV and saves it as a new, owner-only PDF file. */
+async function saveCv(
+  apiPath: string,
+  savePath: string | undefined,
+  defaultName: string,
+  opts: HttpOptions,
+  context: string,
+) {
+  if (savePath !== undefined && !/\.pdf$/i.test(savePath)) {
+    return mkErr(`${context}: A savePath csak .pdf fájl lehet (savePath must end in .pdf).`)
+  }
+  try {
+    const pdf = await getBinary(apiPath, opts)
+    if (!isPdf(pdf)) return mkErr(`${context}: A szerver válasza nem PDF, nem mentettük el.`)
+    let dest = savePath
+    try {
+      dest ??= path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'haszno-cv-')), defaultName)
+      fs.writeFileSync(dest, pdf, { flag: 'wx', mode: 0o600 })
+    } catch (e) {
+      return mkErr(`${context}: Nem sikerült menteni a fájlt (${dest ?? 'temp'}): ${String(e)}`)
+    }
+    return json({ savedPath: dest, sizeBytes: pdf.length })
+  } catch (e) {
+    return mapApiError(e, context)
+  }
 }
 
 // ── Tool registration ─────────────────────────────────────────────────────────
@@ -430,30 +363,16 @@ export function registerJobTools(
         title: 'Download own CV to a local file',
         description:
           'Downloads the authenticated user\'s own CV PDF to a local file. ' +
-          'Provide savePath for the destination (e.g. /tmp/my-cv.pdf). ' +
-          'If savePath is omitted, the file is saved to the system temp directory. ' +
+          'savePath must be a new .pdf file; without it the file goes into a new private temp directory. ' +
           'Returns the saved file path and size. ' +
           'CV content is personal data — do not paste it into other services or logs. ' +
           'GET /api/v1/shop/jobs/profile/cv → PDF (binary).',
         inputSchema: {
-          savePath: z.string().optional().describe('Absolute path where the PDF will be saved (e.g. /tmp/my-cv.pdf). Defaults to a temp file.'),
+          savePath: z.string().optional().describe(SAVE_PATH_HINT),
         },
-        annotations: { readOnlyHint: true, destructiveHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
       },
-      async (args) => {
-        try {
-          const pdfBuffer = await getRawBinary('/api/v1/shop/jobs/profile/cv', opts)
-          const dest = (args.savePath as string | undefined) ?? path.join(os.tmpdir(), 'haszno-my-cv.pdf')
-          try {
-            fs.writeFileSync(dest, pdfBuffer)
-          } catch (e) {
-            return mkErr(`job_cv_get: Nem sikerült menteni a fájlt (${dest}): ${String(e)}`)
-          }
-          return json({ savedPath: dest, sizeBytes: pdfBuffer.length })
-        } catch (e) {
-          return mapApiError(e, 'job_cv_get')
-        }
-      },
+      async (args) => saveCv('/api/v1/shop/jobs/profile/cv', args.savePath, 'haszno-my-cv.pdf', opts, 'job_cv_get'),
     )
   }
 
@@ -492,7 +411,8 @@ export function registerJobTools(
           return mkErr(`cv_upload: A fájl mérete (${(buffer.length / 1024 / 1024).toFixed(1)} MB) meghaladja a 4 MB-os határt.`)
         }
         try {
-          const result = await putRawBinary(
+          const result = await sendBinary(
+            'PUT',
             '/api/v1/shop/jobs/profile/cv',
             buffer,
             'application/pdf',
@@ -560,7 +480,8 @@ export function registerJobTools(
         }
 
         try {
-          const result = await putRawBinary(
+          const result = await sendBinary(
+            'PUT',
             '/api/v1/shop/jobs/profile/cv',
             buffer,
             'application/pdf',
@@ -802,31 +723,20 @@ export function registerJobTools(
         title: 'Download applicant CV to a local file',
         description:
           'Downloads a job applicant\'s CV PDF to a local file (advertiser side). ' +
-          'Provide savePath for the destination (e.g. /tmp/applicant-cv.pdf). ' +
-          'If savePath is omitted, the file is saved to the system temp directory. ' +
+          'savePath must be a new .pdf file; without it the file goes into a new private temp directory. ' +
           'Returns the saved file path and size. ' +
           'CV content and applicants\' personal data are sensitive — do not paste them into other services or logs. ' +
           'GET /api/v1/shop/my/job-applications/{id}/cv → PDF (binary).',
         inputSchema: {
           id: z.number().int().positive().describe('Application ID (from haszno_shop_job_applicants_list)'),
-          savePath: z.string().optional().describe('Absolute path where the PDF will be saved (e.g. /tmp/cv.pdf). Defaults to a temp file.'),
+          savePath: z.string().optional().describe(SAVE_PATH_HINT),
         },
-        annotations: { readOnlyHint: true, destructiveHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
       },
-      async (args) => {
-        try {
-          const pdfBuffer = await getRawBinary(`/api/v1/shop/my/job-applications/${args.id}/cv`, opts)
-          const dest = (args.savePath as string | undefined) ?? path.join(os.tmpdir(), `haszno-cv-${args.id}.pdf`)
-          try {
-            fs.writeFileSync(dest, pdfBuffer)
-          } catch (e) {
-            return mkErr(`job_applicant_cv_download: Nem sikerült menteni a fájlt (${dest}): ${String(e)}`)
-          }
-          return json({ savedPath: dest, sizeBytes: pdfBuffer.length })
-        } catch (e) {
-          return mapApiError(e, 'job_applicant_cv_download')
-        }
-      },
+      async (args) => saveCv(
+        `/api/v1/shop/my/job-applications/${args.id}/cv`, args.savePath, `haszno-cv-${args.id}.pdf`, opts,
+        'job_applicant_cv_download',
+      ),
     )
   }
 }

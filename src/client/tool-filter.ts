@@ -74,6 +74,36 @@ export function filterReadOnly(server: object): void {
   }
 }
 
+/** Tools whose every API call a shop token (haszno_…) is refused; see createShopTokenClient. */
+export const SHOP_TOKEN_UNSUPPORTED: readonly string[] = [
+  'haszno_account_get_settings', 'haszno_account_update_settings', 'haszno_account_get_stats',
+  'haszno_account_get_impact', 'haszno_account_list_suppliers',
+  'haszno_catalog_list_categories', 'haszno_catalog_list_suppliers', 'haszno_catalog_supplier_products',
+  'haszno_catalog_supplier_view', 'haszno_catalog_connect_supplier', 'haszno_catalog_sync_supplier',
+  'haszno_catalogue_search', 'haszno_import_list_list', 'haszno_import_list_add', 'haszno_import_list_push',
+  'haszno_connections_list',
+  'haszno_peers_invite_create', 'haszno_peers_invite_list', 'haszno_peers_invite_accept',
+  'haszno_blog_latest',
+  'haszno_products_update', 'haszno_products_set_listing', 'haszno_products_apply_prices', 'haszno_products_ai_description',
+  'haszno_proposals_approve', 'haszno_proposals_reject', 'haszno_proposals_rollback',
+  'haszno_rules_list_templates', 'haszno_rules_list', 'haszno_rules_list_runs', 'haszno_rules_create',
+  'haszno_rules_update', 'haszno_rules_delete', 'haszno_rules_run', 'haszno_rules_run_all', 'haszno_rules_trigger',
+  'haszno_rules_undo_unlists', 'haszno_automation_get', 'haszno_automation_set',
+  'haszno_orders_ship', 'haszno_orders_receive', 'haszno_orders_create_demo',
+  'haszno_ideas_list', 'haszno_ideas_ai_shortlist', 'haszno_ideas_ai_description', 'haszno_ideas_fill_keywords',
+  'haszno_feeds_import_supplier', 'haszno_feeds_import_market',
+]
+
+/** Makes server.registerTool and server.tool skip the named tools. Call it before registering any tool. */
+export function hideTools(server: object, names: readonly string[]): void {
+  const target = server as Record<'registerTool' | 'tool', (name: string, ...rest: unknown[]) => unknown>
+  for (const method of ['registerTool', 'tool'] as const) {
+    if (typeof target[method] !== 'function') continue
+    const original = target[method].bind(server)
+    target[method] = (name, ...rest) => (names.includes(name) ? undefined : original(name, ...rest))
+  }
+}
+
 /**
  * Makes server.registerTool and server.tool skip tools outside the groups. Call it before registering any tool.
  * Returns a function that lists the groups that matched no tool, to warn about typing mistakes.

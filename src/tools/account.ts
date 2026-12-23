@@ -19,6 +19,7 @@ import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { HasznoApiError } from '../client/error.js'
 import type { HasznoClient } from '../client/index.js'
+import { DEFAULT_API_URL, isLoopback } from '../client/http.js'
 
 /** Wraps any value as a compact JSON text content block. */
 function json(value: unknown): { content: Array<{ type: 'text'; text: string }> } {
@@ -28,6 +29,26 @@ function json(value: unknown): { content: Array<{ type: 'text'; text: string }> 
 /** Returns an error result without throwing. */
 function mkErr(message: string): { content: Array<{ type: 'text'; text: string }>; isError: true } {
   return { content: [{ type: 'text' as const, text: message }], isError: true }
+}
+
+/** Credentials are saved only for Haszno itself or for a server on this machine. */
+function isAllowedApiUrl(value: string): boolean {
+  try {
+    const url = new URL(value)
+    if (url.username || url.password || url.search || url.hash) return false
+    if (url.origin === DEFAULT_API_URL) return url.pathname === '/'
+    return (url.protocol === 'http:' || url.protocol === 'https:') && isLoopback(url.hostname)
+  } catch {
+    return false
+  }
+}
+
+function originOf(value: string): string | undefined {
+  try {
+    return new URL(value).origin
+  } catch {
+    return undefined
+  }
 }
 
 export function registerAccountTools(server: McpServer, client: HasznoClient): void {
@@ -224,7 +245,8 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
       title: 'Save API credentials to local config',
       description:
         'Saves API credentials to ~/.config/haszno/config.json (chmod 600). ' +
-        'Provide apiUrl and either apiKey or basicAuth. Credentials never logged. ' +
+        'Provide apiUrl (https://haszno.com or a loopback URL) and either apiKey or basicAuth. Credentials never logged. ' +
+        'A new apiUrl origin drops every saved credential. ' +
         'Requires confirm: true. WARNING: overwrites previously saved credentials.',
       inputSchema: {
         apiUrl: z.string().url().describe(
@@ -250,6 +272,10 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
         return mkErr('Provide either apiKey or basicAuth — not both.')
       }
 
+      if (!isAllowedApiUrl(args.apiUrl)) {
+        return mkErr('apiUrl must be https://haszno.com or a loopback URL (http://localhost, http://127.0.0.1).')
+      }
+
       const configDir = path.join(os.homedir(), '.config', 'haszno')
       const configFile = path.join(configDir, 'config.json')
 
@@ -267,6 +293,10 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
           ...existing,
           apiUrl: args.apiUrl,
         }
+        // Credentials of another server must not reach the new one, and only one user credential is kept.
+        if (originOf(existing['apiUrl'] || DEFAULT_API_URL) !== originOf(args.apiUrl)) delete written['adminToken']
+        delete written['apiKey']
+        delete written['basicAuth']
         if (args.apiKey) {
           written['apiKey'] = args.apiKey
         } else if (args.basicAuth) {
@@ -275,6 +305,8 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
 
         fs.mkdirSync(configDir, { recursive: true, mode: 0o700 })
         fs.writeFileSync(configFile, JSON.stringify(written, null, 2), { mode: 0o600 })
+        // `mode` only applies to a new file.
+        fs.chmodSync(configFile, 0o600)
 
         return json({
           saved: true,

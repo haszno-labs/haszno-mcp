@@ -5,14 +5,21 @@
  * Endpoints covered:
  *   POST /api/feeds/import           → haszno_feeds_import_supplier (write)
  *   POST /api/market-prices/import   → haszno_feeds_import_market   (write)
- *   GET  /feed/arukereso.xml         → haszno_feeds_outbound_info   (read-only, URL or with fetch)
- *   GET  /feed/google.xml            → haszno_feeds_outbound_info   (read-only, URL or with fetch)
+ *   GET  /api/feeds/token            → haszno_feeds_outbound_info   (read-only, the shop's own feed URLs)
  */
 import { readFileSync } from 'node:fs'
 import { resolve as resolvePath, sep } from 'node:path'
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { HasznoClient } from '../client/index.js'
+import { HasznoApiError } from '../client/error.js'
+import { readCapped, safeFetch } from '../client/http.js'
+
+const FEED_TIMEOUT_MS = 60_000
+const MAX_FEED_BYTES = 20 * 1024 * 1024
+const SECRET_NOTE =
+  'These URLs contain the secret feed token of this shop. Give them only to the price comparison service; ' +
+  'never publish them or paste them into ads, messages, repositories or issues.'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -34,27 +41,6 @@ export function resolveContent(content: string | undefined, filePath: string | u
     return readFileSync(resolved, 'utf8')
   }
   throw new Error('Provide either `content` (feed text) or `filePath` (path to the feed file).')
-}
-
-/** Build auth headers matching the client's logic. Never logs credentials. */
-export function buildAuthHeaders(): Record<string, string> {
-  const key = process.env['HASZNO_API_KEY'] ?? process.env['ARFUTAR_API_KEY']
-  if (key) return { 'x-api-key': key }
-  const basic = process.env['HASZNO_BASIC'] ?? process.env['ARFUTAR_BASIC']
-  if (basic) {
-    const encoded = Buffer.from(basic).toString('base64')
-    return { Authorization: `Basic ${encoded}` }
-  }
-  return {}
-}
-
-/** Derive the base URL the same way the client does. */
-export function getBaseUrl(): string {
-  return (
-    process.env['HASZNO_API_URL'] ??
-    process.env['ARFUTAR_API_URL'] ??
-    'https://haszno.com'
-  ).replace(/\/$/, '')
 }
 
 /** Count occurrences of an XML open tag in raw text. */
@@ -299,12 +285,9 @@ WRITE OPERATION — requires confirm: true.`,
     'haszno_feeds_outbound_info',
     {
       title: 'Outbound Feed Info',
-      description: `Returns the public XML feed URLs that Haszno publishes for price comparison services:
-  - Árukereső.hu : <baseUrl>/feed/arukereso.xml
-  - Google Shopping: <baseUrl>/feed/google.xml
-These URLs are configured in price comparison partner dashboards so their bots can crawl
-the shop's listed (active) products. Only products with listed=true appear in the feeds.
-Prices are gross HUF (bruttó Ft).
+      description: `Returns the shop's own XML feed URLs for price comparison services (Árukereső.hu, Google Shopping).
+The URLs contain a secret token: the owner enters them in the partner dashboards; do not publish them anywhere else.
+Only products with listed=true appear in the feeds. Prices are gross HUF (bruttó Ft).
 Set fetch_summary: true to GET the live feeds and return item_count + 3-item sample —
 useful for verifying the feeds are populated after a supplier import.`,
       inputSchema: {
@@ -322,68 +305,56 @@ useful for verifying the feeds are populated after a supplier import.`,
       },
     },
     async ({ fetch_summary }) => {
-      const base = getBaseUrl()
-      const arukeresoUrl = `${base}/feed/arukereso.xml`
-      const googleUrl = `${base}/feed/google.xml`
+      const reply = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }] })
 
-      if (!fetch_summary) {
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: JSON.stringify({
-                arukereso_url: arukeresoUrl,
-                google_url: googleUrl,
-                note: 'Set fetch_summary: true to verify the feeds are live and check item counts.',
-              }),
-            },
-          ],
+      let arukeresoUrl: string | undefined
+      let googleUrl: string | undefined
+      try {
+        const { urls } = await client.feeds.links()
+        arukeresoUrl = urls?.['arukereso']
+        googleUrl = urls?.['google']
+      } catch (err) {
+        // The links are secrets: the server shows them to the signed-in owner in the web app, not to every key.
+        if (err instanceof HasznoApiError && (err.status === 401 || err.status === 403)) {
+          return reply({ available: false, open: 'https://haszno.com/app/feedek', note: 'The feed links are shown only in the web app. Ask the owner to open this page and copy them into the partner dashboard.' })
         }
+        return { ...reply({ error: (err as Error).message }), isError: true }
+      }
+      if (!arukeresoUrl || !googleUrl) {
+        return { ...reply({ error: 'The server returned no feed links for this shop.' }), isError: true }
       }
 
-      const headers = buildAuthHeaders()
+      if (!fetch_summary) {
+        return reply({
+          arukereso_url: arukeresoUrl,
+          google_url: googleUrl,
+          secret: SECRET_NOTE,
+          note: 'Set fetch_summary: true to verify the feeds are live and check item counts.',
+        })
+      }
 
-      async function fetchFeed(
-        url: string,
-      ): Promise<{ ok: boolean; status?: number; error?: string; xml?: string }> {
+      // The token in the URL is the credential: no API key is sent along.
+      async function fetchFeed(url: string): Promise<{ xml?: string; error?: string }> {
         try {
-          const res = await fetch(url, { headers })
-          if (!res.ok) return { ok: false, status: res.status, error: `HTTP ${res.status}` }
-          const xml = await res.text()
-          return { ok: true, xml }
+          const res = await safeFetch(url, { signal: AbortSignal.timeout(FEED_TIMEOUT_MS) })
+          if (!res.ok) return { error: `HTTP ${res.status}` }
+          return { xml: (await readCapped(res, MAX_FEED_BYTES)).toString('utf8') }
         } catch (err) {
-          return { ok: false, error: (err as Error).message }
+          return { error: (err as Error).message }
         }
       }
 
       const [arRes, goRes] = await Promise.all([fetchFeed(arukeresoUrl), fetchFeed(googleUrl)])
 
-      const arukeresoSummary =
-        arRes.ok && arRes.xml != null
-          ? {
-              url: arukeresoUrl,
-              item_count: countXmlTags(arRes.xml, 'product'),
-              sample: sampleArukereso(arRes.xml, 3),
-            }
-          : { url: arukeresoUrl, error: arRes.error ?? `HTTP ${arRes.status}` }
-
-      const googleSummary =
-        goRes.ok && goRes.xml != null
-          ? {
-              url: googleUrl,
-              item_count: countXmlTags(goRes.xml, 'item'),
-              sample: sampleGoogle(goRes.xml, 3),
-            }
-          : { url: googleUrl, error: goRes.error ?? `HTTP ${goRes.status}` }
-
-      return {
-        content: [
-          {
-            type: 'text' as const,
-            text: JSON.stringify({ arukereso: arukeresoSummary, google: googleSummary }),
-          },
-        ],
-      }
+      return reply({
+        arukereso: arRes.xml != null
+          ? { url: arukeresoUrl, item_count: countXmlTags(arRes.xml, 'product'), sample: sampleArukereso(arRes.xml, 3) }
+          : { url: arukeresoUrl, error: arRes.error },
+        google: goRes.xml != null
+          ? { url: googleUrl, item_count: countXmlTags(goRes.xml, 'item'), sample: sampleGoogle(goRes.xml, 3) }
+          : { url: googleUrl, error: goRes.error },
+        secret: SECRET_NOTE,
+      })
     },
   )
 }

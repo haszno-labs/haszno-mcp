@@ -14,6 +14,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
  *
  * Never logs or exposes credentials.
  *
+ * Every request goes through safeFetch: https only (http for loopback), no redirects.
+ *
  * Retries (max 3 attempts, exponential back-off):
  *   - GET/HEAD: network error, timeout, 5xx and 429.
  *   - Writes: 429 only (the server refused the request). A lost answer or a 5xx may mean the write
@@ -738,6 +740,11 @@ type AddCommitInput = {
     message: string;
     files: FileChange[];
 };
+/** Response of GET /api/feeds/token. The token and the URLs that contain it are secrets. */
+interface FeedLinks {
+    token: string;
+    urls: Record<string, string>;
+}
 
 /**
  * Haszno HTTP client — vendored into haszno-mcp.
@@ -861,6 +868,8 @@ interface HasznoClient {
         list(): Promise<Supplier[]>;
     };
     feeds: {
+        /** The shop's own feed links. The URLs carry a secret token. GET /api/feeds/token */
+        links(): Promise<FeedLinks>;
         importFeed(body: {
             supplierId: number;
             format: 'csv' | 'xml';

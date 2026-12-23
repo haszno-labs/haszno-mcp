@@ -50,7 +50,7 @@ function makeClient(overrides: Partial<HasznoClient> = {}): HasznoClient {
     settings: { get: vi.fn(), update: vi.fn() },
     stats: { get: vi.fn(), getImpact: vi.fn() },
     suppliers: { list: vi.fn() },
-    feeds: { importFeed: vi.fn(), importMarketPrices: vi.fn() },
+    feeds: { importFeed: vi.fn(), importMarketPrices: vi.fn(), links: vi.fn() },
     orders: { list: vi.fn(), receiveOrder: vi.fn(), ship: vi.fn(), createDemo: vi.fn() },
     rules: { listTemplates: vi.fn(), list: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), run: vi.fn(), runAll: vi.fn(), trigger: vi.fn(), listRuns: vi.fn(), undoUnlists: vi.fn() },
     proposals: { list: vi.fn(), approve: vi.fn(), reject: vi.fn(), rollback: vi.fn(), propose: vi.fn() },

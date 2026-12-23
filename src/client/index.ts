@@ -38,6 +38,7 @@ import type {
   Recommendations,
   AiShortlistResult,
   FeedImportResult,
+  FeedLinks,
   MarketImportResult,
   ApplyPricesResult,
   ApproveResult,
@@ -227,6 +228,8 @@ export interface HasznoClient {
   }
 
   feeds: {
+    /** The shop's own feed links. The URLs carry a secret token. GET /api/feeds/token */
+    links(): Promise<FeedLinks>
     importFeed(body: { supplierId: number; format: 'csv' | 'xml'; content: string }): Promise<FeedImportResult>
     importMarketPrices(body: { content: string }): Promise<MarketImportResult>
   }
@@ -460,6 +463,12 @@ function notSupportedLegacy(op: string): (..._args: unknown[]) => Promise<never>
   }
 }
 
+/** A string as one URL path segment. "." and ".." would move to another route even when encoded. */
+function segment(value: string): string {
+  if (value === '.' || value === '..') throw new Error(`Invalid value in a URL path: "${value}"`)
+  return encodeURIComponent(value)
+}
+
 // ── Factory ───────────────────────────────────────────────────────────────────
 
 export function createClient(opts: HttpOptions = {}): HasznoClient {
@@ -517,6 +526,7 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
     },
 
     feeds: {
+      links: () => get('/api/feeds/token', o),
       importFeed: notSupported('feeds.importFeed'),
       importMarketPrices: notSupported('feeds.importMarketPrices'),
     },
@@ -608,9 +618,9 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
       getReport: (day) =>
         day === 'latest'
           ? get('/api/agent/daily-report', o)
-          : get(`/api/agent/daily-report/${day}`, o),
+          : get(`/api/agent/daily-report/${segment(day)}`, o),
       getResearchBrief: () => get('/api/agent/research-brief', o),
-      postFindings: (day, body) => post(`/api/agent/daily-report/${day}/findings`, body, o),
+      postFindings: (day, body) => post(`/api/agent/daily-report/${segment(day)}/findings`, body, o),
       listActions: (params) => {
         const qs = new URLSearchParams()
         if (params?.status) qs.set('status', params.status)
@@ -626,12 +636,12 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
     modules: {
       listPrices: () => get('/api/shop/modules/prices', o),
       listMy: () => get('/api/shop/modules/my', o),
-      activate: (moduleId) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
-      cancel: (moduleId) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
-      resume: (moduleId) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
+      activate: (moduleId) => post(`/api/shop/modules/${segment(moduleId)}/activate`, null, o),
+      cancel: (moduleId) => post(`/api/shop/modules/${segment(moduleId)}/cancel`, null, o),
+      resume: (moduleId) => post(`/api/shop/modules/${segment(moduleId)}/resume`, null, o),
       manifest: () => get('/api/agent/modules', o),
-      enable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/enable`, null, o),
-      disable: (moduleId) => post(`/api/agent/modules/${encodeURIComponent(moduleId)}/disable`, null, o),
+      enable: (moduleId) => post(`/api/agent/modules/${segment(moduleId)}/enable`, null, o),
+      disable: (moduleId) => post(`/api/agent/modules/${segment(moduleId)}/disable`, null, o),
     },
 
     // /api/agent/booking/* — booking module; Bearer haszno_… required
@@ -651,7 +661,7 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
       addClosure: (body) => post('/api/agent/booking/exceptions', body, o),
       publish: (body) => post('/api/agent/booking/publish', body, o),
       listAppointments: (params) =>
-        get(`/api/agent/booking/appointments?from=${params.from}&to=${params.to}`, o),
+        get(`/api/agent/booking/appointments?${new URLSearchParams({ from: params.from, to: params.to })}`, o),
     },
 
     repos: {
@@ -725,6 +735,7 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
     },
 
     feeds: {
+      links: () => get('/api/feeds/token', o),
       importFeed: (body) => post('/api/feeds/import', body, o),
       importMarketPrices: (body) => post('/api/market-prices/import', body, o),
     },
@@ -835,8 +846,8 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
     peers: {
       createInvite: (body) => post('/api/peers/invites', body, o),
       listInvites: () => get('/api/peers/invites', o),
-      revokeInvite: (code) => del(`/api/peers/invites/${code}`, o),
-      acceptInvite: (code, body) => post(`/api/peers/invites/${code}/accept`, body, o),
+      revokeInvite: (code) => del(`/api/peers/invites/${segment(code)}`, o),
+      acceptInvite: (code, body) => post(`/api/peers/invites/${segment(code)}/accept`, body, o),
       listLinks: () => get('/api/peers/links', o),
       removeLink: (id) => del(`/api/peers/links/${id}`, o),
       setVisibility: (id, body) => put(`/api/peers/suppliers/${id}/visibility`, body, o),
@@ -851,7 +862,7 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
         const suffix = qs.toString() ? `?${qs.toString()}` : ''
         return get(`/api/blog${suffix}`, o)
       },
-      get: (slug) => get(`/api/blog/${slug}`, o),
+      get: (slug) => get(`/api/blog/${segment(slug)}`, o),
     },
 
     // manager.* requires a shop token (haszno_…). In legacy mode these endpoints
@@ -873,9 +884,9 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
     modules: {
       listPrices: () => get('/api/shop/modules/prices', o),
       listMy: () => get('/api/shop/modules/my', o),
-      activate: (moduleId) => post(`/api/shop/modules/${moduleId}/activate`, null, o),
-      cancel: (moduleId) => post(`/api/shop/modules/${moduleId}/cancel`, null, o),
-      resume: (moduleId) => post(`/api/shop/modules/${moduleId}/resume`, null, o),
+      activate: (moduleId) => post(`/api/shop/modules/${segment(moduleId)}/activate`, null, o),
+      cancel: (moduleId) => post(`/api/shop/modules/${segment(moduleId)}/cancel`, null, o),
+      resume: (moduleId) => post(`/api/shop/modules/${segment(moduleId)}/resume`, null, o),
       // /api/agent/* needs a Bearer shop token (requireBearerToken): a legacy key fails fast with a clear hint.
       manifest: notSupportedLegacy('modules.manifest'),
       enable: notSupportedLegacy('modules.enable'),

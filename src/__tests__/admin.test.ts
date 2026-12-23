@@ -460,11 +460,12 @@ describe('admin requests — attempts, empty bodies and host', () => {
     expect(calls).toHaveLength(1)
   })
 
-  it('a config token goes to the config host, unless a URL variable overrides it', () => {
+  it('a config token only goes to the apiUrl of the config file', () => {
     const config = { adminToken: 'haszno_adm_cfg', apiUrl: 'https://staging.test' }
-    expect(resolveAdminConnection({}, config, undefined)).toEqual({ adminToken: 'haszno_adm_cfg', baseUrl: 'https://staging.test' })
-    expect(resolveAdminConnection({ apiUrl: 'https://env.test' }, config, 'https://env.test').baseUrl).toBe('https://env.test')
-    expect(resolveAdminConnection({ adminToken: 'haszno_adm_env' }, config, undefined)).toEqual({ adminToken: 'haszno_adm_env', baseUrl: undefined })
+    expect(resolveAdminConnection({}, config)).toEqual({ adminToken: 'haszno_adm_cfg', baseUrl: 'https://staging.test' })
+    expect(resolveAdminConnection({ apiUrl: 'https://staging.test/' }, config).adminToken).toBe('haszno_adm_cfg')
+    expect(resolveAdminConnection({ apiUrl: 'https://env.test' }, config)).toEqual({ baseUrl: 'https://env.test' })
+    expect(resolveAdminConnection({ adminToken: 'haszno_adm_env' }, config)).toEqual({ adminToken: 'haszno_adm_env', baseUrl: 'https://staging.test' })
   })
 })
 

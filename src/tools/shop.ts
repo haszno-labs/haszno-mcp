@@ -51,10 +51,9 @@
 import * as fs from 'node:fs'
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { get, post, put, del, apiError, lostWriteError, type HttpOptions, SHOP_TOKEN_PREFIX } from '../client/http.js'
+import { get, post, put, del, sendBinary, type HttpOptions } from '../client/http.js'
 import { HasznoApiError } from '../client/error.js'
 import { registerJobTools } from './jobs.js'
-import { USER_AGENT } from '../version.js'
 
 // ── Shared helpers ─────────────────────────────────────────────────────────────
 
@@ -80,77 +79,6 @@ function mapApiError(e: unknown, context: string): { content: Array<{ type: 'tex
     return mkErr(`${context}: [${e.status}] ${e.message}${extra}`)
   }
   return mkErr(`${context}: ${String(e)}`)
-}
-
-// ── Raw binary upload helper ──────────────────────────────────────────────────
-
-/**
- * Build auth headers matching http.ts buildAuthHeader, without Content-Type
- * (caller sets Content-Type explicitly for the raw binary body).
- */
-function buildBearerHeaders(opts: HttpOptions): Record<string, string> {
-  const key = opts.noEnvFallback
-    ? opts.apiKey
-    : (opts.apiKey ??
-       process.env['HASZNO_API_TOKEN'] ??
-       process.env['HASZNO_API_KEY'] ??
-       process.env['ARFUTAR_API_KEY'])
-
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    'User-Agent': USER_AGENT,
-  }
-
-  if (key) {
-    if (key.startsWith(SHOP_TOKEN_PREFIX)) headers['Authorization'] = `Bearer ${key}`
-    else headers['x-api-key'] = key
-  } else {
-    const basic = opts.noEnvFallback
-      ? opts.basicAuth
-      : (opts.basicAuth ?? process.env['HASZNO_BASIC'] ?? process.env['ARFUTAR_BASIC'])
-    if (basic) {
-      headers['Authorization'] = `Basic ${Buffer.from(basic).toString('base64')}`
-    }
-  }
-  return headers
-}
-
-/**
- * Upload raw binary bytes to a path.
- * POST /api/v1/shop/images accepts raw body with Content-Type image/jpeg|png|webp.
- */
-async function uploadRawBinary<T>(
-  path: string,
-  bytes: Buffer,
-  mimeType: string,
-  opts: HttpOptions,
-): Promise<T> {
-  const baseUrl = (
-    opts.baseUrl ??
-    (opts.noEnvFallback ? undefined : (process.env['HASZNO_API_URL'] ?? process.env['ARFUTAR_API_URL'])) ??
-    'https://haszno.com'
-  ).replace(/\/$/, '')
-
-  const fetchFn = opts.fetch ?? fetch
-  const response = await fetchFn(`${baseUrl}${path}`, {
-    method: 'POST',
-    headers: {
-      ...buildBearerHeaders(opts),
-      'Content-Type': mimeType,
-    },
-    body: bytes,
-  }).catch((e: unknown) => {
-    throw lostWriteError(e)
-  })
-
-  if (!response.ok) throw apiError('POST', response, await response.text().catch(() => ''))
-
-  try {
-    const text = await response.text()
-    return (text ? JSON.parse(text) : undefined) as T
-  } catch (e) {
-    throw lostWriteError(e)
-  }
 }
 
 // ─── Category attribute validation ───────────────────────────────────────────
@@ -497,7 +425,7 @@ export function registerShopTools(
       return mkErr(`A kép valódi formátuma (${mime}) nem egyezik a megadott mimeType értékkel (${mimeType}).`)
     }
     try {
-      const result = await uploadRawBinary<{ id: number; url: string }>('/api/v1/shop/images', buffer, mime, opts)
+      const result = await sendBinary<{ id: number; url: string }>('POST', '/api/v1/shop/images', buffer, mime, {}, opts)
       return json(result)
     } catch (e) {
       return mapApiError(e, 'upload_image')
@@ -597,10 +525,12 @@ export function registerShopTools(
         }
 
         try {
-          const result = await uploadRawBinary<{ id: number; url: string }>(
+          const result = await sendBinary<{ id: number; url: string }>(
+            'POST',
             '/api/v1/shop/images',
             buffer,
             detectedMime,
+            {},
             opts,
           )
           return json(result)

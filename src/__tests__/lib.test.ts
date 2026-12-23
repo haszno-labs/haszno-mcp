@@ -65,7 +65,7 @@ describe('lib entry — no side effects on import', () => {
   it('HttpOptions type is exported (type-only check at runtime: import does not throw)', () => {
     // HttpOptions is a type; at runtime we just verify the import succeeded cleanly.
     // If there were top-level throws or missing exports this test would fail.
-    const opts: HttpOptions = { apiKey: 'haszno_test', baseUrl: 'http://test' }
+    const opts: HttpOptions = { apiKey: 'haszno_test', baseUrl: 'https://test' }
     expect(opts.apiKey).toBe('haszno_test')
   })
 })
@@ -77,7 +77,7 @@ describe('lib entry — no side effects on import', () => {
 describe('remote mode — haszno_shop_upload_image', () => {
   it('schema has no filePath parameter when remote: true', () => {
     const { server, tools } = makeStubServer()
-    registerShopTools(server, { apiKey: 'haszno_test', baseUrl: 'http://test' }, { remote: true })
+    registerShopTools(server, { apiKey: 'haszno_test', baseUrl: 'https://test' }, { remote: true })
 
     const upload = tools.get('haszno_shop_upload_image')
     expect(upload).toBeDefined()
@@ -90,7 +90,7 @@ describe('remote mode — haszno_shop_upload_image', () => {
 
   it('schema has filePath parameter when remote is omitted (local mode)', () => {
     const { server, tools } = makeStubServer()
-    registerShopTools(server, { apiKey: 'haszno_test', baseUrl: 'http://test' })
+    registerShopTools(server, { apiKey: 'haszno_test', baseUrl: 'https://test' })
 
     const upload = tools.get('haszno_shop_upload_image')
     expect(upload).toBeDefined()
@@ -103,7 +103,7 @@ describe('remote mode — haszno_shop_upload_image', () => {
 
   it('description says filePath is not available in remote mode', () => {
     const { server, tools } = makeStubServer()
-    registerShopTools(server, { apiKey: 'haszno_test', baseUrl: 'http://test' }, { remote: true })
+    registerShopTools(server, { apiKey: 'haszno_test', baseUrl: 'https://test' }, { remote: true })
 
     const upload = tools.get('haszno_shop_upload_image')
     expect(upload!.cfg.description).toContain('filePath is not available')
@@ -116,7 +116,7 @@ describe('remote mode — haszno_shop_upload_image', () => {
     const { server, tools } = makeStubServer()
     registerShopTools(
       server,
-      { apiKey: 'haszno_test', baseUrl: 'http://test', fetch: mockFetch },
+      { apiKey: 'haszno_test', baseUrl: 'https://test', fetch: mockFetch },
       { remote: true },
     )
 
@@ -139,7 +139,7 @@ describe('remote mode — haszno_shop_upload_image', () => {
     const { server, tools } = makeStubServer()
     registerShopTools(
       server,
-      { apiKey: 'haszno_test', baseUrl: 'http://test', fetch: makeFetch().fn },
+      { apiKey: 'haszno_test', baseUrl: 'https://test', fetch: makeFetch().fn },
       { remote: true },
     )
 
@@ -166,7 +166,7 @@ describe('auth — opts.apiKey priority over env vars', () => {
     process.env['HASZNO_API_TOKEN'] = 'haszno_env_wrong_token'
     process.env['HASZNO_API_KEY'] = 'haszno_env_wrong_key'
     process.env['ARFUTAR_API_KEY'] = 'arfutar_env_wrong_key'
-    process.env['HASZNO_API_URL'] = 'http://wrong-env-url'
+    process.env['HASZNO_API_URL'] = 'https://wrong-env-url'
   })
 
   afterEach(() => {
@@ -186,7 +186,7 @@ describe('auth — opts.apiKey priority over env vars', () => {
 
     registerShopTools(server, {
       apiKey: 'haszno_injected_correct',
-      baseUrl: 'http://correct-base-url',
+      baseUrl: 'https://correct-base-url',
       fetch: mockFetch,
     })
 
@@ -198,7 +198,7 @@ describe('auth — opts.apiKey priority over env vars', () => {
     const authHeader = calls[0]!.headers['Authorization'] ?? calls[0]!.headers['authorization']
     expect(authHeader).toBe('Bearer haszno_injected_correct')
     // Also verify the correct baseUrl was used (not the env-poisoned one)
-    expect(calls[0]!.url).toContain('http://correct-base-url')
+    expect(calls[0]!.url).toContain('https://correct-base-url')
     expect(calls[0]!.url).not.toContain('wrong-env-url')
   })
 
@@ -210,7 +210,7 @@ describe('auth — opts.apiKey priority over env vars', () => {
       server,
       {
         apiKey: 'haszno_remote_correct',
-        baseUrl: 'http://remote-base-url',
+        baseUrl: 'https://remote-base-url',
         fetch: mockFetch,
       },
       { remote: true },
@@ -222,7 +222,7 @@ describe('auth — opts.apiKey priority over env vars', () => {
     expect(calls.length).toBeGreaterThan(0)
     const authHeader = calls[0]!.headers['Authorization'] ?? calls[0]!.headers['authorization']
     expect(authHeader).toBe('Bearer haszno_remote_correct')
-    expect(calls[0]!.url).toContain('http://remote-base-url')
+    expect(calls[0]!.url).toContain('https://remote-base-url')
   })
 
   it('in remote mode without explicit apiKey, env fallbacks are disabled (no auth sent)', async () => {
@@ -232,7 +232,7 @@ describe('auth — opts.apiKey priority over env vars', () => {
     // remote: true, NO apiKey in opts — env vars MUST NOT be used
     registerShopTools(
       server,
-      { baseUrl: 'http://test', fetch: mockFetch },
+      { baseUrl: 'https://test', fetch: mockFetch },
       { remote: true },
     )
 
