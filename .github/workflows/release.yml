@@ -6,8 +6,12 @@ on:
 permissions:
   contents: read
 jobs:
-  publish:
+  pack:
     runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.decide.outputs.skip }}
+      archive: ${{ steps.decide.outputs.archive }}
+      sha512: ${{ steps.decide.outputs.sha512 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,14 +21,102 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - run: npm run build
-      - name: Publish to npm if the version is new
+      - name: Pack archive if version is new
+        id: decide
         run: |
           NAME=$(node -p "require('./package.json').name")
           VER=$(node -p "require('./package.json').version")
           if npm view "$NAME@$VER" version >/dev/null 2>&1; then
             echo "$NAME@$VER is already on npm — skipping publish"
-          else
-            npm publish --access public
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          ARCHIVE=$(npm pack --ignore-scripts --silent)
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "archive=$ARCHIVE" >> "$GITHUB_OUTPUT"
+          echo "sha512=$(sha512sum "$ARCHIVE" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.decide.outputs.skip != 'true'
+        with:
+          name: npm-archive
+          path: '*.tgz'
+          if-no-files-found: error
+  # Runs the package with freshly resolved dependencies, so it gets no secrets and cannot change the archive that is published.
+  smoke-test:
+    needs: pack
+    if: needs.pack.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-archive
+          path: archive
+      - run: node scripts/smoke-test.mjs archive/*.tgz
+  publish:
+    needs: [pack, smoke-test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-archive
+      - run: |
+          # The test job ran third-party code, so make sure this is still the archive that was packed.
+          echo "$SHA512  ./$ARCHIVE" | sha512sum --check
+          npm publish "./$ARCHIVE" --access public --ignore-scripts
         env:
+          ARCHIVE: ${{ needs.pack.outputs.archive }}
+          SHA512: ${{ needs.pack.outputs.sha512 }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  # Lists the version in the official MCP Registry, where agents and MCP directories look for servers.
+  registry:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC proves that we own io.github.haszno-labs/*
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.28
+    steps:
+      - uses: actions/checkout@v4
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive=mcp-publisher_linux_amd64.tar.gz
+          base="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl -fsSL -o "$archive" "$base/$archive"
+          curl -fsSL -o "$archive.sigstore.json" "$base/$archive.sigstore.json"
+          cosign verify-blob --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" "$archive"
+          tar xzf "$archive" mcp-publisher
+      - name: Wait for the npm version
+        run: |
+          VER=$(node -p "require('./server.json').packages[0].version")
+          for _ in $(seq 40); do
+            curl -fsS -o /dev/null "https://registry.npmjs.org/@haszno%2Fmcp/$VER" && exit 0
+            sleep 15
+          done
+          echo "::error::@haszno/mcp@$VER did not appear on npm"; exit 1
+      - name: Publish to the MCP Registry if the version is new
+        run: |
+          VER=$(node -p "require('./server.json').version")
+          if curl -fsS "https://registry.modelcontextprotocol.io/v0/servers?search=io.github.haszno-labs/haszno&version=$VER" \
+            | jq -e --arg v "$VER" '.servers[]? | select(.server.name == "io.github.haszno-labs/haszno" and .server.version == $v)' >/dev/null; then
+            echo "$VER is already listed — skipping"
+          else
+            ./mcp-publisher login github-oidc
+            ./mcp-publisher publish
+          fi

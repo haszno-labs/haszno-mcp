@@ -98,13 +98,14 @@ export function lostWriteError(cause: unknown): Error {
 
 /** Builds the error of a >= 400 answer from the API error envelope. */
 export function apiError(method: string, response: Response, body: string): HasznoApiError {
-  let json: { error?: string; code?: string; requestId?: string; docs?: unknown } = {}
+  let json: { error?: string; message?: string; code?: string; requestId?: string; docs?: unknown } = {}
   try {
     json = (JSON.parse(body) as typeof json | null) ?? {}
   } catch {
     // not JSON — keep the generic message
   }
-  let message = json.error || `HTTP ${response.status}`
+  // The Data API (/api/data/v1) answers with `message`, every other route with `error`.
+  let message = json.error || json.message || `HTTP ${response.status}`
   if (!isRead(method) && response.status >= 500) message += ` — ${UNCERTAIN_WRITE}`
   return new HasznoApiError(
     response.status,

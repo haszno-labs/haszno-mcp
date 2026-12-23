@@ -10,6 +10,27 @@ A szerver stdio transzporton fut, és hozzáférést ad a Haszno árazási platf
 
 ---
 
+## SEO-adatok AI-ügynököknek
+
+Kérdezd a Claude Code-ot, a Codexet vagy a Cursort a saját szavaiddal: *Mennyire nehéz a „futócipő” kulcsszó, és mely boltok
+jelennek meg rá? Kik a versenytársaim? Kik hivatkoznak az alza.hu-ra?*
+
+Készíts olvasási tokent a Haszno appban → [API-kulcsok](https://haszno.com/app/api-kulcsok), majd a Claude Code-ban:
+
+```bash
+claude mcp add haszno -e HASZNO_API_TOKEN=haszno_xxxx -- npx -y @haszno/mcp
+```
+
+Az eszközök neve `haszno_market_*`: kulcsszó-nehézség, boltok egy kulcsszóra, kapcsolódó kulcsszavak, trend, hivatkozások,
+versenytársak, hiányzó kulcsszavak, SEO-audit és piaci árak. A `HASZNO_TOOLS=market` beállítás csak ezeket tölti be.
+
+**Mire jó:** magyar piaci SEO-munkához. A béta idején napi kreditkereten belül ingyenes.
+
+**Mire nem:** Google-helyezésekhez és külföldi kulcsszavakhoz. A helyezések a Haszno saját bolti indexéből származnak,
+külföldről kevés az adat, és sok kulcsszóhoz nincs keresésszám.
+
+---
+
 ## Kapcsolódó repók
 
 | Repó | Leírás |
@@ -120,11 +141,18 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 | `HASZNO_API_TOKEN` | Bolt-token (ajánlott; `haszno_` előtagú tokenekhez) |
 | `HASZNO_API_KEY` | API kulcs — bolt-token vagy hagyományos kulcs |
 | `HASZNO_TOOLS` | Csak a megadott eszközcsoportok betöltése, például `products,orders,shop_job` (alapból minden eszköz) |
+| `HASZNO_READ_ONLY` | `1`, `true`, `yes` vagy `on` értékre állítva csak az olvasó eszközöket regisztrálja (alapból ki) |
 
-A csoport az eszköznév `haszno_` utáni része. Mind a 161 eszköz leírása kb. 175 KB, ezért a szűrő kontextust takarít meg
+A csoport az eszköznév `haszno_` utáni része. Mind a 174 eszköz leírása kb. 188 KB, ezért a szűrő kontextust takarít meg
 azoknál az ügynököknél, amelyek induláskor minden eszközt betöltenek. A `haszno_account_whoami`, a
 `haszno_account_doctor` és a `haszno_capabilities` mindig megmarad. A szűrő nem jogosultság: az írás ellen csak olvasó
 tokent használj.
+
+A `HASZNO_READ_ONLY=1` csak **ennek az MCP-kiszolgálónak** az írásra alkalmas eszközeit rejti el — az ügynök nem látja
+őket. Ez nem jogosultság-kezelés: más HTTP-kliensen keresztül az API írásra alkalmas végpontjai továbbra is elérhetők.
+A valódi védelemhez olvasó API-tokent (tokenScope: `read` vagy `mcp:read`) használj. A `haszno_market_*` eszközök megmaradnak, és a hívásaik
+Data API-kreditet fogyasztanak. A `HASZNO_TOOLS` és a
+`HASZNO_READ_ONLY` egyszerre is alkalmazható.
 
 ---
 
