@@ -465,7 +465,7 @@ describe('admin requests — attempts, empty bodies and host', () => {
     expect(resolveAdminConnection({}, config)).toEqual({ adminToken: 'haszno_adm_cfg', baseUrl: 'https://staging.test' })
     expect(resolveAdminConnection({ apiUrl: 'https://staging.test/' }, config).adminToken).toBe('haszno_adm_cfg')
     expect(resolveAdminConnection({ apiUrl: 'https://env.test' }, config)).toEqual({ baseUrl: 'https://env.test' })
-    expect(resolveAdminConnection({ adminToken: 'haszno_adm_env' }, config)).toEqual({ adminToken: 'haszno_adm_env', baseUrl: undefined })
+    expect(resolveAdminConnection({ adminToken: 'haszno_adm_env' }, config)).toEqual({ adminToken: 'haszno_adm_env', baseUrl: 'https://staging.test' })
   })
 })
 

@@ -12,6 +12,7 @@ import { resolve as resolvePath, sep } from 'node:path'
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { HasznoClient } from '../client/index.js'
+import { HasznoApiError } from '../client/error.js'
 import { readCapped, safeFetch } from '../client/http.js'
 
 const FEED_TIMEOUT_MS = 60_000
@@ -313,6 +314,10 @@ useful for verifying the feeds are populated after a supplier import.`,
         arukeresoUrl = urls?.['arukereso']
         googleUrl = urls?.['google']
       } catch (err) {
+        // The links are secrets: the server shows them to the signed-in owner in the web app, not to every key.
+        if (err instanceof HasznoApiError && (err.status === 401 || err.status === 403)) {
+          return reply({ available: false, open: 'https://haszno.com/app/feedek', note: 'The feed links are shown only in the web app. Ask the owner to open this page and copy them into the partner dashboard.' })
+        }
         return { ...reply({ error: (err as Error).message }), isError: true }
       }
       if (!arukeresoUrl || !googleUrl) {

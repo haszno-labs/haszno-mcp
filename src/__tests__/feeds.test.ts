@@ -4,6 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { HasznoClient } from '../client/index.js'
+import { HasznoApiError } from '../client/error.js'
 import {
   registerFeedsTools,
   resolveContent,
@@ -375,6 +376,14 @@ describe('haszno_feeds_outbound_info', () => {
     expect(r.google_url).toBe(LINKS.urls.google)
     expect(r.secret).toContain('never publish')
     expect(mockFetch).not.toHaveBeenCalled()
+  })
+
+  it('points to the web app when the key may not read the links', async () => {
+    const server = makeMockServer()
+    registerFeedsTools(server as never, makeMockClient({ links: vi.fn().mockRejectedValue(new HasznoApiError(401, 'no')) }))
+    const { result, isError } = await callTool(server, 'haszno_feeds_outbound_info', { fetch_summary: false })
+    expect(isError).toBeFalsy()
+    expect(result).toMatchObject({ available: false, open: 'https://haszno.com/app/feedek' })
   })
 
   it('does not fall back to another feed when the server gives no link', async () => {

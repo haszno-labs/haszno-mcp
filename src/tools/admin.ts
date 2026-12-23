@@ -64,7 +64,7 @@ export function resolveAdminConnection(
   env: { adminToken?: string; apiUrl?: string },
   config: { adminToken?: string; apiUrl?: string },
 ): { adminToken?: string; baseUrl?: string } {
-  if (env.adminToken) return { adminToken: env.adminToken, baseUrl: env.apiUrl }
+  if (env.adminToken) return { adminToken: env.adminToken, baseUrl: env.apiUrl ?? config.apiUrl }
   if (env.apiUrl && !sameApiUrl(env.apiUrl, config.apiUrl)) return { baseUrl: env.apiUrl }
   return { adminToken: config.adminToken, baseUrl: config.apiUrl }
 }
