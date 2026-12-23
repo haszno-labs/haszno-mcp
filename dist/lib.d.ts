@@ -1,5 +1,26 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
+/**
+ * Low-level fetch wrapper — the ONLY place HTTP calls happen in the client.
+ *
+ * Authentication is dual-mode:
+ *   - Shop API token (starts with "haszno_"): Authorization: Bearer <token>
+ *     Accepted from HASZNO_API_TOKEN (preferred), HASZNO_API_KEY, ARFUTAR_API_KEY, or opts.apiKey.
+ *   - Non-prefixed API key: x-api-key header (unchanged legacy behaviour).
+ *   - HTTP Basic ("user:password"): Authorization: Basic <base64> (unchanged).
+ *
+ * The haszno_ prefix is the token's shape, not a scope selection — any key that
+ * starts with "haszno_" is a shop Bearer token; everything else is a legacy key.
+ *
+ * Never logs or exposes credentials.
+ *
+ * Retries (max 3 attempts, exponential back-off):
+ *   - GET/HEAD: network error, timeout, 5xx and 429.
+ *   - Writes: 429 only (the server refused the request). A lost answer or a 5xx may mean the write
+ *     already ran, so it is never repeated; the error says the outcome has to be checked first.
+ *   - A Retry-After of at most 10 s replaces the back-off delay.
+ */
+
 interface HttpOptions {
     baseUrl?: string;
     apiKey?: string;

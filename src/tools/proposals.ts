@@ -239,7 +239,7 @@ Margin percentages are calculated on the net sale price after VAT.`,
 **NOT available with a shop API token (haszno_).** Bearer tokens are permanently
 blocked from approval operations (the server returns 403 with
 "Az ügynök-token nem hagyhat jóvá árjavaslatokat"). Approval requires a human
-session. Use the Haszno web app at https://haszno.com/app/javaslatok instead.
+session. Use the Haszno web app at https://haszno.com/app/jovahagyas instead.
 This tool works with legacy key (x-api-key) and HTTP Basic credentials.
 
 If \`ids\` is provided: approve only those proposal IDs.
@@ -304,7 +304,7 @@ Workflow:
 
 **NOT available with a shop API token (haszno_).** Bearer tokens are permanently
 blocked from rejection operations. Use the Haszno web app at
-https://haszno.com/app/javaslatok instead.
+https://haszno.com/app/jovahagyas instead.
 This tool works with legacy key (x-api-key) and HTTP Basic credentials.
 
 Rejected proposals are kept in history (status becomes "rejected") so you can
@@ -360,8 +360,9 @@ Constraints:
     / (1−minMarginPct)). The server enforces this — a price below floor returns 422.
   • reason must be 1–500 characters of plain text. It is stored verbatim and
     shown to the shop owner — write clearly why the price change makes sense.
-  • A nonce is generated automatically and reused on transport retries to prevent
-    duplicate proposals. Do not call this tool twice for the same change.
+  • The request is repeated only after a 429, with the same generated nonce. Do not
+    call this tool twice for the same change; after an uncertain outcome, check with
+    haszno_proposals_list first.
 
 Returns on success:
   • id — the new proposal's ID
@@ -432,7 +433,7 @@ Error codes:
 
 **NOT available with a shop API token (haszno_).** Bearer tokens are permanently
 blocked from rollback operations. Use the Haszno web app at
-https://haszno.com/app/javaslatok instead.
+https://haszno.com/app/jovahagyas instead.
 This tool works with legacy key (x-api-key) and HTTP Basic credentials.
 
 Use this when an approval batch produced incorrect prices and you want to

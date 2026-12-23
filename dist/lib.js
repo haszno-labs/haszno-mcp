@@ -2,14 +2,72 @@
 import * as fs2 from "fs";
 import { z as z3 } from "zod";
 
+// src/client/tool-context.ts
+import { AsyncLocalStorage } from "async_hooks";
+var toolNameStorage = new AsyncLocalStorage();
+var apiErrorStorage = new AsyncLocalStorage();
+function recordApiDocs(docs) {
+  const call = apiErrorStorage.getStore();
+  if (call) call.docs = docs;
+}
+async function withApiDocs(run) {
+  const call = {};
+  return apiErrorStorage.run(call, async () => {
+    let result;
+    try {
+      result = await run();
+    } catch (error) {
+      if (!call.docs) throw error;
+      result = { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] };
+    }
+    const { docs } = call;
+    if (!docs || !result?.isError || result.content?.some((c) => c.text?.includes(docs))) return result;
+    return { ...result, content: [...result.content ?? [], { type: "text", text: `Docs: ${docs}` }] };
+  });
+}
+var TOOL_HEADER_RE = /^[a-zA-Z0-9_.:\- ]{1,80}$/;
+function currentToolName() {
+  const name = toolNameStorage.getStore();
+  if (name !== void 0 && TOOL_HEADER_RE.test(name)) return name;
+  return void 0;
+}
+function patchForToolContext(server) {
+  if (server.__toolContextPatched) return;
+  const original = server.registerTool.bind(server);
+  server.registerTool = function(name, schema, handler, ...rest) {
+    const wrapped = (...args) => toolNameStorage.run(name, () => withApiDocs(() => handler(...args)));
+    return original(name, schema, wrapped, ...rest);
+  };
+  const withTool = server;
+  if (typeof withTool.tool === "function") {
+    const originalTool = withTool.tool.bind(server);
+    withTool.tool = (...args) => {
+      const name = args[0];
+      const handler = args[args.length - 1];
+      if (typeof name === "string" && typeof handler === "function") {
+        const fn = handler;
+        args[args.length - 1] = (...a) => toolNameStorage.run(name, () => withApiDocs(() => fn(...a)));
+      }
+      return originalTool(...args);
+    };
+  }
+  ;
+  server.__toolContextPatched = true;
+}
+
 // src/client/error.ts
+function docsUrl(value) {
+  return typeof value === "string" && /^https:\/\/docs\.haszno\.com\/[\w\-./#?=&%]*$/.test(value) ? value : void 0;
+}
 var HasznoApiError = class extends Error {
-  constructor(status, message2, code, requestId) {
+  constructor(status, message2, code, requestId, docs) {
     super(message2);
     this.status = status;
     this.name = "HasznoApiError";
     this.code = code;
     this.requestId = requestId;
+    this.docs = docsUrl(docs);
+    recordApiDocs(this.docs);
   }
   status;
   /**
@@ -24,40 +82,94 @@ var HasznoApiError = class extends Error {
    * reporting a problem. Undefined when not supplied by the server.
    */
   requestId;
+  /** Documentation page about this error (the envelope's `docs` field). Older servers omit it. */
+  docs;
 };
 
-// src/client/tool-context.ts
-import { AsyncLocalStorage } from "async_hooks";
-var toolNameStorage = new AsyncLocalStorage();
-var TOOL_HEADER_RE = /^[a-zA-Z0-9_.:\- ]{1,80}$/;
-function currentToolName() {
-  const name = toolNameStorage.getStore();
-  if (name !== void 0 && TOOL_HEADER_RE.test(name)) return name;
-  return void 0;
-}
-function patchForToolContext(server) {
-  if (server.__toolContextPatched) return;
-  const original = server.registerTool.bind(server);
-  server.registerTool = function(name, schema, handler, ...rest) {
-    const wrapped = (...args) => toolNameStorage.run(name, () => handler(...args));
-    return original(name, schema, wrapped, ...rest);
-  };
-  const withTool = server;
-  if (typeof withTool.tool === "function") {
-    const originalTool = withTool.tool.bind(server);
-    withTool.tool = (...args) => {
-      const name = args[0];
-      const handler = args[args.length - 1];
-      if (typeof name === "string" && typeof handler === "function") {
-        const fn = handler;
-        args[args.length - 1] = (...a) => toolNameStorage.run(name, () => fn(...a));
+// package.json
+var package_default = {
+  name: "@haszno/mcp",
+  version: "0.12.0",
+  mcpName: "io.github.haszno-labs/haszno",
+  description: "MCP server for Haszno: SEO data for Hungary (keywords, backlinks, competitors, site audits), market prices, and your webshop's products, pricing and orders",
+  keywords: [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "seo",
+    "seo-api",
+    "seo-data",
+    "keyword-research",
+    "backlinks",
+    "serp",
+    "competitor-analysis",
+    "price-monitoring",
+    "ecommerce",
+    "dropshipping",
+    "hungary",
+    "claude",
+    "ai-agents"
+  ],
+  homepage: "https://haszno.com/en/adat-api",
+  license: "MIT",
+  type: "module",
+  main: "./dist/index.js",
+  types: "./dist/index.d.ts",
+  bin: {
+    "haszno-mcp": "dist/index.js"
+  },
+  exports: {
+    ".": {
+      import: {
+        types: "./dist/index.d.ts",
+        default: "./dist/index.js"
       }
-      return originalTool(...args);
-    };
+    },
+    "./lib": {
+      import: {
+        types: "./dist/lib.d.ts",
+        default: "./dist/lib.js"
+      }
+    }
+  },
+  files: [
+    "dist",
+    "README.md",
+    "README.hu.md"
+  ],
+  repository: {
+    type: "git",
+    url: "git+https://github.com/haszno-labs/haszno-mcp.git"
+  },
+  scripts: {
+    build: "tsup",
+    bump: "npm version patch --no-git-tag-version && node scripts/sync-server-json.mjs && npm run build",
+    "bump:minor": "npm version minor --no-git-tag-version && node scripts/sync-server-json.mjs && npm run build",
+    dev: "tsup --watch",
+    typecheck: "tsc --noEmit",
+    test: "vitest run --passWithNoTests"
+  },
+  dependencies: {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    zod: "^4.0"
+  },
+  devDependencies: {
+    "@types/node": "^22.20.5",
+    tsup: "^8.3.0",
+    typescript: "^5.5.4",
+    vitest: "^2.1.4"
+  },
+  engines: {
+    node: ">=20"
+  },
+  publishConfig: {
+    access: "public"
   }
-  ;
-  server.__toolContextPatched = true;
-}
+};
+
+// src/version.ts
+var VERSION = package_default.version;
+var USER_AGENT = `haszno-mcp/${VERSION}`;
 
 // src/client/http.ts
 var SHOP_TOKEN_PREFIX = "haszno_";
@@ -80,6 +192,36 @@ function buildAuthHeader(opts) {
 async function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
+var MAX_RETRY_AFTER_MS = 1e4;
+var UNCERTAIN_WRITE = "A m\u0171velet eredm\xE9nye bizonytalan: lehet, hogy a szerveren lefutott. Ism\xE9tl\xE9s el\u0151tt ellen\u0151rizd egy olvas\xF3 m\u0171velettel.";
+function isRead(method) {
+  return method === "GET" || method === "HEAD";
+}
+function lostWriteError(cause) {
+  return new Error(`Network error: ${String(cause)} \u2014 ${UNCERTAIN_WRITE}`);
+}
+function apiError(method, response, body) {
+  let json5 = {};
+  try {
+    json5 = JSON.parse(body) ?? {};
+  } catch {
+  }
+  let message2 = json5.error || json5.message || `HTTP ${response.status}`;
+  if (!isRead(method) && response.status >= 500) message2 += ` \u2014 ${UNCERTAIN_WRITE}`;
+  return new HasznoApiError(
+    response.status,
+    message2,
+    json5.code || void 0,
+    json5.requestId || (response.headers.get("x-request-id") ?? void 0),
+    docsUrl(json5.docs)
+  );
+}
+function retryAfterMs(response) {
+  const value = response.headers.get("retry-after")?.trim();
+  if (!value) return void 0;
+  const ms = /^\d+$/.test(value) ? Number(value) * 1e3 : Math.max(0, Date.parse(value) - Date.now());
+  return ms <= MAX_RETRY_AFTER_MS ? ms : void 0;
+}
 async function request(method, path3, body, opts) {
   const baseUrl = (opts.baseUrl ?? (opts.noEnvFallback ? void 0 : process.env["HASZNO_API_URL"] ?? process.env["ARFUTAR_API_URL"]) ?? "https://haszno.com").replace(/\/$/, "");
   const url = `${baseUrl}${path3}`;
@@ -91,16 +233,21 @@ async function request(method, path3, body, opts) {
   const headers = {
     "Content-Type": "application/json",
     "Accept": "application/json",
-    "User-Agent": "haszno-mcp/0.6.0",
+    "User-Agent": USER_AGENT,
     ...buildAuthHeader(opts),
     ...toolName ? { "X-Haszno-Tool": toolName } : {}
   };
+  const read = isRead(method);
   let lastError;
+  let retryAfter;
   for (let attempt = 0; attempt < maxRetries; attempt++) {
-    if (attempt > 0) await sleep(retryDelayMs * Math.pow(2, attempt - 1));
+    if (attempt > 0) await sleep(retryAfter ?? retryDelayMs * Math.pow(2, attempt - 1));
+    retryAfter = void 0;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let response;
+    let text = "";
+    let failure;
     try {
       response = await fetchFn(url, {
         method,
@@ -108,34 +255,29 @@ async function request(method, path3, body, opts) {
         body: body !== void 0 ? JSON.stringify(body) : void 0,
         signal: controller.signal
       });
+      text = await response.text();
     } catch (err) {
-      lastError = err;
-      continue;
+      failure = err;
     } finally {
       clearTimeout(timer);
     }
-    if ((response.status === 429 || response.status >= 500) && attempt < maxRetries - 1) {
-      lastError = new HasznoApiError(response.status, `HTTP ${response.status}`);
+    if (!response || failure !== void 0 && response.ok) {
+      if (!read) throw lostWriteError(failure);
+      lastError = failure;
       continue;
     }
-    if (!response.ok) {
-      let message2 = `HTTP ${response.status}`;
-      let code;
-      let requestId = response.headers.get("x-request-id") ?? void 0;
-      try {
-        const json5 = await response.json();
-        message2 = json5.error || json5.message || message2;
-        if (json5.code) code = json5.code;
-        if (json5.requestId) requestId = json5.requestId;
-      } catch {
-      }
-      throw new HasznoApiError(response.status, message2, code, requestId);
+    if ((response.status === 429 || read && response.status >= 500) && attempt < maxRetries - 1) {
+      retryAfter = retryAfterMs(response);
+      continue;
     }
-    const text = await response.text();
+    if (!response.ok) throw apiError(method, response, text);
     if (!text) return void 0;
-    return JSON.parse(text);
+    try {
+      return JSON.parse(text);
+    } catch (err) {
+      throw read ? err : lostWriteError(err);
+    }
   }
-  if (lastError instanceof HasznoApiError) throw lastError;
   throw new Error(`Network error after ${maxRetries} attempts: ${String(lastError)}`);
 }
 function get(path3, opts) {
@@ -385,7 +527,7 @@ function buildAuthHeaders(opts) {
   const key = opts.noEnvFallback ? opts.apiKey : opts.apiKey ?? process.env["HASZNO_API_TOKEN"] ?? process.env["HASZNO_API_KEY"] ?? process.env["ARFUTAR_API_KEY"];
   const headers = {
     Accept: "application/json",
-    "User-Agent": "haszno-mcp/0.5.0"
+    "User-Agent": USER_AGENT
   };
   if (key) {
     if (key.startsWith(SHOP_TOKEN_PREFIX)) headers["Authorization"] = `Bearer ${key}`;
@@ -412,21 +554,16 @@ async function putRawBinary(apiPath, bytes, mimeType, extraHeaders, opts) {
       ...extraHeaders
     },
     body: bytes
+  }).catch((e) => {
+    throw lostWriteError(e);
   });
-  if (!response.ok) {
-    let message2 = `HTTP ${response.status}`;
-    let code;
-    try {
-      const data = await response.json();
-      if (data.error) message2 = data.error;
-      if (data.code) code = data.code;
-    } catch {
-    }
-    throw new HasznoApiError(response.status, message2, code);
+  if (!response.ok) throw apiError("PUT", response, await response.text().catch(() => ""));
+  try {
+    const text = await response.text();
+    return text ? JSON.parse(text) : void 0;
+  } catch (e) {
+    throw lostWriteError(e);
   }
-  const text = await response.text();
-  if (!text) return void 0;
-  return JSON.parse(text);
 }
 async function getRawBinary(apiPath, opts) {
   const baseUrl = resolveBaseUrl(opts);
@@ -435,17 +572,7 @@ async function getRawBinary(apiPath, opts) {
     method: "GET",
     headers: buildAuthHeaders(opts)
   });
-  if (!response.ok) {
-    let message2 = `HTTP ${response.status}`;
-    let code;
-    try {
-      const data = await response.json();
-      if (data.error) message2 = data.error;
-      if (data.code) code = data.code;
-    } catch {
-    }
-    throw new HasznoApiError(response.status, message2, code);
-  }
+  if (!response.ok) throw apiError("GET", response, await response.text().catch(() => ""));
   const arrayBuffer = await response.arrayBuffer();
   return Buffer.from(arrayBuffer);
 }
@@ -924,7 +1051,7 @@ function buildBearerHeaders(opts) {
   const key = opts.noEnvFallback ? opts.apiKey : opts.apiKey ?? process.env["HASZNO_API_TOKEN"] ?? process.env["HASZNO_API_KEY"] ?? process.env["ARFUTAR_API_KEY"];
   const headers = {
     Accept: "application/json",
-    "User-Agent": "haszno-mcp/0.4.0"
+    "User-Agent": USER_AGENT
   };
   if (key) {
     if (key.startsWith(SHOP_TOKEN_PREFIX)) headers["Authorization"] = `Bearer ${key}`;
@@ -947,19 +1074,16 @@ async function uploadRawBinary(path3, bytes, mimeType, opts) {
       "Content-Type": mimeType
     },
     body: bytes
+  }).catch((e) => {
+    throw lostWriteError(e);
   });
-  if (!response.ok) {
-    let message2 = `HTTP ${response.status}`;
-    try {
-      const data = await response.json();
-      if (data.error) message2 = data.error;
-    } catch {
-    }
-    throw new HasznoApiError(response.status, message2);
+  if (!response.ok) throw apiError("POST", response, await response.text().catch(() => ""));
+  try {
+    const text = await response.text();
+    return text ? JSON.parse(text) : void 0;
+  } catch (e) {
+    throw lostWriteError(e);
   }
-  const text = await response.text();
-  if (!text) return void 0;
-  return JSON.parse(text);
 }
 async function validateCategoryAttributes(categoryKey, suppliedAttrs, opts) {
   let taxonomy;

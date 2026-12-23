@@ -27,8 +27,9 @@ import * as path from 'node:path'
 import * as os from 'node:os'
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { get, post, put, patch, del, type HttpOptions, SHOP_TOKEN_PREFIX } from '../client/http.js'
+import { get, post, put, patch, del, type HttpOptions, SHOP_TOKEN_PREFIX, apiError, lostWriteError } from '../client/http.js'
 import { HasznoApiError } from '../client/error.js'
+import { USER_AGENT } from '../version.js'
 import { registerExternalJobTools } from './external-jobs.js'
 
 // ── Shared helpers ─────────────────────────────────────────────────────────────
@@ -125,7 +126,7 @@ function buildAuthHeaders(opts: HttpOptions): Record<string, string> {
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
-    'User-Agent': 'haszno-mcp/0.5.0',
+    'User-Agent': USER_AGENT,
   }
 
   if (key) {
@@ -172,24 +173,18 @@ async function putRawBinary<T>(
       ...extraHeaders,
     },
     body: bytes,
+  }).catch((e: unknown) => {
+    throw lostWriteError(e)
   })
 
-  if (!response.ok) {
-    let message = `HTTP ${response.status}`
-    let code: string | undefined
-    try {
-      const data = (await response.json()) as { error?: string; code?: string }
-      if (data.error) message = data.error
-      if (data.code) code = data.code
-    } catch {
-      // ignore parse errors
-    }
-    throw new HasznoApiError(response.status, message, code)
-  }
+  if (!response.ok) throw apiError('PUT', response, await response.text().catch(() => ''))
 
-  const text = await response.text()
-  if (!text) return undefined as unknown as T
-  return JSON.parse(text) as T
+  try {
+    const text = await response.text()
+    return (text ? JSON.parse(text) : undefined) as T
+  } catch (e) {
+    throw lostWriteError(e)
+  }
 }
 
 /**
@@ -208,18 +203,7 @@ async function getRawBinary(
     headers: buildAuthHeaders(opts),
   })
 
-  if (!response.ok) {
-    let message = `HTTP ${response.status}`
-    let code: string | undefined
-    try {
-      const data = (await response.json()) as { error?: string; code?: string }
-      if (data.error) message = data.error
-      if (data.code) code = data.code
-    } catch {
-      // ignore parse errors
-    }
-    throw new HasznoApiError(response.status, message, code)
-  }
+  if (!response.ok) throw apiError('GET', response, await response.text().catch(() => ''))
 
   const arrayBuffer = await response.arrayBuffer()
   return Buffer.from(arrayBuffer)

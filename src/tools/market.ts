@@ -1,7 +1,7 @@
 /**
  * MCP tools — SEO and market data (Haszno Data API, GET /api/data/v1/*). Read-only.
  *
- * Same names and inputs as the hosted server (haszno.com/api/mcp), which registers its own copy: do not export this
+ * The hosted server (haszno.com/api/mcp) registers its own copy: a tool that both have keeps the same name and inputs. Do not export this
  * from lib.ts, or the hosted server would register every tool twice.
  */
 import { z } from 'zod'
@@ -77,6 +77,44 @@ const TOOLS: Array<{ name: string; title: string; path: string; cost: number; de
     name: 'price_history', title: 'Market price history', path: '/merchant/price-history/live', cost: 1,
     input: { ean, days: z.number().int().min(1).max(365).optional().describe('How many days back (1–365, default 30).') },
     description: 'Past verified market prices of a product by barcode.',
+  },
+  {
+    name: 'observed_prices', title: 'Prices outside the catalogue', path: '/merchant/observed-prices/live', cost: 1, input: { ean },
+    description: 'Name, brand and last seen price per webshop of a product outside the Haszno catalogue, by barcode.',
+  },
+  {
+    name: 'ai_shops', title: 'Webshops AI assistants recommend', path: '/ai/shops/live', cost: 1, input: { keyword, limit, country },
+    description: 'AI visibility: which webshops AI assistants named for a keyword.',
+  },
+  {
+    name: 'ai_domain_keywords', title: 'AI visibility of a domain', path: '/ai/shops/for-domain', cost: 1, input: { domain, limit, country },
+    description: 'AI visibility: keywords for which AI assistants named the domain.',
+  },
+  {
+    name: 'keyword_seasonality', title: 'Keyword seasonality', path: '/keywords/seasonality/live', cost: 1, input: { keyword },
+    description: 'When a keyword is searched: weekly interest and monthly averages. Relative interest, not a search volume.',
+  },
+  {
+    name: 'keyword_history', title: 'Ranking history of a keyword', path: '/serp/haszno-index/history', cost: 2,
+    input: { keyword, days: z.number().int().min(1).max(400).optional().describe('How many days back (1–400, default 30).'), country },
+    description: 'SEO data: daily rankings of a keyword, from December 2026.',
+  },
+  {
+    name: 'first_place', title: 'Who may rank first', path: '/serp/first-place/live', cost: 3,
+    input: { keyword, days: z.number().int().min(1).max(30).optional().describe('How many days ahead (1–30, default 7).'), country },
+    description: 'Which webshop is first for a keyword and which may be first in the coming days. The chance is null while there are few measurements.',
+  },
+  {
+    name: 'company_profile', title: 'Public profile of a company', path: '/company/profile/live', cost: 5, input: { domain, country },
+    description: 'Everything public about a company by its domain: site, speed, SEO, backlinks, keywords, competitors, places, ratings and prices.',
+  },
+  {
+    name: 'places', title: 'Find businesses', path: '/business/listings/search', cost: 2,
+    input: {
+      q: z.string().trim().min(2).max(200).describe('Name, address or type of business.'),
+      city: z.string().trim().min(1).max(100).optional().describe('City or town.'), limit,
+    },
+    description: 'Find businesses by name, address, town and category.',
   },
 ]
 

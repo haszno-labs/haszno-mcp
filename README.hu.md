@@ -124,6 +124,15 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 
 ---
 
+## Újrapróbálkozás, bizonytalan írás és hibalinkek
+
+- Az olvasó (GET) kéréseket hálózati hiba, időtúllépés, 5xx vagy 429 esetén legfeljebb háromszor próbáljuk.
+- Az író kéréseket (POST, PUT, PATCH, DELETE) csak 429 után ismételjük meg, mert azt a szerver elutasította. A rövid (legfeljebb 10 másodperces) `Retry-After` értéket betartjuk.
+- Ha egy írás hálózati hibával, időtúllépéssel vagy 5xx-szel végződik, az eredménye **bizonytalan**: ezt a hibaüzenet is jelzi. Ismétlés előtt ellenőrizd egy olvasó eszközzel, különben duplikált hirdetés, ajánlat vagy üzenet jöhet létre.
+- Ha az API dokumentációs linket ad, a sikertelen eszközválasz végén megjelenik: `Docs: <url>`.
+
+---
+
 ## Környezeti változók
 
 | Változó | Leírás |
@@ -148,6 +157,12 @@ Data API-kreditet fogyasztanak. A `HASZNO_TOOLS` és a
 ---
 
 ## Eszközök (tool-ok)
+
+### Fejlesztői dokumentáció (`haszno_docs_*`)
+- `haszno_docs_search` — keresés a docs.haszno.com oldalain (`query`, `lang?`: hu, en, sk, de, ro; alapértelmezés: en, `limit?` 1–20); oldalt, szakaszazonosítót, címet, részletet és URL-t ad vissza
+- `haszno_docs_read` — egy oldal vagy annak egy szakasza Markdownként (`page`, `section?`, `lang?`)
+
+Mindkettő csak olvas, és hitelesítés nélkül is működik: a nyilvános oldalt tölti le, az API-kulcsot soha nem küldi el. Csak a stdio szervernek része, a `@haszno/mcp/lib` belépőnek nem (a hosztolt szervernek saját, azonos nevű eszközei vannak).
 
 ### Fiók (`haszno_account_*`)
 - `haszno_account_doctor` — először az API elérhetőségét, majd a hitelesítést ellenőrzi. Nem ír ki fiókadatokat vagy nyers hibákat. Sikertelen állapotellenőrzésnél kihagyja a hitelesítést, a 401 és 403 hibához külön útmutatást ad.
@@ -179,7 +194,11 @@ A Haszno app menüje a bekapcsolt modulokat követi: amit az agent bekapcsol, an
 - `haszno_catalog_sync_supplier` — partner szinkronizálása
 
 ### Termékek (`haszno_products_*`)
-- *(hamarosan)*
+- `haszno_products_list` — a bolt termékei árral, árréssel és készlettel
+- `haszno_products_update` — piaci ár, versenytárs neve vagy közvetlen ár módosítása *(csak hagyományos kulccsal)*
+- `haszno_products_set_listing` — termék listázása vagy levétele *(csak hagyományos kulccsal)*
+- `haszno_products_apply_prices` — javasolt árak azonnali alkalmazása *(csak hagyományos kulccsal)*; bolt-tokennel: `haszno_proposals_propose`
+- `haszno_products_ai_description` — AI termékleírás *(csak hagyományos kulccsal)*
 
 ### Árajánlatok (`haszno_proposals_*`)
 - `haszno_proposals_list` — javaslatok listája / lapozás

@@ -4,8 +4,8 @@
  * and `shop_job` keeps only the `haszno_shop_job_*` part of the shop tools.
  */
 
-/** Stay available with every filter: they say who is signed in and which tool fits a task. */
-const ALWAYS = ['haszno_account_whoami', 'haszno_account_doctor', 'haszno_capabilities']
+/** Stay available with every filter: they say who is signed in, which tool fits a task and how things work. */
+const ALWAYS = ['haszno_account_whoami', 'haszno_account_doctor', 'haszno_capabilities', 'haszno_docs_search', 'haszno_docs_read']
 
 /** Parses HASZNO_TOOLS. Undefined means no filter: every tool is registered. */
 export function parseToolGroups(value: string | undefined): string[] | undefined {

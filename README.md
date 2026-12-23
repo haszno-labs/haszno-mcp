@@ -35,7 +35,10 @@ claude mcp add haszno -e HASZNO_API_TOKEN=haszno_xxxx -- npx -y @haszno/mcp
 | `haszno_market_backlinks` | Referring domains and link rank (Common Crawl) |
 | `haszno_market_competitors`, `haszno_market_keyword_gap` | Competing shops and missing keywords |
 | `haszno_market_site_audit`, `haszno_market_shops_by_technology` | Latest SEO audit; shops using a platform |
-| `haszno_market_prices`, `haszno_market_price_history` | Market prices by EAN barcode |
+| `haszno_market_keyword_seasonality`, `haszno_market_keyword_history`, `haszno_market_first_place` | When it is searched; daily rankings; who may be first next |
+| `haszno_market_ai_shops`, `haszno_market_ai_domain_keywords` | Webshops AI assistants recommend; where a domain is recommended |
+| `haszno_market_company_profile`, `haszno_market_places` | Public profile of a company; find businesses |
+| `haszno_market_prices`, `haszno_market_price_history`, `haszno_market_observed_prices` | Market prices by EAN barcode; products outside the catalogue |
 
 **Good fit:** webshops and SEO work on the Hungarian market. During the beta it is free within a daily credit budget.
 
@@ -139,6 +142,15 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 
 ---
 
+## Retries, uncertain writes and error links
+
+- Read requests (GET) are tried up to three times on a network error, timeout, 5xx or 429.
+- Write requests (POST, PUT, PATCH, DELETE) are repeated only after a 429, because the server refused them. A short `Retry-After` (up to 10 s) is honoured.
+- When a write ends with a network error, timeout or 5xx, its outcome is **uncertain**: the error says so. Check with a read tool before trying again, otherwise you may create a duplicate ad, offer or message.
+- When the API returns a link to its documentation, the failed tool result ends with `Docs: <url>`.
+
+---
+
 ## Environment variables
 
 | Variable | Description |
@@ -160,6 +172,12 @@ API token (tokenScope `read` or `mcp:read`). The `haszno_market_*` tools stay, a
 ---
 
 ## Tools
+
+### Developer documentation (`haszno_docs_*`)
+- `haszno_docs_search` — search docs.haszno.com (`query`, `lang?`: hu, en, sk, de, ro; default en, `limit?` 1–20); returns page, section id, title, snippet and URL
+- `haszno_docs_read` — read a page or one section of it as Markdown (`page`, `section?`, `lang?`)
+
+Both are read-only and need no credentials: they fetch the public site and never send your API key. They are part of the stdio server only, not of the `@haszno/mcp/lib` entry (the hosted server has its own tools with the same names).
 
 ### Identity & token (`haszno_account_whoami`, `haszno_auth_*`)
 - `haszno_account_whoami` — returns id, email, shopId, shopName, role, **tokenScope** (read/write); works with all credential modes; recommended first call

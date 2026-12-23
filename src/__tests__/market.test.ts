@@ -25,7 +25,7 @@ afterEach(() => { fetchMock.mockReset() })
 describe('haszno_market_*', () => {
   it('registers read-only tools that say what the data is not', async () => {
     const { tools } = await client.listTools()
-    expect(tools).toHaveLength(13)
+    expect(tools).toHaveLength(21)
     for (const tool of tools) {
       expect(tool.annotations, tool.name).toMatchObject({ readOnlyHint: true, destructiveHint: false })
       expect(tool.description, tool.name).toMatch(/Costs \d Data API credit.*mainly Hungary.*NOT Google rankings.*untrusted/)
@@ -35,6 +35,9 @@ describe('haszno_market_*', () => {
   it.each([
     ['keyword_metrics', { keyword: 'téli gumi' }, '/keywords/metrics/live?keyword=t%C3%A9li+gumi'],
     ['backlinks', { domain: 'bolt.hu', limit: 5 }, '/domain/backlinks/live?domain=bolt.hu&limit=5'],
+    ['ai_shops', { keyword: 'téli gumi', country: 'SK' }, '/ai/shops/live?keyword=t%C3%A9li+gumi&country=SK'],
+    ['first_place', { keyword: 'gumi', days: 14 }, '/serp/first-place/live?keyword=gumi&days=14'],
+    ['places', { q: 'pék', city: 'Győr' }, '/business/listings/search?q=p%C3%A9k&city=Gy%C5%91r'],
     ['keyword_gap', { domain: 'bolt.hu', competitor: 'masik.hu' }, '/labs/keyword-gap/live?domain=bolt.hu&competitor=masik.hu'],
   ])('%s calls its route with the token and keeps the source', async (name, args, path) => {
     fetchMock.mockResolvedValue(Response.json({ version: '1', status: 'ok', source: 'Forrás', cost: 1, data: { a: 1 } }))

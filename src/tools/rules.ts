@@ -261,14 +261,14 @@ export function registerRulesTools(server: McpServer, client: HasznoClient): voi
   )
 
   // ===========================================================
-  //  WRITE: run all manual rules
+  //  WRITE: run all enabled rules
   // ===========================================================
 
   server.registerTool(
     'haszno_rules_run_all',
     {
       description:
-        'Run all currently ENABLED rules whose trigger is "manual" in one shot. ' +
+        'Run ALL enabled rules in one shot, whatever their trigger: they can change listings and create price proposals. ' +
         'Returns aggregate {applied, skipped, errors} counts. ' +
         'Use for bulk re-pricing or cleanup tasks (e.g. apply markup tiers across the whole catalogue). ' +
         'confirm must be true.',
