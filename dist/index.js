@@ -4613,8 +4613,8 @@ function categoryAnswer(taxonomy, category, make) {
       categories: categories.map((c) => ({
         key: c.key,
         label: c.label,
-        subcategories: c.subcategories.map((s) => ({ key: s.key, label: s.label })),
-        requiredAttrs: c.attrs.filter((a) => a.required).map((a) => a.key)
+        subcategories: (c.subcategories ?? []).map((s) => ({ key: s.key, label: s.label })),
+        requiredAttrs: (c.attrs ?? []).filter((a) => a.required).map((a) => a.key)
       })),
       conditions,
       counties
@@ -4625,7 +4625,7 @@ function categoryAnswer(taxonomy, category, make) {
   return json5({
     category: found,
     conditions,
-    ...found.attrs.some((a) => a.optionsFrom === "carMakes") && { carMakes: carMakes.map((m) => m.make) },
+    ...found.attrs?.some((a) => a.optionsFrom === "carMakes") && { carMakes: carMakes.map((m) => m.make) },
     ...models && { carModels: models }
   });
 }
@@ -4654,7 +4654,7 @@ function registerShopTools(server, opts, flags = {}) {
       description: "Without arguments: every category and subcategory (key, label), the keys of the required attributes, conditions and counties. With category: that one category in full, with the type, options and limits of each attribute. Before haszno_shop_create_ad find the category.key, then call again with category for its attrs.",
       inputSchema: {
         category: z16.string().optional().describe('Category key (e.g. "auto"): returns only this category, with full attribute definitions'),
-        make: z16.string().optional().describe('Car make (e.g. "Opel"): also returns its models, the values of the "modell" attribute')
+        make: z16.string().optional().describe('Car make (e.g. "Opel"): returns its models (alone, or added to the category), the values of the "modell" attribute')
       },
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
@@ -5008,7 +5008,7 @@ function registerShopTools(server, opts, flags = {}) {
           "Image URLs from haszno_shop_upload_image (format: /api/shop/images/<id>, max 10)"
         ),
         attrs: z16.record(z16.string(), z16.union([z16.string(), z16.number(), z16.boolean()])).optional().describe(
-          'Category-specific attributes (e.g. { "allapot": "hasznalt", "marka": "Samsung" }). Required attributes depend on the category \u2014 call haszno_shop_list_categories to see them.'
+          'Category-specific attributes (e.g. { "allapot": "hasznalt", "marka": "Samsung" }). Required attributes depend on the category \u2014 call haszno_shop_list_categories with this category to see their types and options.'
         ),
         contactName: z16.string().min(1).max(80).describe("Seller contact name"),
         contactPhone: z16.string().optional().nullable().describe("Contact phone number (optional)"),
