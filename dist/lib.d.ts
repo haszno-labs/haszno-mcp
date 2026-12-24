@@ -353,17 +353,21 @@ interface CatalogueSearchResult {
 }
 interface ImportListItem {
     id: number;
-    networkProductId: number;
-    name: string;
-    sku: string;
-    partnerName: string;
-    wholesaleNet: number | null;
-    rrpGross: number | null;
-    stock: number;
-    pushStatus: 'varakozik' | 'kuldve' | 'kesz' | 'hiba';
-    targetConnectionId: number | null;
-    targetExternalId: string | null;
     addedAt: string;
+    status: 'varakozik' | 'feltoltve' | 'elvetve';
+    note: string | null;
+    pushedProductId: number | null;
+    networkProduct: {
+        id: number;
+        name: string;
+        sku: string;
+        supplierName: string;
+        wholesaleNet: number | null;
+        rrpGross: number | null;
+        marginNet: number | null;
+        marginPct: number | null;
+        stock: number;
+    };
 }
 interface ImportListAddResult {
     added: number;

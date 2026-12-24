@@ -164,7 +164,7 @@ async function main() {
       contents: [{
         uri: 'haszno://capabilities',
         mimeType: 'application/json',
-        text: JSON.stringify(capabilityDoc, null, 2),
+        text: JSON.stringify(capabilityDoc),
       }],
     }),
   )

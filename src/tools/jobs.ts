@@ -34,7 +34,7 @@ import { registerExternalJobTools } from './external-jobs.js'
 // ── Shared helpers ─────────────────────────────────────────────────────────────
 
 function json(value: unknown): { content: Array<{ type: 'text'; text: string }> } {
-  return { content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }] }
+  return { content: [{ type: 'text' as const, text: JSON.stringify(value) }] }
 }
 
 function mkErr(message: string): { content: Array<{ type: 'text'; text: string }>; isError: true } {

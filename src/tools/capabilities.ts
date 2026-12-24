@@ -17,7 +17,7 @@ export function registerCapabilityTools(server: McpServer, httpOpts: HttpOptions
     if (limit !== undefined) params.set('limit', String(limit))
     try {
       const payload = await get<unknown>(query ? `/api/agent/capabilities?${params}` : '/api/versions', httpOpts)
-      return { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] }
+      return { content: [{ type: 'text', text: JSON.stringify(payload) }] }
     } catch (error) {
       const status = error instanceof HasznoApiError ? error.status : null
       const hint = status === 401 ? 'Ellenőrizd a Haszno bolt-token hitelesítését.'

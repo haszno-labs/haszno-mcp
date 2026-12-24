@@ -228,7 +228,7 @@ export function registerDocsTools(server: McpServer, fetchFn: typeof fetch = fet
       limit: z.number().int().min(1).max(20).optional().describe('Number of results, default 8.'),
     },
     annotations,
-  }, ({ query, lang, limit }) => safely(async () => textResult(JSON.stringify(await docs.search(query, lang, limit ?? 8), null, 2))))
+  }, ({ query, lang, limit }) => safely(async () => textResult(JSON.stringify(await docs.search(query, lang, limit ?? 8)))))
 
   server.registerTool('haszno_docs_read', {
     description: 'Read a page, or one section of a page, of the Haszno developer documentation as Markdown. Use the page and section values of haszno_docs_search.',

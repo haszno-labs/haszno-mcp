@@ -170,6 +170,57 @@ describe('registerShopTools', () => {
       expect(Array.isArray(data.categories)).toBe(true)
     })
 
+    describe('answer size', () => {
+      const attrs = [
+        { key: 'marka', label: 'Márka', type: 'select', optionsFrom: 'carMakes', required: true },
+        { key: 'km', label: 'Km', type: 'number' },
+      ]
+      const taxonomy = {
+        categories: [
+          { key: 'auto', label: 'Jármű', subcategories: [{ key: 'szemelykocsi', label: 'Személyautó', attrs: ['marka', 'km'] }], attrs },
+          { key: 'egyeb', label: 'Egyéb', subcategories: [], attrs: [] },
+        ],
+        conditions: [{ value: 'uj', label: 'Új' }],
+        counties: ['Pest'],
+        carMakes: [{ make: 'Opel', models: ['Astra', 'Corsa'] }, { make: 'Aixam', models: [] }],
+      }
+      const call = async (args: Record<string, unknown>) => {
+        registerShopTools(stub.server, makeOpts(makeFetch(200, taxonomy).fn))
+        return stub.getToolCb('haszno_shop_list_categories')(args)
+      }
+
+      it('gives an overview without the attribute definitions and the car list', async () => {
+        expect(parseResult(await call({}))).toEqual({
+          categories: [
+            { key: 'auto', label: 'Jármű', subcategories: [{ key: 'szemelykocsi', label: 'Személyautó' }], requiredAttrs: ['marka'] },
+            { key: 'egyeb', label: 'Egyéb', subcategories: [], requiredAttrs: [] },
+          ],
+          conditions: taxonomy.conditions,
+          counties: taxonomy.counties,
+        })
+      })
+
+      it('gives one category in full, with the makes but not every model', async () => {
+        expect(parseResult(await call({ category: 'auto' }))).toEqual({
+          category: taxonomy.categories[0], conditions: taxonomy.conditions, carMakes: ['Opel', 'Aixam'],
+        })
+        expect(parseResult(await call({ category: 'egyeb' }))).toEqual({
+          category: taxonomy.categories[1], conditions: taxonomy.conditions,
+        })
+      })
+
+      it('gives the models of one make', async () => {
+        expect(parseResult(await call({ make: 'opel' }))).toEqual({ carModels: { make: 'Opel', models: ['Astra', 'Corsa'] } })
+      })
+
+      it('names the valid keys for an unknown category and refuses an unknown make', async () => {
+        const unknown = await call({ category: 'jarmu' })
+        expect(isError(unknown)).toBe(true)
+        expect(JSON.stringify(unknown)).toContain('auto, egyeb')
+        expect(isError(await call({ category: 'auto', make: 'Nincs' }))).toBe(true)
+      })
+    })
+
     it('returns error result on API failure', async () => {
       const { fn } = makeFetch(500, { error: 'server error' })
       registerShopTools(stub.server, makeOpts(fn))

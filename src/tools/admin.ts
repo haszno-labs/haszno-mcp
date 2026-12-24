@@ -82,7 +82,7 @@ function maskText(text: string): string {
 /** Convert value to compact JSON text, capping at MAX_RESPONSE_CHARS. */
 function toText(value: unknown): string {
   // A 204 or empty body arrives as undefined; the call still succeeded.
-  const s = JSON.stringify(value === undefined ? { ok: true } : value, null, 2)
+  const s = JSON.stringify(value === undefined ? { ok: true } : value)
   if (s.length <= MAX_RESPONSE_CHARS) return s
   return s.slice(0, MAX_RESPONSE_CHARS) + `\n… (truncated; ${s.length - MAX_RESPONSE_CHARS} more chars)`
 }

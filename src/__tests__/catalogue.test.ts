@@ -94,17 +94,13 @@ const CATALOGUE_RESULT: CatalogueSearchResult = {
 
 const IMPORT_ITEM: ImportListItem = {
   id: 5,
-  networkProductId: 1,
-  name: 'Widget Pro',
-  sku: 'WID-001',
-  partnerName: 'Alfa Kft.',
-  wholesaleNet: 3000,
-  rrpGross: 7000,
-  stock: 50,
-  pushStatus: 'varakozik',
-  targetConnectionId: null,
-  targetExternalId: null,
   addedAt: '2026-11-01T10:00:00Z',
+  status: 'varakozik',
+  note: null,
+  pushedProductId: null,
+  networkProduct: {
+    id: 1, name: 'Widget Pro', sku: 'WID-001', supplierName: 'Alfa Kft.', wholesaleNet: 3000, rrpGross: 7000, marginNet: 2512, marginPct: 45.6, stock: 50,
+  },
 }
 
 const CONNECTION: StoreConnection = {
@@ -285,15 +281,15 @@ describe('registerCatalogueTools()', () => {
       expect(client.importList.list).toHaveBeenCalled()
       const data = parsed(result) as { items: ImportListItem[]; total: number }
       expect(data.items).toHaveLength(1)
-      expect(data.items[0].pushStatus).toBe('varakozik')
+      expect(data.items[0].status).toBe('varakozik')
     })
 
     it('passes status filter', async () => {
       const client = makeClient()
       const { server, tools } = makeMockServer()
       registerCatalogueTools(server, client)
-      await callTool(tools, 'haszno_import_list_list', { status: 'hiba' })
-      expect(client.importList.list).toHaveBeenCalledWith(expect.objectContaining({ status: 'hiba' }))
+      await callTool(tools, 'haszno_import_list_list', { status: 'feltoltve' })
+      expect(client.importList.list).toHaveBeenCalledWith(expect.objectContaining({ status: 'feltoltve' }))
     })
   })
 

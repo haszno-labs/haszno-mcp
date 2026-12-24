@@ -90,7 +90,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
     async () => {
       const result = await client.booking.getSetup()
       return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+        content: [{ type: 'text', text: JSON.stringify(result) }],
       }
     },
   )
@@ -172,7 +172,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
         ...body,
       })
       return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+        content: [{ type: 'text', text: JSON.stringify(result) }],
       }
     },
   )
@@ -195,7 +195,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
     async (args) => {
       const result = await client.booking.setTheme(args as Record<string, unknown>)
       return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+        content: [{ type: 'text', text: JSON.stringify(result) }],
       }
     },
   )
@@ -273,7 +273,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
       }
       const result = await client.booking.deleteService(args.id)
       return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+        content: [{ type: 'text', text: JSON.stringify(result) }],
       }
     },
   )
@@ -346,7 +346,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
       }
       const result = await client.booking.deleteResource(args.id)
       return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+        content: [{ type: 'text', text: JSON.stringify(result) }],
       }
     },
   )
@@ -371,7 +371,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
     async (args) => {
       const result = await client.booking.setHours(args.hours as Record<string, unknown>)
       return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+        content: [{ type: 'text', text: JSON.stringify(result) }],
       }
     },
   )
@@ -415,7 +415,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
         ...(args.endTime !== undefined ? { endTime: args.endTime } : {}),
       })
       return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+        content: [{ type: 'text', text: JSON.stringify(result) }],
       }
     },
   )
@@ -450,7 +450,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
       }
       const result = await client.booking.publish({ published: args.published })
       return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+        content: [{ type: 'text', text: JSON.stringify(result) }],
       }
     },
   )
@@ -482,7 +482,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
     async (args) => {
       const result = await client.booking.listAppointments({ from: args.from, to: args.to })
       return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+        content: [{ type: 'text', text: JSON.stringify(result) }],
       }
     },
   )

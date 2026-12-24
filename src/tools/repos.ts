@@ -39,7 +39,7 @@ const write = { readOnlyHint: false, idempotentHint: false, openWorldHint: true 
 const checkBeforeRetry = 'Időtúllépés után ellenőrizd a módosítás állapotát a haszno_repo_list_changes eszközzel, mielőtt újrapróbálod.'
 const description = (text: string) => `${text} ${REPO_MERGE_POLICY}`
 const json = (value: unknown) => ({
-  content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }],
+  content: [{ type: 'text' as const, text: JSON.stringify(value) }],
 })
 
 function validateCommitBody<T>(body: T): T {

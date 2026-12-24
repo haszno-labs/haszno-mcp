@@ -322,7 +322,7 @@ The Haszno Shop (Hirdetési Piactér) is **completely free** — no listing or u
 Reserving is not paying: payment and handover happen directly between buyer and seller.
 
 **Read (no side effects)**
-- `haszno_shop_list_categories` — full category taxonomy (categories with `key`, `attrs` per category, `conditions`, `counties`)
+- `haszno_shop_list_categories` — overview of all categories; with `category` one category with its attributes, with `make` the models of a car make
 - `haszno_shop_search_ads` — search public ads (`q`, `cat`, `sub`, `min`, `max`, `county`, `city`, `cond`, `sort`, `page`); sort values: `uj` (newest), `ar_nov` (price asc), `ar_csokk` (price desc)
 - `haszno_shop_get_ad` — single ad detail including the `reserved` flag
 - `haszno_shop_price_hint` — suggested price range (p25–p75) for a `cat` (category key) and optional `sub` subcategory key

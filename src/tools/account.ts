@@ -23,7 +23,7 @@ import { DEFAULT_API_URL, isLoopback } from '../client/http.js'
 
 /** Wraps any value as a compact JSON text content block. */
 function json(value: unknown): { content: Array<{ type: 'text'; text: string }> } {
-  return { content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }] }
+  return { content: [{ type: 'text' as const, text: JSON.stringify(value) }] }
 }
 
 /** Returns an error result without throwing. */

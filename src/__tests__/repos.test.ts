@@ -97,7 +97,7 @@ afterEach(async () => {
 
 it.each(requests)('haszno_repo_$name sends the contracted HTTP request ($path)', async ({ name, args, path, query, body }) => {
   const result = await client.callTool({ name: `haszno_repo_${name}`, arguments: args })
-  expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(response, null, 2) }])
+  expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(response) }])
   expect(fetch).toHaveBeenCalledTimes(1)
   const [url, init] = fetch.mock.calls[0]!
   const request = new URL(String(url))
@@ -211,7 +211,7 @@ it('explains unavailable GitHub checks while preserving the JSON detail', async 
     name: 'haszno_repo_get_change', arguments: { repoId: 7, changeId: 13 },
   })
   expect(result.content).toEqual([
-    { type: 'text', text: JSON.stringify(detail, null, 2) },
+    { type: 'text', text: JSON.stringify(detail) },
     { type: 'text', text: expect.stringMatching(/GitHub-ellenőrzések nem érhetők el/) },
   ])
 })

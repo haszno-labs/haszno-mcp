@@ -229,7 +229,7 @@ A Haszno Shop (Hirdetési Piactér) **teljesen ingyenes** — sem feladásért, 
 A foglalás nem fizetés: a vételár és az átadás közvetlenül a vevő és az eladó között zajlik.
 
 **Olvasó eszközök (mellékhatás nélkül)**
-- `haszno_shop_list_categories` — kategóriataxonómia (`key`, `attrs` kategóriánként, `conditions`, `counties`)
+- `haszno_shop_list_categories` — az összes kategória áttekintése; `category` megadásával egy kategória az attribútumaival, `make` megadásával egy autómárka modelljei
 - `haszno_shop_search_ads` — nyilvános hirdetések keresése (`q`, `cat`, `sub`, `min`, `max`, `county`, `city`, `cond`, `sort`, `page`); rendezés: `uj` (legújabb), `ar_nov` (ár növekvő), `ar_csokk` (ár csökkenő)
 - `haszno_shop_get_ad` — egyetlen hirdetés részletei a `reserved` jelzővel
 - `haszno_shop_price_hint` — javasolt árkeret (p25–p75) `cat` (kategória kulcs) és opcionális `sub` alkategória alapján

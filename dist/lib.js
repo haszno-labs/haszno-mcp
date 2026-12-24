@@ -89,7 +89,7 @@ var HasznoApiError = class extends Error {
 // package.json
 var package_default = {
   name: "@haszno/mcp",
-  version: "0.13.0",
+  version: "0.14.0",
   mcpName: "io.github.haszno-labs/haszno",
   description: "MCP server for Haszno: SEO data for Hungary (keywords, backlinks, competitors, site audits), market prices, and your webshop's products, pricing and orders",
   keywords: [
@@ -368,7 +368,7 @@ import { z as z2 } from "zod";
 // src/tools/external-jobs.ts
 import { z } from "zod";
 function json(value) {
-  return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
+  return { content: [{ type: "text", text: JSON.stringify(value) }] };
 }
 function fail(e, context, opts = {}) {
   let text = `${context}: ${String(e)}`;
@@ -535,7 +535,7 @@ function registerExternalJobTools(server, opts) {
 
 // src/tools/jobs.ts
 function json2(value) {
-  return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
+  return { content: [{ type: "text", text: JSON.stringify(value) }] };
 }
 function mkErr(message2) {
   return { content: [{ type: "text", text: message2 }], isError: true };
@@ -1047,7 +1047,7 @@ POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
 
 // src/tools/shop.ts
 function json3(value) {
-  return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
+  return { content: [{ type: "text", text: JSON.stringify(value) }] };
 }
 function mkErr2(message2) {
   return { content: [{ type: "text", text: message2 }], isError: true };
@@ -1058,6 +1058,34 @@ function mapApiError2(e, context) {
     return mkErr2(`${context}: [${e.status}] ${e.message}${extra}`);
   }
   return mkErr2(`${context}: ${String(e)}`);
+}
+function categoryAnswer(taxonomy, category, make) {
+  const { categories, conditions, counties, carMakes = [] } = taxonomy;
+  const models = make === void 0 ? void 0 : carMakes.find((m) => m.make.toLowerCase() === make.trim().toLowerCase());
+  if (make !== void 0 && !models) {
+    return mkErr2(`Ismeretlen aut\xF3m\xE1rka: "${make}". A m\xE1rk\xE1k list\xE1ja: haszno_shop_list_categories { "category": "auto" }.`);
+  }
+  if (category === void 0) {
+    if (models) return json3({ carModels: models });
+    return json3({
+      categories: categories.map((c) => ({
+        key: c.key,
+        label: c.label,
+        subcategories: (c.subcategories ?? []).map((s) => ({ key: s.key, label: s.label })),
+        requiredAttrs: (c.attrs ?? []).filter((a) => a.required).map((a) => a.key)
+      })),
+      conditions,
+      counties
+    });
+  }
+  const found = categories.find((c) => c.key === category);
+  if (!found) return mkErr2(`Ismeretlen kateg\xF3ria: "${category}". Lehets\xE9ges: ${categories.map((c) => c.key).join(", ")}.`);
+  return json3({
+    category: found,
+    conditions,
+    ...found.attrs?.some((a) => a.optionsFrom === "carMakes") && { carMakes: carMakes.map((m) => m.make) },
+    ...models && { carModels: models }
+  });
 }
 async function validateCategoryAttributes(categoryKey, suppliedAttrs, opts) {
   let taxonomy;
@@ -1081,13 +1109,17 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_list_categories",
     {
       title: "List shop categories (taxonomy)",
-      description: "Returns the full category taxonomy: categories (key, label, subcategories, attrs), conditions, and counties. Call before haszno_shop_create_ad to find the category.key and required attr keys.",
+      description: "Without arguments: every category and subcategory (key, label), the keys of the required attributes, conditions and counties. With category: that one category in full, with the type, options and limits of each attribute. Before haszno_shop_create_ad find the category.key, then call again with category for its attrs.",
+      inputSchema: {
+        category: z3.string().optional().describe('Category key (e.g. "auto"): returns only this category, with full attribute definitions'),
+        make: z3.string().optional().describe('Car make (e.g. "Opel"): returns its models (alone, or added to the category), the values of the "modell" attribute')
+      },
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
-    async () => {
+    async (args) => {
       try {
-        const result = await get("/api/v1/shop/taxonomy", opts);
-        return json3(result);
+        const taxonomy = await get("/api/v1/shop/taxonomy", opts);
+        return categoryAnswer(taxonomy, args.category, args.make);
       } catch (e) {
         return mapApiError2(e, "list_categories");
       }
@@ -1434,7 +1466,7 @@ function registerShopTools(server, opts, flags = {}) {
           "Image URLs from haszno_shop_upload_image (format: /api/shop/images/<id>, max 10)"
         ),
         attrs: z3.record(z3.string(), z3.union([z3.string(), z3.number(), z3.boolean()])).optional().describe(
-          'Category-specific attributes (e.g. { "allapot": "hasznalt", "marka": "Samsung" }). Required attributes depend on the category \u2014 call haszno_shop_list_categories to see them.'
+          'Category-specific attributes (e.g. { "allapot": "hasznalt", "marka": "Samsung" }). Required attributes depend on the category \u2014 call haszno_shop_list_categories with this category to see their types and options.'
         ),
         contactName: z3.string().min(1).max(80).describe("Seller contact name"),
         contactPhone: z3.string().optional().nullable().describe("Contact phone number (optional)"),
@@ -2288,7 +2320,7 @@ function registerModulesTools(server, client) {
         content: [
           {
             type: "text",
-            text: JSON.stringify(result, null, 2)
+            text: JSON.stringify(result)
           }
         ]
       };
@@ -2308,7 +2340,7 @@ function registerModulesTools(server, client) {
         content: [
           {
             type: "text",
-            text: JSON.stringify(result, null, 2)
+            text: JSON.stringify(result)
           }
         ]
       };
@@ -2377,7 +2409,7 @@ function registerModulesTools(server, client) {
         content: [
           {
             type: "text",
-            text: JSON.stringify(result, null, 2)
+            text: JSON.stringify(result)
           }
         ]
       };
@@ -2405,7 +2437,7 @@ function registerModulesTools(server, client) {
         content: [
           {
             type: "text",
-            text: JSON.stringify(result, null, 2)
+            text: JSON.stringify(result)
           }
         ]
       };
@@ -2423,13 +2455,13 @@ function registerModulesTools(server, client) {
     },
     async (args) => {
       const view = await client.modules.manifest();
-      if (!args.moduleId) return { content: [{ type: "text", text: JSON.stringify(view, null, 2) }] };
+      if (!args.moduleId) return { content: [{ type: "text", text: JSON.stringify(view) }] };
       const found = Array.isArray(view?.modules) ? view.modules.find((m) => m.id === args.moduleId) : void 0;
       if (!found) {
         const error = Array.isArray(view?.modules) ? `Module ${args.moduleId} is not in the manifest the server returned.` : "The server returned a manifest without a modules list.";
-        return { content: [{ type: "text", text: JSON.stringify({ error }, null, 2) }], isError: true };
+        return { content: [{ type: "text", text: JSON.stringify({ error }) }], isError: true };
       }
-      return { content: [{ type: "text", text: JSON.stringify(found, null, 2) }] };
+      return { content: [{ type: "text", text: JSON.stringify(found) }] };
     }
   );
   server.registerTool(
@@ -2444,7 +2476,7 @@ function registerModulesTools(server, client) {
     },
     async (args) => {
       const result = await client.modules.enable(args.moduleId);
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      return { content: [{ type: "text", text: JSON.stringify(result) }] };
     }
   );
   server.registerTool(
@@ -2463,7 +2495,7 @@ function registerModulesTools(server, client) {
         return { content: [{ type: "text", text: "Confirm required: set confirm: true after the owner asked to switch the module off." }] };
       }
       const result = await client.modules.disable(args.moduleId);
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      return { content: [{ type: "text", text: JSON.stringify(result) }] };
     }
   );
 }
@@ -2512,7 +2544,7 @@ function registerBookingTools(server, client) {
     async () => {
       const result = await client.booking.getSetup();
       return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }]
+        content: [{ type: "text", text: JSON.stringify(result) }]
       };
     }
   );
@@ -2562,7 +2594,7 @@ function registerBookingTools(server, client) {
         ...body
       });
       return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }]
+        content: [{ type: "text", text: JSON.stringify(result) }]
       };
     }
   );
@@ -2577,7 +2609,7 @@ function registerBookingTools(server, client) {
     async (args) => {
       const result = await client.booking.setTheme(args);
       return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }]
+        content: [{ type: "text", text: JSON.stringify(result) }]
       };
     }
   );
@@ -2640,7 +2672,7 @@ function registerBookingTools(server, client) {
       }
       const result = await client.booking.deleteService(args.id);
       return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }]
+        content: [{ type: "text", text: JSON.stringify(result) }]
       };
     }
   );
@@ -2699,7 +2731,7 @@ function registerBookingTools(server, client) {
       }
       const result = await client.booking.deleteResource(args.id);
       return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }]
+        content: [{ type: "text", text: JSON.stringify(result) }]
       };
     }
   );
@@ -2716,7 +2748,7 @@ function registerBookingTools(server, client) {
     async (args) => {
       const result = await client.booking.setHours(args.hours);
       return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }]
+        content: [{ type: "text", text: JSON.stringify(result) }]
       };
     }
   );
@@ -2741,7 +2773,7 @@ function registerBookingTools(server, client) {
         ...args.endTime !== void 0 ? { endTime: args.endTime } : {}
       });
       return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }]
+        content: [{ type: "text", text: JSON.stringify(result) }]
       };
     }
   );
@@ -2769,7 +2801,7 @@ function registerBookingTools(server, client) {
       }
       const result = await client.booking.publish({ published: args.published });
       return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }]
+        content: [{ type: "text", text: JSON.stringify(result) }]
       };
     }
   );
@@ -2787,7 +2819,7 @@ function registerBookingTools(server, client) {
     async (args) => {
       const result = await client.booking.listAppointments({ from: args.from, to: args.to });
       return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }]
+        content: [{ type: "text", text: JSON.stringify(result) }]
       };
     }
   );
@@ -2824,7 +2856,7 @@ var write = { readOnlyHint: false, idempotentHint: false, openWorldHint: true };
 var checkBeforeRetry = "Id\u0151t\xFAll\xE9p\xE9s ut\xE1n ellen\u0151rizd a m\xF3dos\xEDt\xE1s \xE1llapot\xE1t a haszno_repo_list_changes eszk\xF6zzel, miel\u0151tt \xFAjrapr\xF3b\xE1lod.";
 var description = (text) => `${text} ${REPO_MERGE_POLICY}`;
 var json4 = (value) => ({
-  content: [{ type: "text", text: JSON.stringify(value, null, 2) }]
+  content: [{ type: "text", text: JSON.stringify(value) }]
 });
 function validateCommitBody(body) {
   if (Buffer.byteLength(JSON.stringify(body)) > 4e6) {
