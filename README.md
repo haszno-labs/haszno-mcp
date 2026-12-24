@@ -18,7 +18,7 @@ SEO and market data for Hungary (keywords, backlinks, competitors, site audits, 
 
 ## Try it before installing
 
-The [Glama listing](https://glama.ai/mcp/servers/haszno-labs/haszno-mcp) shows its tools and quality score, and lets you test the server online with the [MCP Inspector](https://glama.ai/mcp/inspector). The [mcprush listing](https://mcprush.com/to/haszno-seo-and-market-data-for-hungary-mcp) has its security grade.
+The [Glama listing](https://glama.ai/mcp/servers/haszno-labs/haszno-mcp) shows its tools and quality score, and lets you try the server in the browser. The [mcprush listing](https://mcprush.com/to/haszno-seo-and-market-data-for-hungary-mcp) has its security grade.
 
 ---
 

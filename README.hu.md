@@ -18,7 +18,7 @@ A szerver stdio transzporton fut, és hozzáférést ad a Haszno árazási platf
 
 ## Próbáld ki telepítés előtt
 
-A [Glama-adatlapon](https://glama.ai/mcp/servers/haszno-labs/haszno-mcp) ott vannak az eszközei és a minőségi pontszáma, és a szerver online is kipróbálható az [MCP Inspectorral](https://glama.ai/mcp/inspector). Az [mcprush-adatlapon](https://mcprush.com/to/haszno-seo-and-market-data-for-hungary-mcp) a biztonsági besorolása látható.
+A [Glama-adatlapon](https://glama.ai/mcp/servers/haszno-labs/haszno-mcp) megnézheted a szerver eszközeit és minőségi pontszámát, és a böngészőben ki is próbálhatod. Az [mcprush-adatlapon](https://mcprush.com/to/haszno-seo-and-market-data-for-hungary-mcp) a biztonsági besorolását látod.
 
 ---
 
