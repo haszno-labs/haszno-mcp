@@ -35,7 +35,7 @@ jobs:
           ARCHIVE=$(npm pack --ignore-scripts --silent)
           node scripts/smoke-test.mjs "$ARCHIVE"
       - name: Pack the Claude Desktop bundle and start it
-        run: node scripts/pack-desktop.mjs
+        run: npm ci --prefix desktop --ignore-scripts && node scripts/pack-desktop.mjs
       # To try it in Claude Desktop before merging: gh run download <run> -n desktop-bundle
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

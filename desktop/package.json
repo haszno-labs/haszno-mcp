@@ -1,0 +1,8 @@
+{
+  "name": "haszno-desktop-packer",
+  "description": "Only the locked packer of the Claude Desktop bundle. It is not in the main package.json, because dist/ contains a copy of that file.",
+  "private": true,
+  "dependencies": {
+    "@anthropic-ai/mcpb": "2.1.2"
+  }
+}

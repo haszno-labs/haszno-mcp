@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Builds the one-click bundle for Claude Desktop: haszno-<version>.mcpb.
- * Usage: node scripts/pack-desktop.mjs
+ * Usage: npm ci && npm ci --prefix desktop --ignore-scripts && node scripts/pack-desktop.mjs
  *
  * The server and its dependencies go into one file, because Claude Desktop installs no packages. The bundled server is
  * started once without a key and must list its tools; only then is it packed.
@@ -110,7 +110,7 @@ copyFileSync('desktop/icon.png', join(dir, 'icon.png'))
 copyFileSync('LICENSE', join(dir, 'LICENSE'))
 writeFileSync(join(dir, 'THIRD_PARTY_LICENSES.txt'), licenses(join(dir, 'server', 'metafile-cjs.json')))
 const out = resolve(`haszno-${pkg.version}.mcpb`)
-const mcpb = (...args) => execFileSync('npx', ['--no-install', 'mcpb', ...args], { stdio: 'inherit' })
+const mcpb = (...args) => execFileSync('desktop/node_modules/.bin/mcpb', args, { stdio: 'inherit' })
 mcpb('validate', join(dir, 'manifest.json'))
 mcpb('pack', dir, out)
 console.log(`${out}: ${tools} tools`)
