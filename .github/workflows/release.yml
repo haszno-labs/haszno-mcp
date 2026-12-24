@@ -123,3 +123,43 @@ jobs:
             ./mcp-publisher login github-oidc
             ./mcp-publisher publish
           fi
+
+  # Builds the Claude Desktop bundle. It runs third-party code, so it gets no write access.
+  desktop:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/pack-desktop.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-bundle
+          path: '*.mcpb'
+          if-no-files-found: error
+  github-release:
+    needs: desktop
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # creates the release and its tag
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: desktop-bundle
+      - name: Attach the bundle to a GitHub release
+        run: |
+          FILE=$(ls haszno-*.mcpb)
+          VER=${FILE#haszno-}; VER=${VER%.mcpb}
+          gh release view "v$VER" >/dev/null 2>&1 \
+            || gh release create "v$VER" --target "$GITHUB_SHA" --title "v$VER" --notes "Claude Desktop: download $FILE and open it. Other clients: npx -y @haszno/mcp@$VER"
+          gh release upload "v$VER" "$FILE" --clobber
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}

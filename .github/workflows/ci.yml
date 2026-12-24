@@ -34,3 +34,5 @@ jobs:
         run: |
           ARCHIVE=$(npm pack --ignore-scripts --silent)
           node scripts/smoke-test.mjs "$ARCHIVE"
+      - name: Pack the Claude Desktop bundle and start it
+        run: node scripts/pack-desktop.mjs
