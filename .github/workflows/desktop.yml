@@ -1,9 +1,10 @@
 name: desktop bundle
-# Attaches the Claude Desktop bundle to the GitHub release of the current version. Safe to run again by hand.
+# Attaches the Claude Desktop bundle to the GitHub release of the current version, once that version is on npm.
+# Safe to run again by hand: a bundle that is already attached is left as it is.
 on:
   push:
     branches: [main]
-    paths: [package.json]
+    paths: [package.json, 'desktop/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,7 +30,9 @@ jobs:
           if-no-files-found: error
   github-release:
     needs: desktop
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write # creates the release and its tag
     steps:
@@ -41,10 +44,17 @@ jobs:
           set -euo pipefail
           FILE=$(ls haszno-*.mcpb)
           VER=${FILE#haszno-}; VER=${VER%.mcpb}
-          if ! gh release list --limit 1000 --json tagName --jq '.[].tagName' | grep -Fx "v$VER" >/dev/null; then
+          for _ in $(seq 40); do
+            curl -fsS -o /dev/null "https://registry.npmjs.org/@haszno%2Fmcp/$VER" && ON_NPM=1 && break
+            sleep 15
+          done
+          [ -n "${ON_NPM:-}" ] || { echo "::error::@haszno/mcp@$VER did not appear on npm"; exit 1; }
+          RELEASES=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          if ! grep -Fxq "v$VER" <<<"$RELEASES"; then
             gh release create "v$VER" --target "$GITHUB_SHA" --title "v$VER" --notes "Claude Desktop: download $FILE and open it. Other clients: npx -y @haszno/mcp@$VER"
           fi
-          gh release upload "v$VER" "$FILE" --clobber
+          ASSETS=$(gh release view "v$VER" --json assets --jq '.assets[].name')
+          grep -Fxq "$FILE" <<<"$ASSETS" || gh release upload "v$VER" "$FILE"
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
