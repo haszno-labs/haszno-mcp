@@ -75,14 +75,14 @@ export function registerCatalogueTools(server: McpServer, client: HasznoClient):
         'Lists products the user has added to their Haszno import list. ' +
         'The import list is a staging area: products are added here from the catalogue ' +
         'before being pushed to a connected webshop. ' +
-        'Each item shows id, name, sku, partnerName, pricing, stock, pushStatus, and targetConnectionId. ' +
-        'pushStatus: varakozik=waiting, kuldve=sent, kesz=done, hiba=error. ' +
+        'Each item: id, addedAt, status, note, pushedProductId and networkProduct (name, sku, supplierName, prices, margin, stock). ' +
+        'status: varakozik=waiting, feltoltve=pushed to the shop, elvetve=discarded. ' +
         'Filter by status or partner/supplier id.',
       inputSchema: {
         status: z
-          .enum(['varakozik', 'kuldve', 'kesz', 'hiba'])
+          .enum(['varakozik', 'feltoltve', 'elvetve'])
           .optional()
-          .describe('Filter by push status'),
+          .describe('Filter by status'),
         partner: z.number().int().positive().optional().describe('Filter by supplier/partner id'),
         q: z.string().optional().describe('Free-text search on product name or SKU'),
       },
