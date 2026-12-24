@@ -5,7 +5,7 @@
  * Auth is passed through opts (Bearer haszno_ token or legacy key/Basic).
  *
  * Read tools:
- *   haszno_shop_list_categories    — full category taxonomy
+ *   haszno_shop_list_categories    — category overview, or one category in full
  *   haszno_shop_search_ads         — search public ads
  *   haszno_shop_get_ad             — single ad detail (includes reserved flag)
  *   haszno_shop_price_hint         — suggested price range for a category
@@ -119,8 +119,8 @@ function categoryAnswer(taxonomy: Taxonomy, category?: string, make?: string) {
       categories: categories.map((c) => ({
         key: c.key,
         label: c.label,
-        subcategories: c.subcategories.map((s) => ({ key: s.key, label: s.label })),
-        requiredAttrs: c.attrs.filter((a) => a.required).map((a) => a.key),
+        subcategories: (c.subcategories ?? []).map((s) => ({ key: s.key, label: s.label })),
+        requiredAttrs: (c.attrs ?? []).filter((a) => a.required).map((a) => a.key),
       })),
       conditions,
       counties,
@@ -131,7 +131,7 @@ function categoryAnswer(taxonomy: Taxonomy, category?: string, make?: string) {
   return json({
     category: found,
     conditions,
-    ...(found.attrs.some((a) => a.optionsFrom === 'carMakes') && { carMakes: carMakes.map((m) => m.make) }),
+    ...(found.attrs?.some((a) => a.optionsFrom === 'carMakes') && { carMakes: carMakes.map((m) => m.make) }),
     ...(models && { carModels: models }),
   })
 }
@@ -198,7 +198,7 @@ export function registerShopTools(
         'Before haszno_shop_create_ad find the category.key, then call again with category for its attrs.',
       inputSchema: {
         category: z.string().optional().describe('Category key (e.g. "auto"): returns only this category, with full attribute definitions'),
-        make: z.string().optional().describe('Car make (e.g. "Opel"): also returns its models, the values of the "modell" attribute'),
+        make: z.string().optional().describe('Car make (e.g. "Opel"): returns its models (alone, or added to the category), the values of the "modell" attribute'),
       },
       annotations: { readOnlyHint: true, destructiveHint: false },
     },
@@ -640,7 +640,7 @@ export function registerShopTools(
         ),
         attrs: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe(
           'Category-specific attributes (e.g. { "allapot": "hasznalt", "marka": "Samsung" }). ' +
-          'Required attributes depend on the category — call haszno_shop_list_categories to see them.',
+          'Required attributes depend on the category — call haszno_shop_list_categories with this category to see their types and options.',
         ),
         contactName: z.string().min(1).max(80).describe('Seller contact name'),
         contactPhone: z.string().optional().nullable().describe('Contact phone number (optional)'),
