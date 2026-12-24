@@ -17,7 +17,7 @@ import { HasznoApiError, ShopTokenNotSupportedError } from '../client/index.js'
 // ── helpers ──────────────────────────────────────────────────────────────────
 
 function ok(data: unknown): { content: [{ type: 'text'; text: string }] } {
-  return { content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] }
+  return { content: [{ type: 'text' as const, text: JSON.stringify(data) }] }
 }
 
 function err(msg: string): { content: [{ type: 'text'; text: string }]; isError: true } {

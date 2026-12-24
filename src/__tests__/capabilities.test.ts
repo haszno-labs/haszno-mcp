@@ -15,7 +15,7 @@ it('proxies matching through the shared read-only endpoint and preserves the ser
   await client.connect(clientTransport)
   try {
     const result = await client.callTool({ name: 'haszno_capabilities', arguments: { query: 'mentés nélkül', limit: 3 } })
-    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(data, null, 2) }])
+    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(data) }])
     expect(fetch).toHaveBeenCalledTimes(1)
     const [url, init] = fetch.mock.calls[0]!
     const request = new URL(String(url))
@@ -27,7 +27,7 @@ it('proxies matching through the shared read-only endpoint and preserves the ser
 
     fetch.mockResolvedValueOnce(Response.json({ version: '1' }))
     const legacy = await client.callTool({ name: 'haszno_capabilities', arguments: {} })
-    expect(legacy.content).toEqual([{ type: 'text', text: JSON.stringify({ version: '1' }, null, 2) }])
+    expect(legacy.content).toEqual([{ type: 'text', text: JSON.stringify({ version: '1' }) }])
     expect(new URL(String(fetch.mock.lastCall?.[0])).pathname).toBe('/api/versions')
 
     for (const [status, message] of [

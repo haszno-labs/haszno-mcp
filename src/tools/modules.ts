@@ -65,7 +65,7 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
         content: [
           {
             type: 'text',
-            text: JSON.stringify(result, null, 2),
+            text: JSON.stringify(result),
           },
         ],
       }
@@ -89,7 +89,7 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
         content: [
           {
             type: 'text',
-            text: JSON.stringify(result, null, 2),
+            text: JSON.stringify(result),
           },
         ],
       }
@@ -170,7 +170,7 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
         content: [
           {
             type: 'text',
-            text: JSON.stringify(result, null, 2),
+            text: JSON.stringify(result),
           },
         ],
       }
@@ -202,7 +202,7 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
         content: [
           {
             type: 'text',
-            text: JSON.stringify(result, null, 2),
+            text: JSON.stringify(result),
           },
         ],
       }
@@ -225,15 +225,15 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
     },
     async (args) => {
       const view = await client.modules.manifest()
-      if (!args.moduleId) return { content: [{ type: 'text', text: JSON.stringify(view, null, 2) }] }
+      if (!args.moduleId) return { content: [{ type: 'text', text: JSON.stringify(view) }] }
       const found = Array.isArray(view?.modules) ? view.modules.find((m) => m.id === args.moduleId) : undefined
       if (!found) {
         const error = Array.isArray(view?.modules)
           ? `Module ${args.moduleId} is not in the manifest the server returned.`
           : 'The server returned a manifest without a modules list.'
-        return { content: [{ type: 'text', text: JSON.stringify({ error }, null, 2) }], isError: true }
+        return { content: [{ type: 'text', text: JSON.stringify({ error }) }], isError: true }
       }
-      return { content: [{ type: 'text', text: JSON.stringify(found, null, 2) }] }
+      return { content: [{ type: 'text', text: JSON.stringify(found) }] }
     },
   )
 
@@ -254,7 +254,7 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
     },
     async (args) => {
       const result = await client.modules.enable(args.moduleId)
-      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+      return { content: [{ type: 'text', text: JSON.stringify(result) }] }
     },
   )
 
@@ -278,7 +278,7 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
         return { content: [{ type: 'text', text: 'Confirm required: set confirm: true after the owner asked to switch the module off.' }] }
       }
       const result = await client.modules.disable(args.moduleId)
-      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+      return { content: [{ type: 'text', text: JSON.stringify(result) }] }
     },
   )
 }

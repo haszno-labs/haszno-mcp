@@ -58,7 +58,7 @@ import { registerJobTools } from './jobs.js'
 // ── Shared helpers ─────────────────────────────────────────────────────────────
 
 function json(value: unknown): { content: Array<{ type: 'text'; text: string }> } {
-  return { content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }] }
+  return { content: [{ type: 'text' as const, text: JSON.stringify(value) }] }
 }
 
 function mkErr(message: string): { content: Array<{ type: 'text'; text: string }>; isError: true } {
@@ -89,6 +89,7 @@ interface AttrDef {
   required?: boolean
   type?: string
   options?: Array<{ value: string; label: string }>
+  optionsFrom?: string
 }
 
 interface TaxonomyCategory {
@@ -102,6 +103,37 @@ interface Taxonomy {
   categories: TaxonomyCategory[]
   conditions: Array<{ value: string; label: string }>
   counties: string[]
+  carMakes?: Array<{ make: string; models: string[] }>
+}
+
+/** The whole taxonomy is about 25 000 tokens, so an agent gets an overview first and one category on request. */
+function categoryAnswer(taxonomy: Taxonomy, category?: string, make?: string) {
+  const { categories, conditions, counties, carMakes = [] } = taxonomy
+  const models = make === undefined ? undefined : carMakes.find((m) => m.make.toLowerCase() === make.trim().toLowerCase())
+  if (make !== undefined && !models) {
+    return mkErr(`Ismeretlen autómárka: "${make}". A márkák listája: haszno_shop_list_categories { "category": "auto" }.`)
+  }
+  if (category === undefined) {
+    if (models) return json({ carModels: models })
+    return json({
+      categories: categories.map((c) => ({
+        key: c.key,
+        label: c.label,
+        subcategories: c.subcategories.map((s) => ({ key: s.key, label: s.label })),
+        requiredAttrs: c.attrs.filter((a) => a.required).map((a) => a.key),
+      })),
+      conditions,
+      counties,
+    })
+  }
+  const found = categories.find((c) => c.key === category)
+  if (!found) return mkErr(`Ismeretlen kategória: "${category}". Lehetséges: ${categories.map((c) => c.key).join(', ')}.`)
+  return json({
+    category: found,
+    conditions,
+    ...(found.attrs.some((a) => a.optionsFrom === 'carMakes') && { carMakes: carMakes.map((m) => m.make) }),
+    ...(models && { carModels: models }),
+  })
 }
 
 /**
@@ -161,14 +193,19 @@ export function registerShopTools(
     {
       title: 'List shop categories (taxonomy)',
       description:
-        'Returns the full category taxonomy: categories (key, label, subcategories, attrs), conditions, and counties. ' +
-        'Call before haszno_shop_create_ad to find the category.key and required attr keys.',
+        'Without arguments: every category and subcategory (key, label), the keys of the required attributes, conditions and counties. ' +
+        'With category: that one category in full, with the type, options and limits of each attribute. ' +
+        'Before haszno_shop_create_ad find the category.key, then call again with category for its attrs.',
+      inputSchema: {
+        category: z.string().optional().describe('Category key (e.g. "auto"): returns only this category, with full attribute definitions'),
+        make: z.string().optional().describe('Car make (e.g. "Opel"): also returns its models, the values of the "modell" attribute'),
+      },
       annotations: { readOnlyHint: true, destructiveHint: false },
     },
-    async () => {
+    async (args) => {
       try {
-        const result = await get('/api/v1/shop/taxonomy', opts)
-        return json(result)
+        const taxonomy = await get<Taxonomy>('/api/v1/shop/taxonomy', opts)
+        return categoryAnswer(taxonomy, args.category, args.make)
       } catch (e) {
         return mapApiError(e, 'list_categories')
       }

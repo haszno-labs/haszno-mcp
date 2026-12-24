@@ -18,7 +18,7 @@ import { get, post, type HttpOptions } from '../client/http.js'
 import { HasznoApiError } from '../client/error.js'
 
 function json(value: unknown): { content: Array<{ type: 'text'; text: string }> } {
-  return { content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }] }
+  return { content: [{ type: 'text' as const, text: JSON.stringify(value) }] }
 }
 
 function fail(e: unknown, context: string, opts: { write?: boolean } = {}): { content: Array<{ type: 'text'; text: string }>; isError: true } {

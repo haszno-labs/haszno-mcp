@@ -3,7 +3,7 @@
   "name": "io.github.haszno-labs/haszno",
   "title": "Haszno – SEO and market data for Hungary",
   "description": "SEO data for Hungary: keywords, backlinks, competitors, audits, prices. Plus Haszno shop tools.",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "websiteUrl": "https://haszno.com/en/adat-api",
   "repository": {
     "url": "https://github.com/haszno-labs/haszno-mcp",
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@haszno/mcp",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
