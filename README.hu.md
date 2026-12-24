@@ -22,6 +22,14 @@ A [Glama-adatlapon](https://glama.ai/mcp/servers/haszno-labs/haszno-mcp) megnéz
 
 ---
 
+## Claude Desktop
+
+Töltsd le a `haszno-<verzió>.mcpb` fájlt a [legújabb kiadásból](https://github.com/haszno-labs/haszno-mcp/releases/latest), nyisd
+meg, és illessz be egy tokent a Haszno appból → [API-kulcsok](https://haszno.com/app/api-kulcsok). Nem kell hozzá Node, sem JSON-fájl
+szerkesztése.
+
+---
+
 ## SEO-adatok AI-ügynököknek
 
 Kérdezd a Claude Code-ot, a Codexet vagy a Cursort a saját szavaiddal: *Mennyire nehéz a „futócipő” kulcsszó, és mely boltok

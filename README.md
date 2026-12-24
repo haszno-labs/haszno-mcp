@@ -22,6 +22,13 @@ The [Glama listing](https://glama.ai/mcp/servers/haszno-labs/haszno-mcp) shows i
 
 ---
 
+## Claude Desktop
+
+Download `haszno-<version>.mcpb` from the [latest release](https://github.com/haszno-labs/haszno-mcp/releases/latest), open it, and
+paste a token from the Haszno app → [API keys](https://haszno.com/app/api-kulcsok). No Node or JSON editing needed.
+
+---
+
 ## SEO data for AI agents
 
 Ask Claude Code, Codex or Cursor in plain words:
