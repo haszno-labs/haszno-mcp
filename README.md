@@ -2,11 +2,23 @@
 
 **English** | [Magyar](README.hu.md)
 
+[![@haszno/mcp on npm](https://img.shields.io/npm/v/%40haszno%2Fmcp)](https://www.npmjs.com/package/@haszno/mcp)
+[![Official MCP Registry](https://img.shields.io/badge/MCP_Registry-io.github.haszno--labs%2Fhaszno-0f766e)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.haszno-labs/haszno&version=latest)
+[![Haszno MCP server on Glama](https://glama.ai/mcp/servers/haszno-labs/haszno-mcp/badges/score.svg)](https://glama.ai/mcp/servers/haszno-labs/haszno-mcp)
+[![Haszno MCP server on mcprush](https://mcprush.com/badge/haszno-seo-and-market-data-for-hungary-mcp/compact.svg)](https://mcprush.com/to/haszno-seo-and-market-data-for-hungary-mcp?ref=badge)
+[![GitHub stars](https://img.shields.io/github/stars/haszno-labs/haszno-mcp)](https://github.com/haszno-labs/haszno-mcp)
+
 **Haszno MCP Server** — for Claude and other MCP-compatible AI agents.
 
 SEO and market data for Hungary (keywords, backlinks, competitors, site audits, prices), plus the products, pricing, orders and supplier catalog of your own Haszno shop. This package runs on stdio; Haszno also hosts a server at `https://haszno.com/api/mcp`.
 
 [**Haszno Intelligence**](https://haszno.com/en/adat-api) · Explore market prices, price history, search trends and domain data in the Haszno Data API catalogue.
+
+---
+
+## Try it before installing
+
+The [Glama listing](https://glama.ai/mcp/servers/haszno-labs/haszno-mcp) shows its tools and quality score, and lets you test the server online with the [MCP Inspector](https://glama.ai/mcp/inspector). The [mcprush listing](https://mcprush.com/to/haszno-seo-and-market-data-for-hungary-mcp) has its security grade.
 
 ---
 

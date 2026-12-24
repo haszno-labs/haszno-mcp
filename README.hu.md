@@ -2,11 +2,23 @@
 
 [English](README.md) | **Magyar**
 
+[![@haszno/mcp on npm](https://img.shields.io/npm/v/%40haszno%2Fmcp)](https://www.npmjs.com/package/@haszno/mcp)
+[![Official MCP Registry](https://img.shields.io/badge/MCP_Registry-io.github.haszno--labs%2Fhaszno-0f766e)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.haszno-labs/haszno&version=latest)
+[![Haszno MCP server on Glama](https://glama.ai/mcp/servers/haszno-labs/haszno-mcp/badges/score.svg)](https://glama.ai/mcp/servers/haszno-labs/haszno-mcp)
+[![Haszno MCP server on mcprush](https://mcprush.com/badge/haszno-seo-and-market-data-for-hungary-mcp/compact.svg)](https://mcprush.com/to/haszno-seo-and-market-data-for-hungary-mcp?ref=badge)
+[![GitHub stars](https://img.shields.io/github/stars/haszno-labs/haszno-mcp)](https://github.com/haszno-labs/haszno-mcp)
+
 **Haszno MCP szerver** — Claude-hoz és más MCP-kompatibilis AI ügynökhöz.
 
 A szerver stdio transzporton fut, és hozzáférést ad a Haszno árazási platformhoz: termékek, árajánlatok, automatikák, megrendelések, partnerkatakógus és termékötletek.
 
 [**Haszno Intelligence**](https://haszno.com/hu/adat-api) · A Haszno Adat-API katalógusában piaci árakat, ártörténetet, keresési trendeket és domainadatokat találsz.
+
+---
+
+## Próbáld ki telepítés előtt
+
+A [Glama-adatlapon](https://glama.ai/mcp/servers/haszno-labs/haszno-mcp) ott vannak az eszközei és a minőségi pontszáma, és a szerver online is kipróbálható az [MCP Inspectorral](https://glama.ai/mcp/inspector). Az [mcprush-adatlapon](https://mcprush.com/to/haszno-seo-and-market-data-for-hungary-mcp) a biztonsági besorolása látható.
 
 ---
 
