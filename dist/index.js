@@ -3447,9 +3447,9 @@ function registerCatalogueTools(server, client) {
     "haszno_import_list_list",
     {
       title: "List import list items",
-      description: "Lists products the user has added to their Haszno import list. The import list is a staging area: products are added here from the catalogue before being pushed to a connected webshop. Each item shows id, name, sku, partnerName, pricing, stock, pushStatus, and targetConnectionId. pushStatus: varakozik=waiting, kuldve=sent, kesz=done, hiba=error. Filter by status or partner/supplier id.",
+      description: "Lists products the user has added to their Haszno import list. The import list is a staging area: products are added here from the catalogue before being pushed to a connected webshop. Each item: id, addedAt, status, note, pushedProductId and networkProduct (name, sku, supplierName, prices, margin, stock). status: varakozik=waiting, feltoltve=pushed to the shop, elvetve=discarded. Filter by status or partner/supplier id.",
       inputSchema: {
-        status: z9.enum(["varakozik", "kuldve", "kesz", "hiba"]).optional().describe("Filter by push status"),
+        status: z9.enum(["varakozik", "feltoltve", "elvetve"]).optional().describe("Filter by status"),
         partner: z9.number().int().positive().optional().describe("Filter by supplier/partner id"),
         q: z9.string().optional().describe("Free-text search on product name or SKU")
       },
