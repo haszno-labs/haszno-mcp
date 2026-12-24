@@ -7,12 +7,11 @@
  * started once without a key and must list its tools; only then is it packed.
  */
 import { execFileSync, spawn } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { build } from 'tsup'
 
-const MCPB = '@anthropic-ai/mcpb@2.1.2'
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
 const dir = mkdtempSync(join(tmpdir(), 'haszno-mcpb-'))
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }))
@@ -85,10 +84,23 @@ function start(entry) {
   })
 }
 
+/** The licence texts of every package inside the bundle; also removes the build's list of files. */
+function licenses(metafile) {
+  const inputs = Object.keys(JSON.parse(readFileSync(metafile, 'utf8')).inputs)
+  rmSync(metafile)
+  const packages = new Set(inputs.flatMap((path) => path.match(/^.*node_modules\/(?:@[^/]+\/)?[^/]+/) ?? []))
+  if (packages.size === 0) throw new Error('no bundled package found for the licence list')
+  return [...packages].sort().map((path) => {
+    const { name, version, license } = JSON.parse(readFileSync(join(path, 'package.json'), 'utf8'))
+    const file = existsSync(path) && readdirSync(path).find((entry) => /^licen[cs]e/i.test(entry))
+    return `${name}@${version} (${license})\n\n${file ? readFileSync(join(path, file), 'utf8').trim() : 'No licence file in the package.'}\n`
+  }).join(`\n${'-'.repeat(80)}\n\n`)
+}
+
 mkdirSync(join(dir, 'server'))
 await build({
   config: false, entry: { index: 'src/index.ts' }, format: ['cjs'], outDir: join(dir, 'server'),
-  noExternal: [/.*/], platform: 'node', target: 'node20', dts: false, sourcemap: false, silent: true,
+  noExternal: [/.*/], platform: 'node', target: 'node20', dts: false, sourcemap: false, silent: true, metafile: true,
 })
 const { version, tools } = await start(join(dir, 'server', 'index.cjs'))
 if (version !== pkg.version || tools === 0) throw new Error(`the bundled server says version ${version} and ${tools} tools`)
@@ -96,8 +108,9 @@ if (version !== pkg.version || tools === 0) throw new Error(`the bundled server 
 writeFileSync(join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
 copyFileSync('desktop/icon.png', join(dir, 'icon.png'))
 copyFileSync('LICENSE', join(dir, 'LICENSE'))
+writeFileSync(join(dir, 'THIRD_PARTY_LICENSES.txt'), licenses(join(dir, 'server', 'metafile-cjs.json')))
 const out = resolve(`haszno-${pkg.version}.mcpb`)
-const mcpb = (...args) => execFileSync('npx', ['--yes', MCPB, ...args], { stdio: 'inherit' })
+const mcpb = (...args) => execFileSync('npx', ['--no-install', 'mcpb', ...args], { stdio: 'inherit' })
 mcpb('validate', join(dir, 'manifest.json'))
 mcpb('pack', dir, out)
 console.log(`${out}: ${tools} tools`)
