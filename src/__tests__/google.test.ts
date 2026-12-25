@@ -30,3 +30,9 @@ it('reports a refused address as a tool error', async () => {
   const { tools } = setup(() => Response.json({ error: 'blocked', code: 'blocked_address' }, { status: 400 }))
   expect((await tools.get('haszno_google_page_check')!({ url: 'http://localhost/' })).isError).toBe(true)
 })
+
+it('asks for a page only once when it cannot be reached', async () => {
+  const { fetch, tools } = setup(() => Response.json({ error: 'x', code: 'page_unreachable' }, { status: 502 }))
+  expect((await tools.get('haszno_google_page_check')!({ url: 'https://shop.hu/a' })).isError).toBe(true)
+  expect(fetch).toHaveBeenCalledTimes(1)
+})

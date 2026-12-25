@@ -59,6 +59,8 @@ claude mcp add haszno -e HASZNO_API_TOKEN=haszno_xxxx -- npx -y @haszno/mcp
 | `haszno_market_company_profile`, `haszno_market_places` | Public profile of a company; find businesses |
 | `haszno_market_prices`, `haszno_market_price_history`, `haszno_market_observed_prices` | Market prices by EAN barcode; products outside the catalogue |
 
+With all tools loaded, `haszno_google_growth_skill` is a guide to a better Google ranking for your shop, and `haszno_google_page_check` shows what Google can read on one of its pages.
+
 **Good fit:** webshops and SEO work on the Hungarian market. During the beta it is free within a daily credit budget.
 
 **Not a fit:** Google ranking positions, and keyword data for other countries. Positions come from Haszno's own index of
@@ -171,7 +173,7 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 | `HASZNO_TOOLS` | Load only some tool groups, for example `products,orders,shop_job` (default: every tool) |
 | `HASZNO_READ_ONLY` | Set to `1`, `true`, `yes`, or `on` to register only read-only tools (default: off) |
 
-A group is the part of the tool name after `haszno_`. There are 184 tools (136 with a shop token), so a filter
+A group is the part of the tool name after `haszno_`. There are 186 tools (138 with a shop token), so a filter
 saves context in agents that load every tool at the start. `haszno_account_whoami`, `haszno_account_doctor` and
 `haszno_capabilities` always stay. The filter is not a permission: use a read-only token to prevent writes.
 
