@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { HasznoClient } from '../client/index.js'
-import { HasznoApiError, ShopTokenNotSupportedError } from '../client/index.js'
+import { HasznoApiError, LegacyKeyNotSupportedError, ShopTokenNotSupportedError } from '../client/index.js'
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -36,7 +36,7 @@ function requireConfirm(confirm: boolean | undefined): ReturnType<typeof err> | 
 }
 
 function handleApiError(e: unknown, action: string): ReturnType<typeof err> {
-  if (e instanceof ShopTokenNotSupportedError) {
+  if (e instanceof ShopTokenNotSupportedError || e instanceof LegacyKeyNotSupportedError) {
     return err(e.message)
   }
   if (e instanceof HasznoApiError) {
@@ -59,7 +59,7 @@ before it takes effect.  Each proposal has:
   • oldPriceGross / proposedPriceGross — current and suggested prices (HUF gross)
   • reason — why the change was suggested (e.g. "market undercut detected")
   • source — which rule or trigger created it
-  • status — pending | approved | rejected | rolled_back
+  • status — pending | approved | rejected | rolled_back | stale
   • batchId — groups proposals applied together (use for rollback)
 
 Use this tool to review pending proposals before calling approve/reject,
@@ -69,10 +69,10 @@ Returns up to \`limit\` proposals (default 25, max 100) starting at \`offset\`.
 Includes a \`_meta\` field with total count hint and pagination cursor.`,
       inputSchema: {
         status: z
-          .enum(['pending', 'approved', 'rejected', 'rolled_back'])
+          .enum(['pending', 'approved', 'rejected', 'rolled_back', 'stale'])
           .optional()
           .describe(
-            'Filter by status. Omit to return all statuses. ' +
+            'Filter by status. Omitted: a shop token (haszno_…) gets the pending ones, other credentials every status. ' +
               '"pending" is the most useful — these need a decision.',
           ),
         productId: z
@@ -112,13 +112,16 @@ Includes a \`_meta\` field with total count hint and pagination cursor.`,
             : all
 
         const page = filtered.slice(args.offset, args.offset + args.limit)
+        const cut = all.total
+        const total = cut !== undefined && args.productId == null ? cut : filtered.length
 
         return ok({
           _meta: {
-            total: filtered.length,
+            total,
             offset: args.offset,
             limit: args.limit,
-            hasMore: args.offset + args.limit < filtered.length,
+            hasMore: args.offset + args.limit < filtered.length || cut !== undefined,
+            ...(cut !== undefined && { note: `Only the newest ${all.length} of ${cut} could be read with a shop token; the rest is on https://haszno.com/app/jovahagyas.` }),
           },
           proposals: page.map((p) => ({
             id: p.id,
@@ -267,7 +270,7 @@ Workflow:
           .boolean()
           .describe('Must be true to proceed. Safety gate — prevents accidental writes.'),
       },
-      annotations: { destructiveHint: false, idempotentHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
       _meta: {
         ui: { resourceUri: 'ui://haszno/proposals' },
       },
@@ -278,7 +281,7 @@ Workflow:
 
       try {
         const result = await client.proposals.approve(
-          args.ids ? { ids: args.ids } : undefined,
+          args.ids ? { ids: args.ids } : { approveAll: true, confirm: true },
         )
         return ok({
           batchId: result.batchId,
@@ -324,7 +327,7 @@ Returns:
           .boolean()
           .describe('Must be true to proceed. Safety gate — prevents accidental writes.'),
       },
-      annotations: { destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
       _meta: {
         ui: { resourceUri: 'ui://haszno/proposals' },
       },

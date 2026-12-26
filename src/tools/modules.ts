@@ -47,6 +47,9 @@ export const MODULE_IDS = [
 
 export type ModuleId = (typeof MODULE_IDS)[number]
 
+/** Modules of the agent routes (manifest, enable, disable): trends has a menu but no subscription. */
+const AGENT_MODULE_IDS = [...MODULE_IDS, 'trends'] as const
+
 export function registerModulesTools(server: McpServer, client: HasznoClient): void {
   // ── haszno_modules_list_prices ─────────────────────────────────────────────
 
@@ -106,7 +109,7 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
         'Starts activation for a Haszno module. Free modules activate immediately. ' +
         'Billable modules return a checkoutUrl — user must pay before the module is active. ' +
         'Never report as active until payment confirmed. Requires confirm: true and owner write-scope token.',
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         moduleId: z.enum(MODULE_IDS).describe('The module to activate.'),
         confirm: z
@@ -153,7 +156,7 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
       title: 'Cancel a module subscription',
       description:
         'Cancels a module subscription. Module stays active until end of paid period. Requires confirm: true and owner role.',
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         moduleId: z.enum(MODULE_IDS).describe('The module to cancel.'),
         confirm: z.literal(true).describe('Must be exactly true (safety gate).'),
@@ -185,7 +188,7 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
       title: 'Resume a cancelled module',
       description:
         'Resumes a cancelled-but-not-yet-expired module subscription. No-op if already active or expired. Requires confirm: true and owner role.',
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         moduleId: z.enum(MODULE_IDS).describe('The module to resume.'),
         confirm: z.literal(true).describe('Must be exactly true (safety gate).'),
@@ -220,7 +223,7 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
         'Call first when owner asks to switch on or build a module.',
       annotations: { readOnlyHint: true, openWorldHint: false },
       inputSchema: {
-        moduleId: z.enum(MODULE_IDS).optional().describe('Only this module.'),
+        moduleId: z.enum(AGENT_MODULE_IDS).optional().describe('Only this module.'),
       },
     },
     async (args) => {
@@ -247,9 +250,9 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
         'Switches a module on (menu appears live). Free/trial modules turn on immediately. ' +
         'Paid modules without trial: result has on=false with a checkout link — give link to owner. ' +
         'Never report as on when on=false. Requires owner write-scope token.',
-      annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       inputSchema: {
-        moduleId: z.enum(MODULE_IDS).describe('The module to switch on.'),
+        moduleId: z.enum(AGENT_MODULE_IDS).describe('The module to switch on.'),
       },
     },
     async (args) => {
@@ -269,7 +272,7 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
         'Data is kept. Requires confirm: true and owner write-scope token.',
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
-        moduleId: z.enum(MODULE_IDS).describe('The module to switch off.'),
+        moduleId: z.enum(AGENT_MODULE_IDS).describe('The module to switch off.'),
         confirm: z.literal(true).describe('Must be exactly true — only after the owner asked for it.'),
       },
     },

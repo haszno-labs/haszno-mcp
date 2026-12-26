@@ -294,7 +294,7 @@ describe('registerProposalsTools()', () => {
     it('calls client.proposals.approve without ids for batch-approve', async () => {
       const handler = server.tools.get('haszno_proposals_approve')!.handler
       await handler({ confirm: true })
-      expect(client.proposals.approve).toHaveBeenCalledWith(undefined)
+      expect(client.proposals.approve).toHaveBeenCalledWith({ approveAll: true, confirm: true })
     })
 
     it('returns batchId and applied count on success', async () => {

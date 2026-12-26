@@ -149,7 +149,7 @@ export function registerCatalogueTools(server: McpServer, client: HasznoClient):
           .boolean()
           .describe('Must be true to execute the push — set false for a preview/dry-run response'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
     async (args) => {
       if (!args.confirm) {

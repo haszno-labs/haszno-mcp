@@ -232,7 +232,6 @@ describe('createClient() — disabled operations in shop-token mode', () => {
     { label: 'automation.get', call: (c) => c.automation.get() },
     { label: 'connections.list', call: (c) => c.connections.list() },
     { label: 'peers.listInvites', call: (c) => c.peers.listInvites() },
-    { label: 'blog.list', call: (c) => c.blog.list() },
   ]
 
   it.each(disabledOps)('$label throws ShopTokenNotSupportedError with zero HTTP calls', async ({ call }) => {
@@ -358,13 +357,14 @@ describe('createClient() — manager methods HTTP contract (shop-token mode)', (
     }
   })
 
-  it('manager.listReports() → GET /api/daily-reports, Bearer', async () => {
-    const { fn, calls } = makeFetch(200, [])
+  it('manager.listReports() → haszno_api_read of /api/daily-reports on the hosted server, Bearer', async () => {
+    const { fn, calls } = makeFetch(200, { result: { content: [{ type: 'text', text: '{"status":200,"ok":true,"data":[]}' }] } })
     const client = createClient({ apiKey: SHOP_TOKEN, fetch: fn as typeof fetch })
     await client.manager.listReports()
     expect(calls).toHaveLength(1)
-    expect(calls[0].init.method).toBe('GET')
-    expect(calls[0].url).toContain('/api/daily-reports')
+    expect(calls[0].init.method).toBe('POST')
+    expect(calls[0].url).toMatch(/\/api\/mcp$/)
+    expect(calls[0].init.body).toContain('/api/daily-reports')
     expect((calls[0].init.headers as Record<string, string>)['Authorization']).toBe(`Bearer ${SHOP_TOKEN}`)
   })
 
