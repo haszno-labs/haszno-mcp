@@ -36,6 +36,8 @@ export interface HttpOptions {
   baseUrl?: string
   apiKey?: string
   basicAuth?: string
+  /** Where apiKey came from, named in the error when it cannot be sent. Default: HASZNO_API_TOKEN. */
+  keySource?: string
   /** fetch implementation; defaults to global fetch */
   fetch?: typeof fetch
   /** initial retry delay ms (doubles each attempt) */
@@ -99,10 +101,10 @@ export async function readCapped(response: Response, maxBytes = MAX_BINARY_BYTES
 }
 
 /** What is wrong with a credential, without quoting it; fetch would print it in its own error. */
-export function credentialProblem(key: string | undefined): string | undefined {
+export function credentialProblem(key: string | undefined, source = 'HASZNO_API_TOKEN'): string | undefined {
   return key === undefined || /^[\t\x20-\x7e\x80-\xff]*$/.test(key)
     ? undefined
-    : 'The API key has a line break or another character that cannot be sent, so nothing was sent. Copy it again on one line (HASZNO_API_TOKEN; for an admin token HASZNO_ADMIN_TOKEN).'
+    : `The API key has a line break or another character that cannot be sent, so nothing was sent. Copy it again on one line into ${source}.`
 }
 
 function buildAuthHeader(opts: HttpOptions): Record<string, string> {
@@ -118,7 +120,7 @@ function buildAuthHeader(opts: HttpOptions): Record<string, string> {
        process.env['ARFUTAR_API_KEY'])
 
   if (key) {
-    const problem = credentialProblem(key)
+    const problem = credentialProblem(key, opts.keySource)
     if (problem) throw new Error(problem)
     // Shop API token → Bearer; any other key → x-api-key (legacy behaviour unchanged).
     if (isShopToken(key)) return { Authorization: `Bearer ${key}` }
@@ -299,11 +301,13 @@ export async function sendBinary<T>(
   if (bytes.length > MAX_BINARY_BYTES) throw new Error(`The file is larger than ${MAX_BINARY_BYTES} bytes`)
   const url = `${resolveBaseUrl(opts)}${path}`
   assertSafeUrl(url, opts.fetch)
+  // Before the try: a refused key means that nothing was sent.
+  const headers = { ...binaryHeaders(opts), 'Content-Type': mimeType, ...extraHeaders }
   let response: Response
   try {
     response = await safeFetch(url, {
       method,
-      headers: { ...binaryHeaders(opts), 'Content-Type': mimeType, ...extraHeaders },
+      headers,
       body: bytes,
       signal: AbortSignal.timeout(opts.timeoutMs ?? BINARY_TIMEOUT_MS),
     }, opts.fetch)

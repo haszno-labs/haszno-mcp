@@ -61,21 +61,21 @@ const INSTRUCTIONS = [
 
 async function main() {
   // Priority: env vars (new + fallback) > config file
-  const { apiKey, basicAuth, apiUrl, withheld } = resolveConnection(process.env)
+  const { apiKey, basicAuth, apiUrl, withheld, keySource } = resolveConnection(process.env)
   if (withheld) {
     process.stderr.write('haszno-mcp: the saved credentials belong to the apiUrl of the config file, so they are not sent to HASZNO_API_URL\n')
   }
 
-  const problem = credentialProblem(apiKey)
+  const problem = credentialProblem(apiKey, keySource)
   if (problem) process.stderr.write(`haszno-mcp: ${problem}\n`)
 
   // Admin token: env HASZNO_ADMIN_TOKEN takes priority; the config file is read even when user creds come from env.
-  const { adminToken, baseUrl: adminBaseUrl } = resolveAdminConnection({
+  const { adminToken, baseUrl: adminBaseUrl, keySource: adminKeySource } = resolveAdminConnection({
     adminToken: process.env['HASZNO_ADMIN_TOKEN'],
     apiUrl: process.env['HASZNO_API_URL'] || process.env['ARFUTAR_API_URL'] || undefined,
   }, readHasznoConfig())
 
-  const httpOpts = { apiKey, basicAuth, baseUrl: apiUrl }
+  const httpOpts = { apiKey, basicAuth, baseUrl: apiUrl, keySource }
   const client = createClient(httpOpts)
 
   const server = new McpServer(
@@ -209,7 +209,7 @@ async function main() {
   // gates write tools).  On 401 or network failure the tools are not registered
   // and a warning is written to stderr.
   if (adminToken && isAdminToken(adminToken)) {
-    const adminOpts = { adminToken, baseUrl: adminBaseUrl }
+    const adminOpts = { adminToken, baseUrl: adminBaseUrl, keySource: adminKeySource }
     const whoami = await fetchAdminWhoami(adminOpts)
     if (whoami) {
       registerAdminTools(server, adminOpts, whoami)
@@ -217,7 +217,7 @@ async function main() {
   } else if (adminToken) {
     // Token present but doesn't match the required prefix — warn, skip.
     process.stderr.write(
-      `haszno-mcp: HASZNO_ADMIN_TOKEN is set but does not start with "${ADMIN_TOKEN_PREFIX}" — admin tools NOT registered\n`,
+      `haszno-mcp: ${adminKeySource ? `the adminToken in ${adminKeySource}` : 'HASZNO_ADMIN_TOKEN'} is set but does not start with "${ADMIN_TOKEN_PREFIX}" — admin tools NOT registered\n`,
     )
   }
 

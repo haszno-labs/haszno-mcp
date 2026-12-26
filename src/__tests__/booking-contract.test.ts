@@ -75,7 +75,9 @@ describe('haszno_booking_apply_setup', () => {
     for (const wrong of [
       { services: [{ name: 'A', price: 5000 }] }, { resources: [{ name: 'A', description: 'x' }] },
       { theme: { color: '#000000' } }, { hours: [{ weekday: 0, opensMin: 540, closesMin: 600, closed: true }] },
+      { hours: { mon: [{ open: '09:00', close: '17:00', resourceId: 3 }] } },
     ]) expect((await call('apply_setup', { confirm: true, ...wrong })).isError).toBe(true)
+    expect((await call('set_hours', { hours: { mon: [{ open: '09:00', close: '17:00', resourceId: 3 }] } })).isError).toBe(true)
     expect(sent).toHaveLength(1)
   })
 

@@ -238,13 +238,13 @@ async function readCapped(response, maxBytes = MAX_BINARY_BYTES) {
   }
   return Buffer.concat(chunks);
 }
-function credentialProblem(key) {
-  return key === void 0 || /^[\t\x20-\x7e\x80-\xff]*$/.test(key) ? void 0 : "The API key has a line break or another character that cannot be sent, so nothing was sent. Copy it again on one line (HASZNO_API_TOKEN; for an admin token HASZNO_ADMIN_TOKEN).";
+function credentialProblem(key, source = "HASZNO_API_TOKEN") {
+  return key === void 0 || /^[\t\x20-\x7e\x80-\xff]*$/.test(key) ? void 0 : `The API key has a line break or another character that cannot be sent, so nothing was sent. Copy it again on one line into ${source}.`;
 }
 function buildAuthHeader(opts) {
   const key = opts.noEnvFallback ? opts.apiKey : opts.apiKey ?? process.env["HASZNO_API_TOKEN"] ?? process.env["HASZNO_API_KEY"] ?? process.env["ARFUTAR_API_KEY"];
   if (key) {
-    const problem = credentialProblem(key);
+    const problem = credentialProblem(key, opts.keySource);
     if (problem) throw new Error(problem);
     if (isShopToken(key)) return { Authorization: `Bearer ${key}` };
     return { "x-api-key": key };
@@ -371,11 +371,12 @@ async function sendBinary(method, path3, bytes, mimeType, extraHeaders, opts) {
   if (bytes.length > MAX_BINARY_BYTES) throw new Error(`The file is larger than ${MAX_BINARY_BYTES} bytes`);
   const url = `${resolveBaseUrl(opts)}${path3}`;
   assertSafeUrl(url, opts.fetch);
+  const headers = { ...binaryHeaders(opts), "Content-Type": mimeType, ...extraHeaders };
   let response;
   try {
     response = await safeFetch(url, {
       method,
-      headers: { ...binaryHeaders(opts), "Content-Type": mimeType, ...extraHeaders },
+      headers,
       body: bytes,
       signal: AbortSignal.timeout(opts.timeoutMs ?? BINARY_TIMEOUT_MS)
     }, opts.fetch);
@@ -2574,7 +2575,7 @@ var HoursMapSchema = z5.record(
     z5.array(z5.object({
       open: z5.string().describe('Opening time (HH:MM), e.g. "09:00".'),
       close: z5.string().describe('Closing time (HH:MM), e.g. "17:00"; "24:00" = midnight.')
-    })),
+    }).strict()),
     z5.null()
   ])
 );
@@ -3114,13 +3115,42 @@ function segment(value) {
   return encodeURIComponent(value);
 }
 var RELAY_ROWS = 20;
-var MAX_PRODUCT_SCAN = 400;
+var LEGACY_ROWS = 200;
+var MAX_PRODUCT_REQUESTS = 20;
+function proposalPage(found, { skip, limit, before = 0, end, searched }) {
+  const rows = found.slice(skip, skip + limit);
+  const hasMore = found.length > skip + limit;
+  rows.page = {
+    hasMore,
+    // Past the end nothing tells how many there are.
+    ...end && (before === 0 || found.length > 0) && { total: before + found.length },
+    ...!end && !hasMore && searched !== void 0 && { note: `Only the newest ${searched} proposals with this status were searched for the product; older ones are on https://haszno.com/app/jovahagyas.` }
+  };
+  return rows;
+}
+async function listLegacy({ status, productId, limit, offset = 0 }, opts) {
+  const seen = /* @__PURE__ */ new Set();
+  const found = [];
+  const enough = limit === void 0 ? Infinity : offset + limit;
+  const maxRows = productId === void 0 ? Infinity : MAX_PRODUCT_REQUESTS * LEGACY_ROWS;
+  let end = false;
+  while (!end && found.length <= enough && seen.size < maxRows) {
+    const query = new URLSearchParams({ ...status && { status }, limit: String(LEGACY_ROWS), offset: String(seen.size) });
+    const rows = await get(`/api/proposals?${query}`, opts);
+    const fresh = rows.filter((row) => !seen.has(row.id));
+    fresh.forEach((row) => seen.add(row.id));
+    found.push(...fresh.filter((row) => productId === void 0 || row.productId === productId));
+    end = rows.length < LEGACY_ROWS || !fresh.length;
+  }
+  if (limit === void 0) return found;
+  return proposalPage(found, { skip: offset, limit, end, searched: productId === void 0 ? void 0 : seen.size });
+}
 async function listDecided({ status, productId, limit = 25, offset = 0 }, opts) {
   const skip = productId === void 0 ? 0 : offset;
   const found = [];
   let position = productId === void 0 ? offset : 0;
   let end = false;
-  while (!end && found.length <= skip + limit && (productId === void 0 || position < MAX_PRODUCT_SCAN)) {
+  while (!end && found.length <= skip + limit && (productId === void 0 || position < MAX_PRODUCT_REQUESTS * RELAY_ROWS)) {
     const { data, truncated } = await readThroughHosted(
       "/api/proposals",
       { status, limit: String(RELAY_ROWS), offset: String(position) },
@@ -3131,14 +3161,7 @@ async function listDecided({ status, productId, limit = 25, offset = 0 }, opts) 
     position += data.length;
     end = data.length === 0 || !truncated && data.length < RELAY_ROWS;
   }
-  const rows = found.slice(skip, skip + limit);
-  rows.page = {
-    hasMore: found.length > skip + limit,
-    // Past the end nothing tells how many there are.
-    ...end && (productId !== void 0 || offset === 0 || found.length > 0) && { total: productId === void 0 ? offset + found.length : found.length },
-    ...!end && productId !== void 0 && found.length <= skip + limit && { note: `Only the newest ${position} proposals with this status were searched for the product; older ones are on https://haszno.com/app/jovahagyas.` }
-  };
-  return rows;
+  return proposalPage(found, productId === void 0 ? { skip, limit, before: offset, end } : { skip, limit, end, searched: position });
 }
 function listBlog(params, opts) {
   const qs = new URLSearchParams();
@@ -3403,18 +3426,7 @@ function createLegacyClient(opts) {
       undoUnlists: (body) => post("/api/rule-runs/undo", body, o)
     },
     proposals: {
-      // The API gives 50 rows unless asked for more, 200 at most.
-      list: async (params) => {
-        const all = [];
-        for (const seen = /* @__PURE__ */ new Set(); ; ) {
-          const query = new URLSearchParams({ ...params?.status && { status: params.status }, limit: "200", offset: String(all.length) });
-          const rows = await get(`/api/proposals?${query}`, o);
-          const fresh = rows.filter((row) => !seen.has(row.id));
-          fresh.forEach((row) => seen.add(row.id));
-          all.push(...fresh);
-          if (rows.length < 200 || !fresh.length) return all;
-        }
-      },
+      list: (params = {}) => listLegacy(params, o),
       approve: (body) => post("/api/proposals/approve", body ?? {}, o),
       reject: (body) => post("/api/proposals/reject", body, o),
       rollback: (body) => post("/api/proposals/rollback", body, o),

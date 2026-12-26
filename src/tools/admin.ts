@@ -20,13 +20,15 @@
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { request } from '../client/http.js'
-import { sameApiUrl } from '../client/config.js'
+import { cleanKey, sameApiUrl } from '../client/config.js'
 import { HasznoApiError } from '../client/error.js'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
 export interface AdminHttpOptions {
   adminToken: string
+  /** Where the token came from. Default: HASZNO_ADMIN_TOKEN. */
+  keySource?: string
   baseUrl?: string
   /** fetch implementation; defaults to global fetch */
   fetch?: typeof fetch
@@ -62,12 +64,13 @@ export function isAdminToken(key: string | undefined): key is string {
  */
 export function resolveAdminConnection(
   env: { adminToken?: string; apiUrl?: string },
-  config: { adminToken?: string; apiUrl?: string },
-): { adminToken?: string; baseUrl?: string } {
-  const adminToken = env.adminToken?.trim()
+  config: { adminToken?: string; apiUrl?: string; file?: string },
+): { adminToken?: string; baseUrl?: string; keySource?: string } {
+  const adminToken = cleanKey(env.adminToken)
   if (adminToken) return { adminToken, baseUrl: env.apiUrl ?? config.apiUrl }
   if (env.apiUrl && !sameApiUrl(env.apiUrl, config.apiUrl)) return { baseUrl: env.apiUrl }
-  return { adminToken: config.adminToken, baseUrl: config.apiUrl }
+  const savedToken = cleanKey(config.adminToken)
+  return { adminToken: savedToken, baseUrl: config.apiUrl, keySource: savedToken && config.file }
 }
 
 /** Masks the token for safe error messages: haszno_adm_…abcd */
@@ -113,6 +116,7 @@ function mapError(e: unknown, context: string): { content: Array<{ type: 'text';
 function adminOpts(opts: AdminHttpOptions) {
   return {
     apiKey: opts.adminToken,
+    keySource: opts.keySource ?? 'HASZNO_ADMIN_TOKEN',
     baseUrl: opts.baseUrl,
     noEnvFallback: true as const,
     fetch: opts.fetch,

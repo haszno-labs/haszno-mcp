@@ -54,7 +54,7 @@ const HoursMapSchema = z.record(
     z.array(z.object({
       open: z.string().describe('Opening time (HH:MM), e.g. "09:00".'),
       close: z.string().describe('Closing time (HH:MM), e.g. "17:00"; "24:00" = midnight.'),
-    })),
+    }).strict()),
     z.null(),
   ]),
 )

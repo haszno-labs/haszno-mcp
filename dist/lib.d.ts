@@ -27,6 +27,8 @@ interface HttpOptions {
     baseUrl?: string;
     apiKey?: string;
     basicAuth?: string;
+    /** Where apiKey came from, named in the error when it cannot be sent. Default: HASZNO_API_TOKEN. */
+    keySource?: string;
     /** fetch implementation; defaults to global fetch */
     fetch?: typeof fetch;
     /** initial retry delay ms (doubles each attempt) */
@@ -791,7 +793,7 @@ interface WhoAmI {
 }
 interface ProposalQuery {
     status?: ProposalStatus;
-    /** The three below count only for a decided status with a shop token, where the API gives 20 rows a request. */
+    /** The three below count only with `limit`, and not for the pending ones of a shop token: those come all at once. */
     productId?: number;
     limit?: number;
     offset?: number;

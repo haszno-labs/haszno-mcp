@@ -153,13 +153,39 @@ describe('price proposals', () => {
     expect(cut._meta).not.toHaveProperty('total')
   })
 
+  /** GET /api/proposals with a legacy key: 50 rows by default, 200 at most. */
+  const legacyApi = (count: number, { offsets = true } = {}) => connect(registerProposalsTools, ({ path }) => {
+    const query = new URLSearchParams(path.split('?')[1])
+    const offset = offsets ? Number(query.get('offset') ?? 0) : 0
+    const all = Array.from({ length: count }, (_, i) => ({ ...row(i + 1, 'approved'), productId: i % 30 === 0 ? 7 : 1 }))
+    return all.slice(offset, offset + Math.min(200, Number(query.get('limit') ?? 50)))
+  }, 'legacy')
+
   it('a legacy key reads past the 50 rows the API gives by default', async () => {
-    const { call } = await connect(registerProposalsTools, ({ path }) => {
-      const query = new URLSearchParams(path.split('?')[1])
-      const offset = Number(query.get('offset') ?? 0)
-      return Array.from({ length: 260 }, (_, i) => row(i + 1, 'pending')).slice(offset, offset + Number(query.get('limit') ?? 50))
-    }, 'legacy')
-    expect(JSON.parse((await call('proposals_list', { offset: 250 })).text)).toMatchObject({ _meta: { total: 260, hasMore: false }, proposals: { length: 10 } })
+    const past = await list(await legacyApi(260), { offset: 250 })
+    expect(past).toMatchObject({ _meta: { total: 260, hasMore: false }, proposals: { length: 10 } })
+    // An older server ignores the offset and sends the same rows again.
+    expect(await list(await legacyApi(260, { offsets: false }), { offset: 190 })).toMatchObject({ _meta: { total: 200, hasMore: false }, proposals: { length: 10 } })
+  })
+
+  it('a legacy key reads no more than the asked page needs', async () => {
+    const api = await legacyApi(5000)
+    const first = await list(api, { limit: 25 })
+    expect(first).toMatchObject({ _meta: { hasMore: true }, proposals: { length: 25 } })
+    expect(first._meta).not.toHaveProperty('total')
+    expect(api.sent).toHaveLength(1)
+    expect((await list(api, { limit: 25, offset: 175 }))._meta['hasMore']).toBe(true)
+    expect(api.sent).toHaveLength(3)
+  })
+
+  it('a legacy key searches a product in a bounded number of rows, and says so', async () => {
+    const api = await legacyApi(9000)
+    const cut = await list(api, { productId: 7, limit: 100, offset: 100 })
+    expect(cut._meta).toMatchObject({ hasMore: false, note: expect.stringContaining('4000') })
+    expect(cut._meta).not.toHaveProperty('total')
+    expect(cut.proposals).toHaveLength(34)
+    expect(api.sent).toHaveLength(20)
+    expect((await list(await legacyApi(65), { productId: 7 }))._meta).toMatchObject({ total: 3, hasMore: false })
   })
 
   it('approves everything only when told so', async () => {

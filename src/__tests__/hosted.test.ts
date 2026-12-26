@@ -3,7 +3,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { describe, expect, it, vi } from 'vitest'
 import { resolveConnection } from '../client/config.js'
-import { credentialProblem, sendBinary } from '../client/http.js'
+import { credentialProblem, sendBinary, UNCERTAIN_WRITE } from '../client/http.js'
 import { createClient } from '../client/index.js'
 import { patchForToolContext } from '../client/tool-context.js'
 import { CORE_TOOLS, filterReadOnly, filterTools, parseToolGroups } from '../client/tool-filter.js'
@@ -150,14 +150,26 @@ describe('a credential with characters that no header can carry', () => {
       expect(message).toContain('HASZNO_API_TOKEN')
       expect(message).not.toMatch(/s.cret/)
       expect(message).not.toContain('value')
+      expect(message).not.toContain(UNCERTAIN_WRITE) // nothing was sent, also for an upload
     }
     expect(fetch).not.toHaveBeenCalled()
   })
 
   it('does not mind a line break at the end, as from a file', () => {
     expect(resolveConnection({ HASZNO_API_TOKEN: ' haszno_abc\n' }).apiKey).toBe('haszno_abc')
+    expect(resolveConnection({}, () => ({ apiKey: 'haszno_abc\n' })).apiKey).toBe('haszno_abc')
     expect(credentialProblem('haszno_abc')).toBeUndefined()
     expect(credentialProblem('a legacy key with spaces')).toBeUndefined()
     expect(credentialProblem(undefined)).toBeUndefined()
+  })
+
+  it('names the config file when the key came from there', async () => {
+    const file = '/home/x/.config/haszno/config.json'
+    const connection = resolveConnection({}, () => ({ apiKey: 'haszno_a\nb', file }))
+    expect(connection.keySource).toBe(file)
+    const message = await createClient({ ...connection, noEnvFallback: true }).products.list().then(() => '', String)
+    expect(message).toContain(file)
+    expect(message).not.toContain('HASZNO_API_TOKEN')
+    expect(resolveConnection({ HASZNO_API_TOKEN: 'haszno_a\nb' }, () => ({ file })).keySource).toBeUndefined()
   })
 })

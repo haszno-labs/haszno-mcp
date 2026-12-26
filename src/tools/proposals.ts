@@ -102,9 +102,7 @@ Returns up to \`limit\` proposals (default 25, max 100) starting at \`offset\`.
     async (args) => {
       try {
         const { status, productId, limit, offset } = args
-        const all = await client.proposals.list(
-          !status ? undefined : status === 'pending' ? { status } : { status, productId, limit, offset },
-        )
+        const all = await client.proposals.list({ status, productId, limit, offset })
         const filtered = all.page || productId == null ? all : all.filter((p) => p.productId === productId)
         const page = all.page ? all : filtered.slice(offset, offset + limit)
 

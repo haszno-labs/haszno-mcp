@@ -165,16 +165,16 @@ describe('registerProposalsTools()', () => {
   // ── haszno_proposals_list ─────────────────────────────────────────────────
 
   describe('haszno_proposals_list', () => {
-    it('calls client.proposals.list() without params when no status given', async () => {
+    it('calls client.proposals.list() without a status when none is given', async () => {
       const handler = server.tools.get('haszno_proposals_list')!.handler
       await handler({ limit: 25, offset: 0 })
-      expect(client.proposals.list).toHaveBeenCalledWith(undefined)
+      expect(client.proposals.list).toHaveBeenCalledWith({ limit: 25, offset: 0 })
     })
 
     it('calls client.proposals.list({ status }) when status is provided', async () => {
       const handler = server.tools.get('haszno_proposals_list')!.handler
       await handler({ status: 'pending', limit: 25, offset: 0 })
-      expect(client.proposals.list).toHaveBeenCalledWith({ status: 'pending' })
+      expect(client.proposals.list).toHaveBeenCalledWith({ status: 'pending', limit: 25, offset: 0 })
     })
 
     it('returns proposals with computed diffGross', async () => {

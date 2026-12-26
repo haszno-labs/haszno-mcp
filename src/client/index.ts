@@ -192,7 +192,7 @@ export interface WhoAmI {
 
 export interface ProposalQuery {
   status?: ProposalStatus
-  /** The three below count only for a decided status with a shop token, where the API gives 20 rows a request. */
+  /** The three below count only with `limit`, and not for the pending ones of a shop token: those come all at once. */
   productId?: number
   limit?: number
   offset?: number
@@ -492,7 +492,42 @@ function segment(value: string): string {
 }
 
 const RELAY_ROWS = 20
-const MAX_PRODUCT_SCAN = 400
+const LEGACY_ROWS = 200
+/** How many requests' worth of rows are searched for one product. */
+const MAX_PRODUCT_REQUESTS = 20
+
+/** The asked page of `found`, which starts `before` rows into the list. `searched`: the rows read before giving up. */
+function proposalPage(found: Proposal[], { skip, limit, before = 0, end, searched }: { skip: number; limit: number; before?: number; end: boolean; searched?: number }): ProposalList {
+  const rows: ProposalList = found.slice(skip, skip + limit)
+  const hasMore = found.length > skip + limit
+  rows.page = {
+    hasMore,
+    // Past the end nothing tells how many there are.
+    ...(end && (before === 0 || found.length > 0) && { total: before + found.length }),
+    ...(!end && !hasMore && searched !== undefined && { note: `Only the newest ${searched} proposals with this status were searched for the product; older ones are on https://haszno.com/app/jovahagyas.` }),
+  }
+  return rows
+}
+
+/** Proposals for a legacy key: all of them without `limit`, otherwise only as many as the asked page needs. */
+async function listLegacy({ status, productId, limit, offset = 0 }: ProposalQuery, opts: HttpOptions): Promise<ProposalList> {
+  const seen = new Set<number>()
+  const found: Proposal[] = []
+  const enough = limit === undefined ? Infinity : offset + limit
+  const maxRows = productId === undefined ? Infinity : MAX_PRODUCT_REQUESTS * LEGACY_ROWS
+  let end = false
+  while (!end && found.length <= enough && seen.size < maxRows) {
+    const query = new URLSearchParams({ ...(status && { status }), limit: String(LEGACY_ROWS), offset: String(seen.size) })
+    const rows = await get<Proposal[]>(`/api/proposals?${query}`, opts)
+    // An older server without offset sends the same rows again.
+    const fresh = rows.filter((row) => !seen.has(row.id))
+    fresh.forEach((row) => seen.add(row.id))
+    found.push(...fresh.filter((row) => productId === undefined || row.productId === productId))
+    end = rows.length < LEGACY_ROWS || !fresh.length
+  }
+  if (limit === undefined) return found
+  return proposalPage(found, { skip: offset, limit, end, searched: productId === undefined ? undefined : seen.size })
+}
 
 /** One page of decided proposals, newest first, read through the hosted server. The API gives no total there. */
 async function listDecided({ status, productId, limit = 25, offset = 0 }: ProposalQuery, opts: HttpOptions): Promise<ProposalList> {
@@ -501,7 +536,7 @@ async function listDecided({ status, productId, limit = 25, offset = 0 }: Propos
   const found: Proposal[] = []
   let position = productId === undefined ? offset : 0
   let end = false
-  while (!end && found.length <= skip + limit && (productId === undefined || position < MAX_PRODUCT_SCAN)) {
+  while (!end && found.length <= skip + limit && (productId === undefined || position < MAX_PRODUCT_REQUESTS * RELAY_ROWS)) {
     const { data, truncated } = await readThroughHosted<Proposal[]>(
       '/api/proposals', { status: status!, limit: String(RELAY_ROWS), offset: String(position) }, opts)
     if (!Array.isArray(data)) throw new Error('The hosted server gave no list of proposals.')
@@ -510,14 +545,9 @@ async function listDecided({ status, productId, limit = 25, offset = 0 }: Propos
     // Cut by size: the rest of this page comes with the next request.
     end = data.length === 0 || (!truncated && data.length < RELAY_ROWS)
   }
-  const rows: ProposalList = found.slice(skip, skip + limit)
-  rows.page = {
-    hasMore: found.length > skip + limit,
-    // Past the end nothing tells how many there are.
-    ...(end && (productId !== undefined || offset === 0 || found.length > 0) && { total: productId === undefined ? offset + found.length : found.length }),
-    ...(!end && productId !== undefined && found.length <= skip + limit && { note: `Only the newest ${position} proposals with this status were searched for the product; older ones are on https://haszno.com/app/jovahagyas.` }),
-  }
-  return rows
+  return proposalPage(found, productId === undefined
+    ? { skip, limit, before: offset, end }
+    : { skip, limit, end, searched: position })
 }
 
 /** Public route: works with every credential. */
@@ -837,19 +867,7 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
     },
 
     proposals: {
-      // The API gives 50 rows unless asked for more, 200 at most.
-      list: async (params) => {
-        const all: Proposal[] = []
-        for (const seen = new Set<number>(); ;) {
-          const query = new URLSearchParams({ ...(params?.status && { status: params.status }), limit: '200', offset: String(all.length) })
-          const rows = await get<Proposal[]>(`/api/proposals?${query}`, o)
-          // An older server without offset sends the same rows again.
-          const fresh = rows.filter((row) => !seen.has(row.id))
-          fresh.forEach((row) => seen.add(row.id))
-          all.push(...fresh)
-          if (rows.length < 200 || !fresh.length) return all
-        }
-      },
+      list: (params = {}) => listLegacy(params, o),
       approve: (body) => post('/api/proposals/approve', body ?? {}, o),
       reject: (body) => post('/api/proposals/reject', body, o),
       rollback: (body) => post('/api/proposals/rollback', body, o),

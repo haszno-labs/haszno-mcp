@@ -15,6 +15,13 @@ export interface HasznoConfig {
   apiKey?: string
   basicAuth?: string
   adminToken?: string
+  /** The file these were read from. */
+  file?: string
+}
+
+/** Without the line break or space that a pasted key often ends with. */
+export function cleanKey(key: unknown): string | undefined {
+  return typeof key === 'string' ? key.trim() || undefined : undefined
 }
 
 /** Read flat config from ~/.config/haszno/config.json with ~/.config/arfutar fallback. */
@@ -26,7 +33,7 @@ export function readHasznoConfig(): HasznoConfig {
   for (const file of candidates) {
     try {
       if (fs.existsSync(file)) {
-        return (JSON.parse(fs.readFileSync(file, 'utf8')) ?? {}) as HasznoConfig
+        return { ...(JSON.parse(fs.readFileSync(file, 'utf8')) as HasznoConfig | null), file }
       }
     } catch {
       // ignore malformed config
@@ -44,10 +51,9 @@ export function sameApiUrl(a: string | undefined, b: string | undefined): boolea
 export function resolveConnection(
   env: NodeJS.ProcessEnv,
   readConfig: () => HasznoConfig = readHasznoConfig,
-): { apiKey?: string; basicAuth?: string; apiUrl?: string; withheld?: boolean } {
+): { apiKey?: string; basicAuth?: string; apiUrl?: string; withheld?: boolean; keySource?: string } {
   // HASZNO_API_TOKEN (per-shop token) wins over the older key variables, as documented in the README.
-  // Trimmed: a value read from a file often ends with a line break.
-  const apiKey = [env['HASZNO_API_TOKEN'], env['HASZNO_API_KEY'], env['ARFUTAR_API_KEY']].map((key) => key?.trim()).find(Boolean)
+  const apiKey = [env['HASZNO_API_TOKEN'], env['HASZNO_API_KEY'], env['ARFUTAR_API_KEY']].map(cleanKey).find(Boolean)
   const basicAuth = env['HASZNO_BASIC'] || env['ARFUTAR_BASIC'] || undefined
   const envUrl = env['HASZNO_API_URL'] || env['ARFUTAR_API_URL'] || undefined
   if (apiKey || basicAuth) return { apiKey, basicAuth, apiUrl: envUrl }
@@ -55,5 +61,6 @@ export function resolveConnection(
   const config = readConfig()
   const apiUrl = envUrl ?? (config.apiUrl || undefined)
   if (!sameApiUrl(apiUrl, config.apiUrl)) return { apiUrl, withheld: !!(config.apiKey || config.basicAuth) }
-  return { apiKey: config.apiKey, basicAuth: config.basicAuth, apiUrl }
+  const savedKey = cleanKey(config.apiKey)
+  return { apiKey: savedKey, basicAuth: config.basicAuth, apiUrl, keySource: savedKey && config.file }
 }
