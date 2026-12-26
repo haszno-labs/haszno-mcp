@@ -6,14 +6,14 @@
  *   haszno_booking_get_setup        — read current booking config (page, services, resources, hours, checklist)
  *   haszno_booking_apply_setup      — bulk-apply setup; dryRun returns a change-list; confirm:true writes
  *   haszno_booking_set_theme        — partial theme update (accent, background, radius, font, logo, cover, headline, button)
- *   haszno_booking_upsert_service   — create or update a service (GET-then-match-by-name)
+ *   haszno_booking_upsert_service   — create or update a service (matched by id or name)
  *   haszno_booking_delete_service   — soft-delete a service by id (confirm required)
- *   haszno_booking_upsert_resource  — create or update a resource (GET-then-match-by-name)
+ *   haszno_booking_upsert_resource  — create or update a resource (matched by id or name)
  *   haszno_booking_delete_resource  — soft-delete a resource by id (confirm required)
- *   haszno_booking_set_hours        — replace the full weekly schedule
+ *   haszno_booking_set_hours        — replace the full weekly schedule (confirm required)
  *   haszno_booking_add_closure      — add a date exception / closure
  *   haszno_booking_publish          — publish or unpublish the booking page (confirm required; 422 if incomplete)
- *   haszno_booking_list_appointments — list appointments for a date range (from+to required, max 31 days)
+ *   haszno_booking_list_appointments — list appointments for a date range (from+to required, max 62 days)
  *
  * Auth model (all tools):
  *   Requires a shop Bearer token (haszno_…). Read tools require read scope;
@@ -32,43 +32,93 @@ import { z } from 'zod'
 import type { HasznoClient } from '../client/index.js'
 
 // ── Shared sub-schemas ─────────────────────────────────────────────────────────
+// Names and limits follow the API (/api/agent/booking/*) and the hosted server. The API drops unknown keys without
+// an error, so a field that is not in its schema must not be offered here.
 
-const TimeRangeSchema = z.object({
-  open: z.string().describe('Opening time (HH:MM), e.g. "09:00".'),
-  close: z.string().describe('Closing time (HH:MM), e.g. "17:00".'),
-})
+const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
+
+interface HoursRow { resourceId: number | null; weekday: number; opensMin: number; closesMin: number }
+
+const minute = z.number().int().min(0).max(1440)
+
+const HoursRowsSchema = z.array(z.object({
+  weekday: z.number().int().min(0).max(6).describe('0 = Monday … 6 = Sunday.'),
+  opensMin: minute.describe('Opening time in minutes from midnight (540 = 09:00).'),
+  closesMin: minute.describe('Closing time in minutes from midnight (1080 = 18:00).'),
+  resourceId: z.number().int().positive().nullable().optional().describe('null = the whole location.'),
+})).max(500)
 
 const HoursMapSchema = z.record(
   z.string(),
-  z.union([z.array(TimeRangeSchema), z.null()]),
-).describe(
-  'Weekly schedule keyed by day (mon, tue, wed, thu, fri, sat, sun). ' +
-  'Each value is an array of {open, close} time ranges or null for a closed day. ' +
-  'Example: { "mon": [{"open":"09:00","close":"17:00"}], "sat": null }',
+  z.union([
+    z.array(z.object({
+      open: z.string().describe('Opening time (HH:MM), e.g. "09:00".'),
+      close: z.string().describe('Closing time (HH:MM), e.g. "17:00"; "24:00" = midnight.'),
+    })),
+    z.null(),
+  ]),
 )
 
+const HOURS_MAP_HINT =
+  'by day (mon, tue, wed, thu, fri, sat, sun), for the whole location: ' +
+  '{ "mon": [{"open":"09:00","close":"17:00"}], "sat": null }. null or a missing day = closed.'
+
+function minutes(time: string): number {
+  const match = /^(\d{1,2}):([0-5]\d)$/.exec(time.trim())
+  const value = match ? Number(match[1]) * 60 + Number(match[2]) : NaN
+  if (!(value <= 1440)) throw new Error(`Wrong time: "${time}". Write it as HH:MM, e.g. "09:00".`)
+  return value
+}
+
+/** The rows the API stores, from rows or from the day map. Throws on a wrong day or time, before anything is sent. */
+function toHoursRows(hours: z.infer<typeof HoursRowsSchema> | z.infer<typeof HoursMapSchema>): HoursRow[] {
+  const rows = Array.isArray(hours)
+    ? hours.map((row) => ({ resourceId: row.resourceId ?? null, weekday: row.weekday, opensMin: row.opensMin, closesMin: row.closesMin }))
+    : Object.entries(hours).flatMap(([day, ranges]) => {
+        const weekday = DAYS.indexOf(day.toLowerCase() as (typeof DAYS)[number])
+        if (weekday < 0) throw new Error(`Unknown day: "${day}". Use ${DAYS.join(', ')}.`)
+        return (ranges ?? []).map((range) => ({ resourceId: null, weekday, opensMin: minutes(range.open), closesMin: minutes(range.close) }))
+      })
+  for (const row of rows) {
+    if (row.closesMin <= row.opensMin) {
+      const clock = (value: number) => `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`
+      throw new Error(`Closing must be later than opening: ${DAYS[row.weekday]} ${clock(row.opensMin)}–${clock(row.closesMin)}. Split hours after midnight into two days.`)
+    }
+  }
+  return rows
+}
+
 const ServiceBodySchema = z.object({
-  name: z.string().describe('Service name, e.g. "Hajvágás". Used to match existing services.'),
-  durationMin: z.number().int().positive().describe('Duration in minutes, e.g. 30.'),
-  priceHuf: z.number().int().nonnegative().optional().describe('Price in HUF (whole forints). 0 = free.'),
-  description: z.string().optional().describe('Short description shown to customers.'),
+  name: z.string().min(1).max(80).describe('Service name, e.g. "Hajvágás". Matches an existing service, whatever the case.'),
+  durationMin: z.number().int().min(5).max(720).optional().describe('Duration in minutes, e.g. 30. A new service without it gets 60.'),
+  priceHuf: z.number().int().min(0).max(10_000_000).optional().describe('Price in HUF (whole forints). 0 = free.'),
+  bufferMin: z.number().int().min(0).max(240).optional().describe('Break after the service, in minutes.'),
+  description: z.string().max(500).optional().describe('Short description shown to customers.'),
+  isOnlineBookable: z.boolean().optional().describe('Whether customers can book it online. Default: true.'),
+  active: z.boolean().optional().describe('Default: true.'),
 })
 
 const ResourceBodySchema = z.object({
-  name: z.string().describe('Resource name, e.g. "1-es szék". Used to match existing resources.'),
-  description: z.string().optional().describe('Optional note, e.g. "Ground floor, accessible".'),
+  name: z.string().min(1).max(80).describe('Name of the staff member, room or equipment, e.g. "Anna". Matches an existing one, whatever the case.'),
+  kind: z.enum(['staff', 'asztal', 'room', 'equipment']).optional().describe('Default: staff.'),
+  capacity: z.number().int().min(1).max(500).optional().describe('Bookings it takes at the same time. Default: 1.'),
+  active: z.boolean().optional().describe('Default: true.'),
 })
 
 const ThemeBodySchema = z.object({
-  accent: z.string().optional().describe('Brand hex color, e.g. "#0ea5e9".'),
+  accent: z.string().regex(/^#[0-9a-f]{6}$/i, 'Must be #rrggbb').optional().describe('Brand colour as #rrggbb, e.g. "#0ea5e9".'),
   background: z.enum(['light', 'soft', 'dark']).optional().describe('Page background tone.'),
   radius: z.enum(['sharp', 'soft', 'round']).optional().describe('Button / card corner radius style.'),
   font: z.enum(['inter', 'serif', 'rounded']).optional().describe('Typography preset.'),
-  logoUrl: z.string().optional().describe('Full https:// URL for the shop logo image, or empty string to clear.'),
-  coverUrl: z.string().optional().describe('Full https:// URL for the page cover image, or empty string to clear.'),
+  logoUrl: z.string().max(500).optional().describe('https:// URL of the logo, or empty string to clear.'),
+  coverUrl: z.string().max(500).optional().describe('https:// URL of the cover image, or empty string to clear.'),
   headline: z.string().max(80).optional().describe('Short headline shown on the booking page (max 80 chars).'),
-  buttonLabel: z.string().max(40).optional().describe('Call-to-action button label, e.g. "Foglalok" (max 40 chars).'),
+  buttonLabel: z.string().max(40).optional().describe('Button label, e.g. "Foglalok" (max 40 chars).'),
 })
+
+const text = (value: unknown) => ({ content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value) }] })
+const refuse = (message: string) => ({ ...text(message), isError: true })
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 // ── registerBookingTools ───────────────────────────────────────────────────────
 
@@ -84,7 +134,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
         'weekly hours, closures, checklist (what is still missing), and nextStep hint. ' +
         'Call this first before any write operation so you understand the current state. ' +
         'Read-only. Requires a shop Bearer token (haszno_…) with read scope.',
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       inputSchema: {},
     },
     async () => {
@@ -110,7 +160,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
         'Either dryRun:true OR confirm:true is required (not both). ' +
         'Omitting both returns guidance without making any change. ' +
         'Requires write scope.',
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       inputSchema: {
         dryRun: z
           .boolean()
@@ -122,27 +172,22 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
           .describe('Must be exactly true to apply changes (required unless dryRun is true).'),
         page: z
           .object({
-            headline: z.string().max(80).optional().describe('Page headline (max 80 chars).'),
-            published: z.boolean().optional().describe('true = visible to customers; false = hidden.'),
+            name: z.string().min(2).max(80).optional().describe('Business name. Required for a new page.'),
+            slug: z.string().min(3).max(48).optional().describe('Web address, e.g. "my-salon". Made from the name when omitted.'),
+            preset: z.enum(['salon', 'clinic', 'other']).optional().describe('Kind of business. Default: other.'),
+            headline: z.string().max(80).optional().describe('Page headline (max 80 chars); same as theme.headline.'),
+            settings: z.record(z.string(), z.unknown()).optional().describe('Other page settings to change: tagline, address, phone, contactEmail, stepMin, leadTimeMin, …'),
           })
+          .strict()
           .optional()
-          .describe('Page-level settings to update.'),
-        services: z
-          .array(ServiceBodySchema)
-          .optional()
-          .describe(
-            'Services to create or update (matched by name). ' +
-            'Services not in this list are left untouched.',
-          ),
-        resources: z
-          .array(ResourceBodySchema)
-          .optional()
-          .describe(
-            'Resources to create or update (matched by name). ' +
-            'Resources not in this list are left untouched.',
-          ),
-        hours: HoursMapSchema.optional(),
-        theme: ThemeBodySchema.optional(),
+          .describe('The booking page to create or update. Going live is haszno_booking_publish.'),
+        services: z.array(ServiceBodySchema.omit({ isOnlineBookable: true })).max(100).optional()
+          .describe('Services to create or update (matched by name). Others are left untouched.'),
+        resources: z.array(ResourceBodySchema).max(100).optional()
+          .describe('Staff, rooms or equipment to create or update (matched by name). Others are left untouched.'),
+        hours: z.union([HoursRowsSchema, HoursMapSchema]).optional()
+          .describe('Opening hours; REPLACES all existing hours when given. Rows, or ' + HOURS_MAP_HINT),
+        theme: ThemeBodySchema.optional().describe('Look of the page; only the given fields change.'),
       },
     },
     async (args) => {
@@ -166,14 +211,23 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
         }
       }
 
-      const { dryRun, confirm: _confirm, ...body } = args
-      const result = await client.booking.applySetup({
-        dryRun: dryRun ?? false,
-        ...body,
-      })
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result) }],
+      const { dryRun, page: { headline, ...page } = {}, services, resources, hours, theme } = args
+      // The API keeps the theme, and the headline in it, inside the page settings.
+      const newTheme = { ...(page.settings?.['theme'] as object | undefined), ...(headline !== undefined && { headline }), ...theme }
+      if (Object.keys(newTheme).length) page.settings = { ...page.settings, theme: newTheme }
+      let rows: HoursRow[] | undefined
+      try {
+        rows = hours && toHoursRows(hours)
+      } catch (err) {
+        return refuse(`Nothing was sent. ${(err as Error).message}`)
       }
+      return text(await client.booking.applySetup({
+        dryRun: dryRun ?? false,
+        ...(Object.keys(page).length && { page }),
+        ...(services && { services }),
+        ...(resources && { resources }),
+        ...(rows && { hours: rows }),
+      }))
     },
   )
 
@@ -189,7 +243,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
         'Theme contract: accent (hex), background (light/soft/dark), radius (sharp/soft/round), ' +
         'font (inter/serif/rounded), logoUrl, coverUrl, headline (80 chars), buttonLabel (40 chars). ' +
         'Requires write scope.',
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       inputSchema: ThemeBodySchema.shape,
     },
     async (args) => {
@@ -207,44 +261,22 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Upsert a booking service',
       description:
-        'Create or update a service. The service is matched by name: ' +
-        'if a service with the same name already exists it is updated (PATCH); ' +
-        'otherwise a new one is created (POST). ' +
+        'Create or update a service, matched by id, else by name. ' +
+        'An update changes only the fields you pass. ' +
         'Returns the created or updated service with its id. ' +
         'Requires write scope.',
-      annotations: { readOnlyHint: false, openWorldHint: false },
-      inputSchema: ServiceBodySchema.shape,
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      inputSchema: {
+        id: z.number().int().positive().optional().describe('Service id to update or rename. Omit to match by name.'),
+        ...ServiceBodySchema.shape,
+      },
     },
-    async (args) => {
-      const services = await client.booking.listServices()
-      const existing = services.find((s) => s.name === args.name)
-      let result
-      if (existing) {
-        result = await client.booking.updateService(existing.id, {
-          durationMin: args.durationMin,
-          ...(args.priceHuf !== undefined ? { priceHuf: args.priceHuf } : {}),
-          ...(args.description !== undefined ? { description: args.description } : {}),
-        })
-      } else {
-        result = await client.booking.createService({
-          name: args.name,
-          durationMin: args.durationMin,
-          ...(args.priceHuf !== undefined ? { priceHuf: args.priceHuf } : {}),
-          ...(args.description !== undefined ? { description: args.description } : {}),
-        })
-      }
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(
-              { action: existing ? 'updated' : 'created', service: result },
-              null,
-              2,
-            ),
-          },
-        ],
-      }
+    async ({ id, name, ...changes }) => {
+      const existing = id ?? (await client.booking.listServices()).find((item) => sameName(item.name, name))?.id
+      const service = existing === undefined
+        ? await client.booking.createService({ name, ...changes, durationMin: changes.durationMin ?? 60 })
+        : await client.booking.updateService(existing, { ...(id !== undefined && { name }), ...changes })
+      return text({ action: existing === undefined ? 'created' : 'updated', service })
     },
   )
 
@@ -259,7 +291,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
         'The service is hidden from the booking page but its appointment history is preserved. ' +
         'Use haszno_booking_get_setup to discover service ids before calling this. ' +
         'Requires confirm:true and write scope.',
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         id: z.number().int().positive().describe('Service id (from haszno_booking_get_setup or haszno_booking_upsert_service).'),
         confirm: z.literal(true).optional().describe('Must be exactly true (safety gate).'),
@@ -285,39 +317,22 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Upsert a booking resource',
       description:
-        'Create or update a bookable resource (a physical space, seat, or equipment slot). ' +
-        'Matched by name: if a resource with the same name exists it is updated; otherwise created. ' +
+        'Create or update a bookable resource (staff member, room, table or equipment), matched by id, else by name. ' +
+        'An update changes only the fields you pass. ' +
         'Returns the created or updated resource with its id. ' +
         'Requires write scope.',
-      annotations: { readOnlyHint: false, openWorldHint: false },
-      inputSchema: ResourceBodySchema.shape,
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      inputSchema: {
+        id: z.number().int().positive().optional().describe('Resource id to update or rename. Omit to match by name.'),
+        ...ResourceBodySchema.shape,
+      },
     },
-    async (args) => {
-      const resources = await client.booking.listResources()
-      const existing = resources.find((r) => r.name === args.name)
-      let result
-      if (existing) {
-        result = await client.booking.updateResource(existing.id, {
-          ...(args.description !== undefined ? { description: args.description } : {}),
-        })
-      } else {
-        result = await client.booking.createResource({
-          name: args.name,
-          ...(args.description !== undefined ? { description: args.description } : {}),
-        })
-      }
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(
-              { action: existing ? 'updated' : 'created', resource: result },
-              null,
-              2,
-            ),
-          },
-        ],
-      }
+    async ({ id, name, ...changes }) => {
+      const existing = id ?? (await client.booking.listResources()).find((item) => sameName(item.name, name))?.id
+      const resource = existing === undefined
+        ? await client.booking.createResource({ name, ...changes })
+        : await client.booking.updateResource(existing, { ...(id !== undefined && { name }), ...changes })
+      return text({ action: existing === undefined ? 'created' : 'updated', resource })
     },
   )
 
@@ -332,7 +347,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
         'The resource is removed from future availability but history is preserved. ' +
         'Use haszno_booking_get_setup to discover resource ids. ' +
         'Requires confirm:true and write scope.',
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         id: z.number().int().positive().describe('Resource id (from haszno_booking_get_setup or haszno_booking_upsert_resource).'),
         confirm: z.literal(true).optional().describe('Must be exactly true (safety gate).'),
@@ -358,21 +373,27 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Set booking hours',
       description:
-        'Replace the full weekly opening-hours schedule. ' +
-        'The entire schedule is replaced — include all days you want configured. ' +
-        'Days omitted from the map default to closed (null). ' +
-        'Example: { "mon": [{"open":"09:00","close":"17:00"}], "wed": null, "sat": null }. ' +
+        'Replace the full weekly opening hours: days and resources that are left out lose their hours. ' +
+        'Pass hours or rows. Without confirm:true it only shows the present and the new hours. ' +
         'Requires write scope.',
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
-        hours: HoursMapSchema,
+        rows: HoursRowsSchema.optional().describe('All opening hours as rows; the only form that can give one resource its own hours.'),
+        hours: HoursMapSchema.optional().describe('All opening hours ' + HOURS_MAP_HINT),
+        confirm: z.boolean().optional().describe('true = write. Without it the tool only shows the change.'),
       },
     },
     async (args) => {
-      const result = await client.booking.setHours(args.hours as Record<string, unknown>)
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result) }],
+      if (!args.rows === !args.hours) return refuse('Pass either rows or hours.')
+      let rows: HoursRow[]
+      try {
+        rows = toHoursRows((args.rows ?? args.hours)!)
+      } catch (err) {
+        return refuse(`Nothing was sent. ${(err as Error).message}`)
       }
+      if (args.confirm === true) return text(await client.booking.setHours({ rows }))
+      const setup = await client.booking.getSetup() as { hours?: unknown }
+      return text({ applied: false, before: setup.hours ?? [], after: rows, next: 'Show this to the user, then call again with confirm:true.' })
     },
   )
 
@@ -383,40 +404,37 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
     {
       title: 'Add a booking closure / exception',
       description:
-        'Add a date exception (closure or partial closure). ' +
-        'For a full-day closure, omit startTime and endTime. ' +
-        'For a partial closure, provide both startTime and endTime (HH:MM). ' +
+        'Add a closure, or a day with different opening hours. ' +
+        'Closed: date, and dateTo for several days. ' +
+        'Open at other times: closed:false with opensMin and closesMin, the hours it IS open that day. ' +
         'Requires write scope.',
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       inputSchema: {
-        date: z
-          .string()
-          .regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD')
-          .describe('Date of the closure (YYYY-MM-DD).'),
-        label: z
-          .string()
-          .optional()
-          .describe('Human-readable label, e.g. "Karácsonyi szünet" or "Lunch break".'),
-        startTime: z
-          .string()
-          .optional()
-          .describe('Partial closure start (HH:MM). Omit for a full-day closure.'),
-        endTime: z
-          .string()
-          .optional()
-          .describe('Partial closure end (HH:MM). Omit for a full-day closure.'),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD').describe('Date, or the first day (YYYY-MM-DD).'),
+        dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD').nullable().optional().describe('Last day, inclusive (YYYY-MM-DD).'),
+        closed: z.boolean().optional().describe('Default true. false = open at opensMin–closesMin instead of the usual hours.'),
+        opensMin: minute.nullable().optional().describe('Only with closed:false. Minutes from midnight (540 = 09:00).'),
+        closesMin: minute.nullable().optional().describe('Only with closed:false. Minutes from midnight (720 = 12:00).'),
+        note: z.string().max(200).optional().describe('Note, e.g. "Karácsonyi szünet".'),
+        resourceId: z.number().int().positive().nullable().optional().describe('Only this staff member or room. Omit for the whole location.'),
+        label: z.string().max(200).optional().describe('Old name of note.'),
+        startTime: z.string().optional().describe('No longer used: see closed:false.'),
+        endTime: z.string().optional().describe('No longer used: see closed:false.'),
       },
     },
-    async (args) => {
-      const result = await client.booking.addClosure({
-        date: args.date,
-        ...(args.label !== undefined ? { label: args.label } : {}),
-        ...(args.startTime !== undefined ? { startTime: args.startTime } : {}),
-        ...(args.endTime !== undefined ? { endTime: args.endTime } : {}),
-      })
-      return {
-        content: [{ type: 'text', text: JSON.stringify(result) }],
+    async ({ label, startTime, endTime, ...args }) => {
+      // The API never knew these two: such a call closed the whole day.
+      if (startTime !== undefined || endTime !== undefined) {
+        return refuse('Nothing was sent. The API cannot close part of a day by startTime and endTime: pass closed:false with opensMin and closesMin, the hours the place IS open that day.')
       }
+      if (label !== undefined) args.note ??= label
+      const hours = args.opensMin != null && args.closesMin != null
+      if (args.closed === false && !hours) return refuse('Nothing was sent. closed:false needs opensMin and closesMin.')
+      // The API ignores the hours of a closed day: without this, "open 9–12" would close the whole day.
+      if (args.closed !== false && (args.opensMin != null || args.closesMin != null)) {
+        return refuse('Nothing was sent. opensMin and closesMin are the hours the place is open: pass closed:false with them, or leave them out to close the whole day.')
+      }
+      return text(await client.booking.addClosure(args))
     },
   )
 
@@ -431,7 +449,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
         'Publishing fails with 422 if the checklist is incomplete (no services, no resources, or no hours). ' +
         'Call haszno_booking_get_setup first to verify the checklist before publishing. ' +
         'Requires confirm:true and write scope.',
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         published: z.boolean().describe('true = visible to customers; false = hidden draft.'),
         confirm: z.literal(true).optional().describe('Must be exactly true (safety gate).'),
@@ -464,10 +482,10 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
       description:
         'List customer appointments for a date range. ' +
         'Both from and to are required (YYYY-MM-DD format, inclusive). ' +
-        'Maximum range: 31 days. ' +
+        'Maximum range: 62 days. ' +
         'Returns appointment id, service, resource, customer, date/time, status, and notes. ' +
         'Read-only. Requires read scope.',
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       inputSchema: {
         from: z
           .string()
@@ -476,7 +494,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
         to: z
           .string()
           .regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD')
-          .describe('End date (YYYY-MM-DD, inclusive). Maximum 31 days after `from`.'),
+          .describe('End date (YYYY-MM-DD, inclusive). Maximum 62 days after `from`.'),
       },
     },
     async (args) => {

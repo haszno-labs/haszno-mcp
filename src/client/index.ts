@@ -87,6 +87,12 @@ export * from './types.js'
 export { HasznoApiError } from './error.js'
 export { isShopToken, SHOP_TOKEN_PREFIX } from './http.js'
 
+/** The array itself, or the one the API wrapped under `key`. */
+function listOf<T>(answer: unknown, key: string): T[] {
+  const list = Array.isArray(answer) ? answer : (answer as Record<string, unknown> | null)?.[key]
+  return Array.isArray(list) ? list : []
+}
+
 // ── Booking types ─────────────────────────────────────────────────────────────
 
 /** A booking service item (at minimum has id and name). */
@@ -649,11 +655,13 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
       getSetup: () => get('/api/agent/booking/setup', o),
       applySetup: (body) => put('/api/agent/booking/setup', body, o),
       setTheme: (body) => put('/api/agent/booking/theme', body, o),
-      listServices: () => get('/api/agent/booking/services', o),
+      // The API wraps the list: { services: [...] }.
+      listServices: async () => listOf(await get('/api/agent/booking/services', o), 'services'),
       createService: (body) => post('/api/agent/booking/services', body, o),
       updateService: (id, body) => patch(`/api/agent/booking/services/${id}`, body, o),
       deleteService: (id) => del(`/api/agent/booking/services/${id}`, o),
-      listResources: () => get('/api/agent/booking/resources', o),
+      // The API wraps the list: { resources: [...] }.
+      listResources: async () => listOf(await get('/api/agent/booking/resources', o), 'resources'),
       createResource: (body) => post('/api/agent/booking/resources', body, o),
       updateResource: (id, body) => patch(`/api/agent/booking/resources/${id}`, body, o),
       deleteResource: (id) => del(`/api/agent/booking/resources/${id}`, o),
