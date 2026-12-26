@@ -463,6 +463,7 @@ describe('admin requests — attempts, empty bodies and host', () => {
   it('a config token only goes to the apiUrl of the config file', () => {
     const config = { adminToken: 'haszno_adm_cfg', apiUrl: 'https://staging.test' }
     expect(resolveAdminConnection({}, config)).toEqual({ adminToken: 'haszno_adm_cfg', baseUrl: 'https://staging.test' })
+    expect(resolveAdminConnection({}, { adminToken: 'haszno_adm_cfg\n', file: '/x/config.json' })).toEqual({ adminToken: 'haszno_adm_cfg', keySource: '/x/config.json' })
     expect(resolveAdminConnection({ apiUrl: 'https://staging.test/' }, config).adminToken).toBe('haszno_adm_cfg')
     expect(resolveAdminConnection({ apiUrl: 'https://env.test' }, config)).toEqual({ baseUrl: 'https://env.test' })
     expect(resolveAdminConnection({ adminToken: 'haszno_adm_env' }, config)).toEqual({ adminToken: 'haszno_adm_env', baseUrl: 'https://staging.test' })
@@ -481,13 +482,18 @@ describe('the admin token is masked when an error quotes it', () => {
     expect(JSON.stringify(res)).not.toContain('quoted_secret')
   })
 
-  it.each([token, 'haszno_adm_first\nquoted_secret'])('in a startup exception', async (adminToken) => {
+  it.each([
+    [token, 'invalid header value', 1],
+    ['haszno_adm_first\nquoted_secret', 'HASZNO_ADMIN_TOKEN', 0], // refused before it reaches fetch
+    ['haszno_adm_first\nquoted_secret', '/x/config.json', 0, '/x/config.json'],
+  ])('in a startup exception', async (adminToken, reason, requests, keySource?: string) => {
     const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
     try {
       const fn = vi.fn(async () => { throw new Error(`invalid header value: Bearer ${adminToken}`) }) as unknown as typeof fetch
-      expect(await fetchAdminWhoami({ adminToken, baseUrl: 'https://api.test', fetch: fn })).toBeNull()
+      expect(await fetchAdminWhoami({ adminToken, keySource, baseUrl: 'https://api.test', fetch: fn })).toBeNull()
       const out = write.mock.calls.map((c) => String(c[0])).join('')
-      expect(out).toContain('invalid header value')
+      expect(out).toContain(reason)
+      expect(fn).toHaveBeenCalledTimes(requests)
       expect(out).not.toContain('quoted_secret')
     } finally {
       write.mockRestore()

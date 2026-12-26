@@ -157,7 +157,7 @@ export function registerAccountTools(server: McpServer, client: HasznoClient): v
           'Must be exactly true. This is a safeguard — always pass true explicitly.',
         ),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async (args) => {
       try {

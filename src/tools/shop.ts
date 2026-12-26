@@ -175,6 +175,16 @@ async function validateCategoryAttributes(
 
 // ── Tool registration ─────────────────────────────────────────────────────────
 
+const CONDITIONS = ['uj', 'ujszeru', 'felujitott', 'hasznalt', 'kozepes', 'serult'] as const
+
+const DEFECTS_AND_PAPERS = ['defects', 'hasOriginalPackaging', 'hasInvoice', 'hasWarranty'] as const
+
+const papers = {
+  hasOriginalPackaging: z.boolean().optional().describe('Has its original packaging'),
+  hasInvoice: z.boolean().optional().describe('Has an invoice'),
+  hasWarranty: z.boolean().optional().describe('Is under warranty'),
+}
+
 export function registerShopTools(
   server: McpServer,
   opts: HttpOptions,
@@ -231,7 +241,7 @@ export function registerShopTools(
         max: z.number().int().min(0).optional().describe('Maximum price in HUF gross'),
         county: z.string().optional().describe('Filter by county name (from taxonomy counties list)'),
         city: z.string().optional().describe('Filter by city name'),
-        cond: z.enum(['uj', 'ujszeru', 'hasznalt', 'serult']).optional().describe('Product condition filter'),
+        cond: z.enum(CONDITIONS).optional().describe('Product condition filter'),
         sort: z.enum(['uj', 'ar_nov', 'ar_csokk']).optional().describe('"uj" (newest), "ar_nov" (price asc), "ar_csokk" (price desc)'),
         page: z.number().int().min(1).optional().describe('Page number (default 1, page size 24)'),
       },
@@ -390,7 +400,7 @@ export function registerShopTools(
     {
       title: 'List my reservations',
       description:
-        'Returns reservations for the authenticated user. ' +
+        'Returns the newest 200 reservations of the authenticated user. ' +
         'role="buyer" (default): reservations YOU placed; role="seller": reservations on YOUR ads. ' +
         'Status: "fuggoben" (pending), "elfogadva" (accepted), "elutasitva" (declined), ' +
         '"visszavonva" (cancelled), "teljesitve" (completed), "lejart" (expired). ' +
@@ -399,8 +409,7 @@ export function registerShopTools(
         'Reserving is not paying — payment happens directly between parties.',
       inputSchema: {
         role: z.enum(['buyer', 'seller']).optional().describe('Whose perspective: "buyer" (default) or "seller"'),
-        status: z.string().optional().describe('Filter by reservation status'),
-        page: z.number().int().min(1).optional().describe('Page number (default 1)'),
+        status: z.enum(['fuggoben', 'elfogadva', 'elutasitva', 'visszavonva', 'teljesitve', 'lejart']).optional().describe('Only reservations with this status'),
       },
       annotations: { readOnlyHint: true, destructiveHint: false },
     },
@@ -409,10 +418,12 @@ export function registerShopTools(
         const qs = new URLSearchParams()
         if (args.role) qs.set('role', args.role)
         if (args.status) qs.set('status', args.status)
-        if (args.page != null) qs.set('page', String(args.page))
         const suffix = qs.toString() ? `?${qs}` : ''
-        const result = await get(`/api/v1/shop/my/reservations${suffix}`, opts)
-        return json(result)
+        const result = await get<{ items?: Array<{ status?: string }> }>(`/api/v1/shop/my/reservations${suffix}`, opts)
+        // The API answers with the newest 200 of every status.
+        return json(args.status && Array.isArray(result?.items)
+          ? { ...result, items: result.items.filter((item) => item.status === args.status) }
+          : result)
       } catch (e) {
         return mapApiError(e, 'list_reservations')
       }
@@ -625,14 +636,16 @@ export function registerShopTools(
         description: z.string().max(5000).describe('Ad description (max 5000 chars)'),
         priceGross: z.number().int().min(1).max(2_000_000_000).nullable().describe('Asking price in HUF gross, or null for "price on request"'),
         negotiable: z.boolean().describe('Whether the price is negotiable'),
-        condition: z.enum(['uj', 'ujszeru', 'hasznalt', 'serult']).describe(
-          'Product condition: "uj" (new), "ujszeru" (like new), "hasznalt" (used), "serult" (damaged)',
+        condition: z.enum(CONDITIONS).describe(
+          'Product condition: "uj" (new), "ujszeru" (like new), "hasznalt" (used), "serult" (damaged); ' +
+          'only for real estate: "felujitott" (renovated), "kozepes" (average)',
         ),
         defects: z.string().min(10).max(2000).optional().nullable().describe(
           'Description of defects or damage (minimum 10 characters). ' +
           'REQUIRED when condition is "hasznalt" (used) or "serult" (damaged) — ' +
           'the API will return HTTP 422 if this field is missing for those conditions.',
         ),
+        ...papers,
         county: z.string().describe('Hungarian county name from haszno_shop_list_categories counties list'),
         city: z.string().min(1).max(80).describe('City name'),
         images: z.array(z.string()).max(10).optional().describe(
@@ -681,7 +694,7 @@ export function registerShopTools(
         resellable: args.resellable,
         partnerCommissionPct: args.partnerCommissionPct,
       }
-      if (args.defects != null) body['defects'] = args.defects
+      for (const key of DEFECTS_AND_PAPERS) if (args[key] != null) body[key] = args[key]
 
       try {
         const result = await post('/api/v1/shop/ads', body, opts)
@@ -709,7 +722,9 @@ export function registerShopTools(
         description: z.string().max(5000).optional(),
         priceGross: z.number().int().min(1).max(2_000_000_000).nullable().optional().describe('New asking price in HUF gross, or null for "price on request"'),
         negotiable: z.boolean().optional(),
-        condition: z.enum(['uj', 'ujszeru', 'hasznalt', 'serult']).optional(),
+        condition: z.enum(CONDITIONS).optional(),
+        defects: z.string().min(10).max(2000).nullable().optional().describe('Defects or damage (at least 10 characters); required for "hasznalt" and "serult". null removes the text, for the other conditions.'),
+        ...papers,
         county: z.string().optional(),
         city: z.string().min(1).max(80).optional(),
         images: z.array(z.string()).max(10).optional().describe('Image URLs (/api/shop/images/<id> format)'),
@@ -721,7 +736,7 @@ export function registerShopTools(
         resellable: z.boolean().optional(),
         partnerCommissionPct: z.number().min(0).max(30).optional(),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
     async (args) => {
       const { id, ...updates } = args
@@ -754,6 +769,8 @@ export function registerShopTools(
         resellable: updates.resellable ?? current['resellable'],
         partnerCommissionPct: updates.partnerCommissionPct ?? current['partnerCommissionPct'],
       }
+      // The API clears these when they are missing, and refuses a used item without defects.
+      for (const key of DEFECTS_AND_PAPERS) body[key] = updates[key] !== undefined ? updates[key] : (current[key] ?? null)
 
       try {
         const result = await put(`/api/v1/shop/ads/${id}`, body, opts)
@@ -779,7 +796,7 @@ export function registerShopTools(
           '"aktiv" to show, "szunetel" to pause, "torolve" to permanently delete',
         ),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async (args) => {
       try {
@@ -861,7 +878,7 @@ export function registerShopTools(
         phone: z.string().max(50).optional().nullable().describe('Your phone number (optional)'),
         message: z.string().min(5).max(2000).describe('Your message or question for the seller (min 5 characters)'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
     async (args) => {
       try {
@@ -963,7 +980,7 @@ export function registerShopTools(
         id: z.number().int().min(1).describe('Reservation ID'),
         action: z.enum(['accept', 'decline']).describe('"accept" or "decline"'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
     async (args) => {
       try {
@@ -1047,7 +1064,7 @@ export function registerShopTools(
         id: z.number().int().min(1).describe('Reservation ID'),
         priceGross: z.number().int().min(1).describe('Counter-offer price in HUF gross (must be a positive integer)'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
     async (args) => {
       try {
@@ -1073,7 +1090,7 @@ export function registerShopTools(
       inputSchema: {
         id: z.number().int().min(1).describe('Reservation ID'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
     async (args) => {
       try {
@@ -1122,7 +1139,7 @@ export function registerShopTools(
         id: z.number().int().min(1).describe('Reservation ID'),
         body: z.string().min(1).max(2000).describe('Message text (1–2000 characters)'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
     async (args) => {
       try {
@@ -1180,7 +1197,7 @@ export function registerShopTools(
         id: z.number().int().min(1).describe('Inquiry ID (from haszno_shop_list_inquiries)'),
         message: z.string().min(1).max(2000).describe('Reply message (1–2000 characters)'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
     async (args) => {
       try {
@@ -1230,7 +1247,7 @@ export function registerShopTools(
           min: z.number().int().min(0).optional().describe('Minimum price in HUF gross'),
           max: z.number().int().min(0).optional().describe('Maximum price in HUF gross'),
           county: z.string().optional().describe('County name'),
-          cond: z.enum(['uj', 'ujszeru', 'hasznalt', 'serult']).optional().describe('Product condition'),
+          cond: z.enum(CONDITIONS).optional().describe('Product condition'),
         }).describe('Search filter criteria (same fields as haszno_shop_search_ads)'),
         alertEnabled: z.boolean().optional().describe('Send e-mail alerts when new matching ads appear (default true)'),
       },
@@ -1405,20 +1422,24 @@ export function registerShopTools(
       description:
         'Sets the seller type. MUST be called before posting the first ad — ' +
         'otherwise haszno_shop_create_ad returns 409. ' +
-        '"maganszemely" = private individual; "kereskedo" = business (requires companyName + companyAddress). Requires auth.',
+        '"maganszemely" = private individual; "kereskedo" = business (requires companyName, companyAddress and companyRegNumber; taxNumber too before its first ad). Requires auth.',
       inputSchema: {
         sellerType: z.enum(['maganszemely', 'kereskedo']).describe(
           '"maganszemely" = private individual, "kereskedo" = business/trader',
         ),
-        companyName: z.string().min(1).max(200).optional().describe(
+        companyName: z.string().min(2).max(120).optional().describe(
           'Company name (required when sellerType is "kereskedo")',
         ),
-        companyAddress: z.string().min(1).max(400).optional().describe(
+        companyAddress: z.string().min(5).max(200).optional().describe(
           'Company registered address (required when sellerType is "kereskedo")',
         ),
-        companyRegNumber: z.string().max(50).optional().nullable().describe(
-          'Company registration number (optional, only for "kereskedo")',
+        companyRegNumber: z.string().min(5).max(80).optional().nullable().describe(
+          'Company registration number (cégjegyzékszám), or the tax number of a sole trader (required when sellerType is "kereskedo")',
         ),
+        taxNumber: z.string().max(80).optional().describe(
+          'Tax number, e.g. "12345676-1-42", or a foreign one with its country code. A business cannot post an ad without it.',
+        ),
+        taxAddress: z.string().min(5).max(200).optional().describe('Registered tax address. Default: companyAddress.'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
@@ -1426,12 +1447,15 @@ export function registerShopTools(
       if (args.sellerType === 'kereskedo') {
         if (!args.companyName) return mkErr('companyName megadása kötelező kereskedo eladói típushoz.')
         if (!args.companyAddress) return mkErr('companyAddress megadása kötelező kereskedo eladói típushoz.')
+        if (!args.companyRegNumber) return mkErr('companyRegNumber megadása kötelező kereskedo eladói típushoz.')
       }
       const body: Record<string, unknown> = { sellerType: args.sellerType }
       if (args.sellerType === 'kereskedo') {
         body['companyName'] = args.companyName
         body['companyAddress'] = args.companyAddress
-        if (args.companyRegNumber != null) body['companyRegNumber'] = args.companyRegNumber
+        body['companyRegNumber'] = args.companyRegNumber
+        if (args.taxNumber) body['taxNumber'] = args.taxNumber
+        if (args.taxAddress) body['taxAddress'] = args.taxAddress
       }
       try {
         const result = await put('/api/v1/shop/my/seller-profile', body, opts)
@@ -1591,7 +1615,7 @@ export function registerShopTools(
         adId: z.number().int().positive().describe('ID of the syndicated ad to remove from the feed.'),
         confirm: z.literal(true).describe('Must be exactly true (safety gate).'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async (args) => {
       try {

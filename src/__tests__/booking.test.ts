@@ -175,7 +175,8 @@ describe('haszno_booking_apply_setup', () => {
     expect(applySetup).toHaveBeenCalledOnce()
     const [body] = applySetup.mock.calls[0] as [Record<string, unknown>]
     expect(body.dryRun).toBe(false)
-    expect((body.theme as Record<string, unknown>).accent).toBe('#0ea5e9')
+    // The API reads the theme from the page settings; a top-level theme is dropped without an error.
+    expect(body.page).toEqual({ settings: { theme: { accent: '#0ea5e9' } } })
     // confirm key should not be forwarded to the API
     expect('confirm' in body).toBe(false)
   })
@@ -267,10 +268,10 @@ describe('haszno_booking_upsert_resource', () => {
     registerBookingTools(server, makeMockClient({ listResources, updateResource, createResource }))
     const result = await callTool(tools, 'haszno_booking_upsert_resource', {
       name: '1-es szék',
-      description: 'Updated description',
+      capacity: 3,
     })
     expect(listResources).toHaveBeenCalledOnce()
-    expect(updateResource).toHaveBeenCalledWith(10, expect.objectContaining({ description: 'Updated description' }))
+    expect(updateResource).toHaveBeenCalledWith(10, expect.objectContaining({ capacity: 3 }))
     expect(createResource).not.toHaveBeenCalled()
     const data = parsed(result) as { action: string }
     expect(data.action).toBe('updated')
@@ -319,8 +320,8 @@ describe('haszno_booking_set_hours', () => {
     const { server, tools } = makeMockServer()
     registerBookingTools(server, makeMockClient({ setHours }))
     const hours = { mon: [{ open: '09:00', close: '17:00' }], sat: null }
-    await callTool(tools, 'haszno_booking_set_hours', { hours })
-    expect(setHours).toHaveBeenCalledWith(hours)
+    await callTool(tools, 'haszno_booking_set_hours', { hours, confirm: true })
+    expect(setHours).toHaveBeenCalledWith({ rows: [{ resourceId: null, weekday: 0, opensMin: 540, closesMin: 1020 }] })
   })
 })
 
@@ -335,7 +336,7 @@ describe('haszno_booking_add_closure', () => {
       date: '2026-12-25',
       label: 'Karácsony',
     })
-    expect(addClosure).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-12-25', label: 'Karácsony' }))
+    expect(addClosure).toHaveBeenCalledWith({ date: '2026-12-25', note: 'Karácsony' })
   })
 
   it('works without optional fields (full-day closure)', async () => {

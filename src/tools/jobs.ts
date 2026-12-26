@@ -202,7 +202,8 @@ export function registerJobTools(
     {
       title: 'Save / update job-seeker profile',
       description:
-        'Creates or updates the authenticated user\'s job-seeker profile. ' +
+        'Creates the authenticated user\'s job-seeker profile, or REPLACES it: every field left out is cleared and autoApply is switched off. ' +
+        'To change some fields only, use haszno_shop_job_profile_update. ' +
         'On the FIRST save, consent must be true (the user consents to sharing their data with advertisers when they apply). ' +
         'autoApply controls whether agent (token-authenticated) applications are allowed. ' +
         'The agent may set autoApply ONLY when the user explicitly asks for it in the conversation. ' +
@@ -227,7 +228,7 @@ export function registerJobTools(
           'Default: false.',
         ),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async (args) => {
       try {
@@ -554,7 +555,7 @@ export function registerJobTools(
         adId: z.number().int().positive().describe('ID of the Haszno job-offer ad to apply to'),
         message: z.string().max(2000).optional().describe('Optional cover message to the advertiser (≤2000 characters)'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
     async (args) => {
       try {
@@ -604,7 +605,7 @@ export function registerJobTools(
       inputSchema: {
         id: z.number().int().positive().describe('Application ID (from haszno_shop_job_my_applications)'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async (args) => {
       try {
@@ -672,7 +673,7 @@ export function registerJobTools(
         status: z.enum(['uj', 'megnezve', 'behivva', 'elutasitva', 'felveve']).optional().describe('New application status'),
         employerNote: z.string().max(2000).optional().describe('Private employer note (≤2000 characters, visible only to you)'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async (args) => {
       try {

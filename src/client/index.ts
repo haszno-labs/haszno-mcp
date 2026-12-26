@@ -19,6 +19,7 @@
  *   const client = createClient()   // reads HASZNO_API_URL + HASZNO_API_KEY from env
  *   const products = await client.products.list()
  */
+import { readThroughHosted } from './hosted.js'
 import { type HttpOptions, get, post, put, patch, del, isShopToken, SHOP_TOKEN_PREFIX } from './http.js'
 import type {
   Settings,
@@ -86,6 +87,12 @@ export type { HttpOptions }
 export * from './types.js'
 export { HasznoApiError } from './error.js'
 export { isShopToken, SHOP_TOKEN_PREFIX } from './http.js'
+
+/** The array itself, or the one the API wrapped under `key`. */
+function listOf<T>(answer: unknown, key: string): T[] {
+  const list = Array.isArray(answer) ? answer : (answer as Record<string, unknown> | null)?.[key]
+  return Array.isArray(list) ? list : []
+}
 
 // ── Booking types ─────────────────────────────────────────────────────────────
 
@@ -183,6 +190,20 @@ export interface WhoAmI {
   tokenScope: string | null
 }
 
+export interface ProposalQuery {
+  status?: ProposalStatus
+  /** The three below count only with `limit`, and not for the pending ones of a shop token: those come all at once. */
+  productId?: number
+  limit?: number
+  offset?: number
+}
+
+/** Without `page` these are all the proposals; with it, the asked page of them. */
+export type ProposalList = Proposal[] & { page?: { hasMore: boolean; total?: number; note?: string } }
+
+/** `truncated` and `total` are set when the hosted server cut the list. */
+export type ReportList = DailyReportSummary[] & { truncated?: true; total?: number }
+
 export interface HasznoClient {
   health: {
     check(): Promise<{ ok: boolean }>
@@ -261,8 +282,9 @@ export interface HasznoClient {
   }
 
   proposals: {
-    list(params?: { status?: ProposalStatus }): Promise<Proposal[]>
-    approve(body?: { ids?: number[] }): Promise<ApproveResult>
+    list(params?: ProposalQuery): Promise<ProposalList>
+    /** Everything pending needs approveAll and confirm; an empty body is refused. */
+    approve(body?: { ids?: number[]; approveAll?: true; confirm?: true }): Promise<ApproveResult>
     reject(body: { ids: number[] }): Promise<{ rejected: number }>
     rollback(body: { batchId: string }): Promise<RollbackResult>
     /**
@@ -335,7 +357,7 @@ export interface HasznoClient {
   }
 
   manager: {
-    listReports(): Promise<DailyReportSummary[]>
+    listReports(): Promise<ReportList>
     getReport(day: 'latest' | string): Promise<DailyReport | null>
     getResearchBrief(): Promise<ResearchBrief>
     postFindings(day: string, body: FindingsInput): Promise<DailyReport>
@@ -469,6 +491,74 @@ function segment(value: string): string {
   return encodeURIComponent(value)
 }
 
+const RELAY_ROWS = 20
+const LEGACY_ROWS = 200
+/** How many requests' worth of rows are searched for one product. */
+const MAX_PRODUCT_REQUESTS = 20
+
+/** The asked page of `found`, which starts `before` rows into the list. `searched`: the rows read before giving up. */
+function proposalPage(found: Proposal[], { skip, limit, before = 0, end, searched }: { skip: number; limit: number; before?: number; end: boolean; searched?: number }): ProposalList {
+  const rows: ProposalList = found.slice(skip, skip + limit)
+  const hasMore = found.length > skip + limit
+  rows.page = {
+    hasMore,
+    // Past the end nothing tells how many there are.
+    ...(end && (before === 0 || found.length > 0) && { total: before + found.length }),
+    ...(!end && !hasMore && searched !== undefined && { note: `Only the newest ${searched} proposals with this status were searched for the product; older ones are on https://haszno.com/app/jovahagyas.` }),
+  }
+  return rows
+}
+
+/** Proposals for a legacy key: all of them without `limit`, otherwise only as many as the asked page needs. */
+async function listLegacy({ status, productId, limit, offset = 0 }: ProposalQuery, opts: HttpOptions): Promise<ProposalList> {
+  const seen = new Set<number>()
+  const found: Proposal[] = []
+  const enough = limit === undefined ? Infinity : offset + limit
+  const maxRows = productId === undefined ? Infinity : MAX_PRODUCT_REQUESTS * LEGACY_ROWS
+  let end = false
+  while (!end && found.length <= enough && seen.size < maxRows) {
+    const query = new URLSearchParams({ ...(status && { status }), limit: String(LEGACY_ROWS), offset: String(seen.size) })
+    const rows = await get<Proposal[]>(`/api/proposals?${query}`, opts)
+    // An older server without offset sends the same rows again.
+    const fresh = rows.filter((row) => !seen.has(row.id))
+    fresh.forEach((row) => seen.add(row.id))
+    found.push(...fresh.filter((row) => productId === undefined || row.productId === productId))
+    end = rows.length < LEGACY_ROWS || !fresh.length
+  }
+  if (limit === undefined) return found
+  return proposalPage(found, { skip: offset, limit, end, searched: productId === undefined ? undefined : seen.size })
+}
+
+/** One page of decided proposals, newest first, read through the hosted server. The API gives no total there. */
+async function listDecided({ status, productId, limit = 25, offset = 0 }: ProposalQuery, opts: HttpOptions): Promise<ProposalList> {
+  // The API cannot filter by product: those are looked up from the start, and `offset` counts the matches.
+  const skip = productId === undefined ? 0 : offset
+  const found: Proposal[] = []
+  let position = productId === undefined ? offset : 0
+  let end = false
+  while (!end && found.length <= skip + limit && (productId === undefined || position < MAX_PRODUCT_REQUESTS * RELAY_ROWS)) {
+    const { data, truncated } = await readThroughHosted<Proposal[]>(
+      '/api/proposals', { status: status!, limit: String(RELAY_ROWS), offset: String(position) }, opts)
+    if (!Array.isArray(data)) throw new Error('The hosted server gave no list of proposals.')
+    found.push(...data.filter((row) => productId === undefined || row.productId === productId))
+    position += data.length
+    // Cut by size: the rest of this page comes with the next request.
+    end = data.length === 0 || (!truncated && data.length < RELAY_ROWS)
+  }
+  return proposalPage(found, productId === undefined
+    ? { skip, limit, before: offset, end }
+    : { skip, limit, end, searched: position })
+}
+
+/** Public route: works with every credential. */
+function listBlog(params: Parameters<HasznoClient['blog']['list']>[0], opts: HttpOptions): ReturnType<HasznoClient['blog']['list']> {
+  const qs = new URLSearchParams()
+  if (params?.period) qs.set('period', params.period)
+  if (params?.page != null) qs.set('page', String(params.page))
+  if (params?.perPage != null) qs.set('perPage', String(params.perPage))
+  return get(`/api/blog${qs.size ? `?${qs}` : ''}`, opts)
+}
+
 // ── Factory ───────────────────────────────────────────────────────────────────
 
 export function createClient(opts: HttpOptions = {}): HasznoClient {
@@ -559,8 +649,9 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
     },
 
     proposals: {
-      // /api/agent/proposals — returns pending proposals for this shop
-      list: (_params?: { status?: ProposalStatus }) => get('/api/agent/proposals', o),
+      // /api/agent/proposals knows only the pending ones and ignores a status: the others come from /api/proposals.
+      list: async (params = {}) =>
+        !params.status || params.status === 'pending' ? get<ProposalList>('/api/agent/proposals', o) : listDecided(params, o),
       // approve/reject/rollback are human-only — blocked for agent tokens
       approve: notSupported('proposals.approve'),
       reject: notSupported('proposals.reject'),
@@ -609,12 +700,16 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
     },
 
     blog: {
-      list: notSupported('blog.list'),
-      get: notSupported('blog.get'),
+      list: (params) => listBlog(params, o),
+      get: (slug) => get(`/api/blog/${segment(slug)}`, o),
     },
 
     manager: {
-      listReports: () => get('/api/daily-reports', o),
+      // The REST route refuses a shop token.
+      listReports: async () => {
+        const { data, truncated, total } = await readThroughHosted<ReportList>('/api/daily-reports', undefined, o)
+        return truncated ? Object.assign(data, { truncated, total }) : data
+      },
       getReport: (day) =>
         day === 'latest'
           ? get('/api/agent/daily-report', o)
@@ -649,11 +744,13 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
       getSetup: () => get('/api/agent/booking/setup', o),
       applySetup: (body) => put('/api/agent/booking/setup', body, o),
       setTheme: (body) => put('/api/agent/booking/theme', body, o),
-      listServices: () => get('/api/agent/booking/services', o),
+      // The API wraps the list: { services: [...] }.
+      listServices: async () => listOf(await get('/api/agent/booking/services', o), 'services'),
       createService: (body) => post('/api/agent/booking/services', body, o),
       updateService: (id, body) => patch(`/api/agent/booking/services/${id}`, body, o),
       deleteService: (id) => del(`/api/agent/booking/services/${id}`, o),
-      listResources: () => get('/api/agent/booking/resources', o),
+      // The API wraps the list: { resources: [...] }.
+      listResources: async () => listOf(await get('/api/agent/booking/resources', o), 'resources'),
       createResource: (body) => post('/api/agent/booking/resources', body, o),
       updateResource: (id, body) => patch(`/api/agent/booking/resources/${id}`, body, o),
       deleteResource: (id) => del(`/api/agent/booking/resources/${id}`, o),
@@ -770,15 +867,12 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
     },
 
     proposals: {
-      list: (params) => {
-        const qs = params?.status ? `?status=${params.status}` : ''
-        return get(`/api/proposals${qs}`, o)
-      },
+      list: (params = {}) => listLegacy(params, o),
       approve: (body) => post('/api/proposals/approve', body ?? {}, o),
       reject: (body) => post('/api/proposals/reject', body, o),
       rollback: (body) => post('/api/proposals/rollback', body, o),
       // Legacy mode: no agent propose endpoint; not applicable outside shop-token mode
-      propose: notSupported('proposals.propose (requires a shop API token)'),
+      propose: notSupportedLegacy('proposals.propose'),
     },
 
     automation: {
@@ -854,14 +948,7 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
     },
 
     blog: {
-      list: (params) => {
-        const qs = new URLSearchParams()
-        if (params?.period) qs.set('period', params.period)
-        if (params?.page != null) qs.set('page', String(params.page))
-        if (params?.perPage != null) qs.set('perPage', String(params.perPage))
-        const suffix = qs.toString() ? `?${qs.toString()}` : ''
-        return get(`/api/blog${suffix}`, o)
-      },
+      list: (params) => listBlog(params, o),
       get: (slug) => get(`/api/blog/${segment(slug)}`, o),
     },
 

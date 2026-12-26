@@ -27,6 +27,8 @@ interface HttpOptions {
     baseUrl?: string;
     apiKey?: string;
     basicAuth?: string;
+    /** Where apiKey came from, named in the error when it cannot be sent. Default: HASZNO_API_TOKEN. */
+    keySource?: string;
     /** fetch implementation; defaults to global fetch */
     fetch?: typeof fetch;
     /** initial retry delay ms (doubles each attempt) */
@@ -173,7 +175,7 @@ interface RuleRun {
     summary: string;
     at: string;
 }
-type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'rolled_back';
+type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'rolled_back' | 'stale';
 interface Proposal {
     id: number;
     productId: number;
@@ -750,28 +752,6 @@ interface FeedLinks {
     urls: Record<string, string>;
 }
 
-/**
- * Haszno HTTP client — vendored into haszno-mcp.
- *
- * Dual-mode: behaviour depends on the credential in use.
- *
- * SHOP TOKEN MODE — credential starts with "haszno_"
- *   Accepted from HASZNO_API_TOKEN (preferred), HASZNO_API_KEY, ARFUTAR_API_KEY, or opts.apiKey.
- *   Sent as "Authorization: Bearer <token>".
- *   Routes products / orders / proposals to the shop-scoped /api/agent/* endpoints.
- *   Operations outside that scope (approve/reject/rollback, rules, feeds, …) throw
- *   ShopTokenNotSupportedError immediately — no HTTP call is made.
- *
- * LEGACY MODE — anything else (non-prefixed key → x-api-key; Basic → Authorization: Basic)
- *   Behaviour is byte-for-byte identical to the previous version of this file.
- *   Same endpoints, same headers, same response shapes.
- *
- * Usage:
- *   import { createClient } from './client/index.js'
- *   const client = createClient()   // reads HASZNO_API_URL + HASZNO_API_KEY from env
- *   const products = await client.products.list()
- */
-
 /** A booking service item (at minimum has id and name). */
 interface BookingServiceItem {
     id: number;
@@ -811,6 +791,26 @@ interface WhoAmI {
     role: string;
     tokenScope: string | null;
 }
+interface ProposalQuery {
+    status?: ProposalStatus;
+    /** The three below count only with `limit`, and not for the pending ones of a shop token: those come all at once. */
+    productId?: number;
+    limit?: number;
+    offset?: number;
+}
+/** Without `page` these are all the proposals; with it, the asked page of them. */
+type ProposalList = Proposal[] & {
+    page?: {
+        hasMore: boolean;
+        total?: number;
+        note?: string;
+    };
+};
+/** `truncated` and `total` are set when the hosted server cut the list. */
+type ReportList = DailyReportSummary[] & {
+    truncated?: true;
+    total?: number;
+};
 interface HasznoClient {
     health: {
         check(): Promise<{
@@ -947,11 +947,12 @@ interface HasznoClient {
         }>;
     };
     proposals: {
-        list(params?: {
-            status?: ProposalStatus;
-        }): Promise<Proposal[]>;
+        list(params?: ProposalQuery): Promise<ProposalList>;
+        /** Everything pending needs approveAll and confirm; an empty body is refused. */
         approve(body?: {
             ids?: number[];
+            approveAll?: true;
+            confirm?: true;
         }): Promise<ApproveResult>;
         reject(body: {
             ids: number[];
@@ -1060,7 +1061,7 @@ interface HasznoClient {
         get(slug: string): Promise<BlogPost>;
     };
     manager: {
-        listReports(): Promise<DailyReportSummary[]>;
+        listReports(): Promise<ReportList>;
         getReport(day: 'latest' | string): Promise<DailyReport | null>;
         getResearchBrief(): Promise<ResearchBrief>;
         postFindings(day: string, body: FindingsInput): Promise<DailyReport>;
@@ -1231,14 +1232,14 @@ declare function registerModulesTools(server: McpServer, client: HasznoClient): 
  *   haszno_booking_get_setup        — read current booking config (page, services, resources, hours, checklist)
  *   haszno_booking_apply_setup      — bulk-apply setup; dryRun returns a change-list; confirm:true writes
  *   haszno_booking_set_theme        — partial theme update (accent, background, radius, font, logo, cover, headline, button)
- *   haszno_booking_upsert_service   — create or update a service (GET-then-match-by-name)
+ *   haszno_booking_upsert_service   — create or update a service (matched by id or name)
  *   haszno_booking_delete_service   — soft-delete a service by id (confirm required)
- *   haszno_booking_upsert_resource  — create or update a resource (GET-then-match-by-name)
+ *   haszno_booking_upsert_resource  — create or update a resource (matched by id or name)
  *   haszno_booking_delete_resource  — soft-delete a resource by id (confirm required)
- *   haszno_booking_set_hours        — replace the full weekly schedule
+ *   haszno_booking_set_hours        — replace the full weekly schedule (confirm required)
  *   haszno_booking_add_closure      — add a date exception / closure
  *   haszno_booking_publish          — publish or unpublish the booking page (confirm required; 422 if incomplete)
- *   haszno_booking_list_appointments — list appointments for a date range (from+to required, max 31 days)
+ *   haszno_booking_list_appointments — list appointments for a date range (from+to required, max 62 days)
  *
  * Auth model (all tools):
  *   Requires a shop Bearer token (haszno_…). Read tools require read scope;
@@ -1280,7 +1281,11 @@ interface ServerWithRegisterTool {
  * Call once right after `new McpServer(...)`, before registering any tools.
  * Safe to call multiple times — the patch is idempotent because it checks
  * for the __toolContextPatched marker.
+ *
+ * nextSteps: failed calls also say what to do next. Left off by the hosted server, which adds its own advice.
  */
-declare function patchForToolContext(server: ServerWithRegisterTool): void;
+declare function patchForToolContext(server: ServerWithRegisterTool, { nextSteps }?: {
+    nextSteps?: boolean | undefined;
+}): void;
 
 export { type HasznoClient, type HttpOptions, createClient, patchForToolContext, registerBookingTools, registerExternalJobTools, registerJobTools, registerModulesTools, registerRepoTools, registerShopTools };

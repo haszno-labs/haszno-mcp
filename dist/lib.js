@@ -4,25 +4,58 @@ import { z as z3 } from "zod";
 
 // src/client/tool-context.ts
 import { AsyncLocalStorage } from "async_hooks";
+
+// src/client/next-step.ts
+var NEXT_STEP = "Next step:";
+var KEYS_PAGE = "Be\xE1ll\xEDt\xE1sok \u203A API-kulcsok (Settings \u203A API keys, https://haszno.com/app/api-kulcsok)";
+function nextStep({ status, code = "", message: message2, write: write2 }) {
+  const step = advice();
+  return step && `${NEXT_STEP} ${step}`;
+  function advice() {
+    if (status === void 0) {
+      return write2 ? "no answer arrived, so the change may have been made. Do not repeat it: read the present state first." : "no answer arrived. Nothing was changed; try once more, then run haszno_account_doctor to check the connection.";
+    }
+    if (status === 401) {
+      return code === "key_not_accepted_here" ? "this address does not take an API key directly. Use haszno_api_read to read it, haszno_api_call to change something." : `the credential is missing, wrong, expired or revoked; retrying will not help. Run haszno_account_doctor. The shop owner makes a new key under ${KEYS_PAGE}; put it in HASZNO_API_TOKEN and restart this server.`;
+    }
+    if (status === 403) {
+      if (code === "token_area_forbidden") return `this API key is limited to some areas of Haszno; do not retry. Tell the user which area the task needs: the shop owner can make a key with it under ${KEYS_PAGE}.`;
+      if (code === "token_store_forbidden") return `this API key is for one connected store only; do not retry. The shop owner can make a key for the whole account under ${KEYS_PAGE}.`;
+      if (code === "write_scope_required" || /\bwrite\b|csak olvasásra|írási jogú/i.test(message2)) {
+        return `this API key is read-only, so nothing changed; do not retry. Tell the user what you wanted to change: the shop owner can make a key with write scope under ${KEYS_PAGE}.`;
+      }
+      return "this is not allowed here; do not repeat the same call. Tell the user what was refused and why.";
+    }
+    if (status === 429) {
+      return code === "token_daily_cap" ? "the daily limit of this API key is used up; every call is refused until midnight UTC. Tell the user what is still missing." : "too many requests; nothing was changed. Wait at least a minute, or as long as the message says, then call once.";
+    }
+    return void 0;
+  }
+}
+
+// src/client/tool-context.ts
 var toolNameStorage = new AsyncLocalStorage();
 var apiErrorStorage = new AsyncLocalStorage();
-function recordApiDocs(docs) {
+function recordFailure(failure, docs) {
   const call = apiErrorStorage.getStore();
-  if (call) call.docs = docs;
+  if (call) Object.assign(call, { failure, docs });
 }
-async function withApiDocs(run) {
+async function withApiDocs(run, steps) {
   const call = {};
   return apiErrorStorage.run(call, async () => {
     let result;
     try {
       result = await run();
     } catch (error) {
-      if (!call.docs) throw error;
+      if (!call.docs && !(steps && call.failure)) throw error;
       result = { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] };
     }
-    const { docs } = call;
-    if (!docs || !result?.isError || result.content?.some((c) => c.text?.includes(docs))) return result;
-    return { ...result, content: [...result.content ?? [], { type: "text", text: `Docs: ${docs}` }] };
+    if (!result?.isError) return result;
+    const { docs, failure } = call;
+    const has = (part) => result.content?.some((c) => c.text?.includes(part));
+    const step = steps && failure && !has(NEXT_STEP) ? nextStep(failure) : void 0;
+    const extra = [docs && !has(docs) ? `Docs: ${docs}` : void 0, step].filter((text2) => text2 !== void 0);
+    return extra.length ? { ...result, content: [...result.content ?? [], ...extra.map((text2) => ({ type: "text", text: text2 }))] } : result;
   });
 }
 var TOOL_HEADER_RE = /^[a-zA-Z0-9_.:\- ]{1,80}$/;
@@ -31,11 +64,11 @@ function currentToolName() {
   if (name !== void 0 && TOOL_HEADER_RE.test(name)) return name;
   return void 0;
 }
-function patchForToolContext(server) {
+function patchForToolContext(server, { nextSteps = false } = {}) {
   if (server.__toolContextPatched) return;
   const original = server.registerTool.bind(server);
   server.registerTool = function(name, schema, handler, ...rest) {
-    const wrapped = (...args) => toolNameStorage.run(name, () => withApiDocs(() => handler(...args)));
+    const wrapped = (...args) => toolNameStorage.run(name, () => withApiDocs(() => handler(...args), nextSteps));
     return original(name, schema, wrapped, ...rest);
   };
   const withTool = server;
@@ -46,7 +79,7 @@ function patchForToolContext(server) {
       const handler = args[args.length - 1];
       if (typeof name === "string" && typeof handler === "function") {
         const fn = handler;
-        args[args.length - 1] = (...a) => toolNameStorage.run(name, () => withApiDocs(() => fn(...a)));
+        args[args.length - 1] = (...a) => toolNameStorage.run(name, () => withApiDocs(() => fn(...a), nextSteps));
       }
       return originalTool(...args);
     };
@@ -67,7 +100,7 @@ var HasznoApiError = class extends Error {
     this.code = code;
     this.requestId = requestId;
     this.docs = docsUrl(docs);
-    recordApiDocs(this.docs);
+    recordFailure({ status, code, message: message2 }, this.docs);
   }
   status;
   /**
@@ -89,7 +122,7 @@ var HasznoApiError = class extends Error {
 // package.json
 var package_default = {
   name: "@haszno/mcp",
-  version: "0.15.0",
+  version: "0.16.0",
   mcpName: "io.github.haszno-labs/haszno",
   description: "MCP server for Haszno: SEO data for Hungary (keywords, backlinks, competitors, site audits), market prices, and your webshop's products, pricing and orders",
   keywords: [
@@ -205,9 +238,14 @@ async function readCapped(response, maxBytes = MAX_BINARY_BYTES) {
   }
   return Buffer.concat(chunks);
 }
+function credentialProblem(key, source = "HASZNO_API_TOKEN") {
+  return key === void 0 || /^[\t\x20-\x7e\x80-\xff]*$/.test(key) ? void 0 : `The API key has a line break or another character that cannot be sent, so nothing was sent. Copy it again on one line into ${source}.`;
+}
 function buildAuthHeader(opts) {
   const key = opts.noEnvFallback ? opts.apiKey : opts.apiKey ?? process.env["HASZNO_API_TOKEN"] ?? process.env["HASZNO_API_KEY"] ?? process.env["ARFUTAR_API_KEY"];
   if (key) {
+    const problem = credentialProblem(key, opts.keySource);
+    if (problem) throw new Error(problem);
     if (isShopToken(key)) return { Authorization: `Bearer ${key}` };
     return { "x-api-key": key };
   }
@@ -227,7 +265,9 @@ function isRead(method) {
   return method === "GET" || method === "HEAD";
 }
 function lostWriteError(cause) {
-  return new Error(`Network error: ${String(cause)} \u2014 ${UNCERTAIN_WRITE}`);
+  const message2 = `Network error: ${String(cause)} \u2014 ${UNCERTAIN_WRITE}`;
+  recordFailure({ message: message2, write: true });
+  return new Error(message2);
 }
 function apiError(method, response, body) {
   let json5 = {};
@@ -251,7 +291,7 @@ function retryAfterMs(response) {
   const ms = /^\d+$/.test(value) ? Number(value) * 1e3 : Math.max(0, Date.parse(value) - Date.now());
   return ms <= MAX_RETRY_AFTER_MS ? ms : void 0;
 }
-async function request(method, path3, body, opts) {
+async function request(method, path3, body, opts, { read = isRead(method), accept = "application/json" } = {}) {
   const url = `${resolveBaseUrl(opts)}${path3}`;
   assertSafeUrl(url, opts.fetch);
   const maxRetries = opts.maxRetries ?? 3;
@@ -260,12 +300,11 @@ async function request(method, path3, body, opts) {
   const toolName = currentToolName();
   const headers = {
     "Content-Type": "application/json",
-    "Accept": "application/json",
+    "Accept": accept,
     "User-Agent": USER_AGENT,
     ...buildAuthHeader(opts),
     ...toolName ? { "X-Haszno-Tool": toolName } : {}
   };
-  const read = isRead(method);
   let lastError;
   let retryAfter;
   for (let attempt = 0; attempt < maxRetries; attempt++) {
@@ -274,7 +313,7 @@ async function request(method, path3, body, opts) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let response;
-    let text = "";
+    let text2 = "";
     let failure;
     try {
       response = await safeFetch(url, {
@@ -283,7 +322,7 @@ async function request(method, path3, body, opts) {
         body: body !== void 0 ? JSON.stringify(body) : void 0,
         signal: controller.signal
       }, opts.fetch);
-      text = await response.text();
+      text2 = await response.text();
     } catch (err) {
       failure = err;
     } finally {
@@ -298,15 +337,17 @@ async function request(method, path3, body, opts) {
       retryAfter = retryAfterMs(response);
       continue;
     }
-    if (!response.ok) throw apiError(method, response, text);
-    if (!text) return void 0;
+    if (!response.ok) throw apiError(read ? "GET" : method, response, text2);
+    if (!text2) return void 0;
     try {
-      return JSON.parse(text);
+      return JSON.parse(text2);
     } catch (err) {
       throw read ? err : lostWriteError(err);
     }
   }
-  throw new Error(`Network error after ${maxRetries} attempts: ${String(lastError)}`);
+  const message2 = `Network error after ${maxRetries} attempts: ${String(lastError)}`;
+  recordFailure({ message: message2 });
+  throw new Error(message2);
 }
 function get(path3, opts) {
   return request("GET", path3, void 0, opts);
@@ -330,11 +371,12 @@ async function sendBinary(method, path3, bytes, mimeType, extraHeaders, opts) {
   if (bytes.length > MAX_BINARY_BYTES) throw new Error(`The file is larger than ${MAX_BINARY_BYTES} bytes`);
   const url = `${resolveBaseUrl(opts)}${path3}`;
   assertSafeUrl(url, opts.fetch);
+  const headers = { ...binaryHeaders(opts), "Content-Type": mimeType, ...extraHeaders };
   let response;
   try {
     response = await safeFetch(url, {
       method,
-      headers: { ...binaryHeaders(opts), "Content-Type": mimeType, ...extraHeaders },
+      headers,
       body: bytes,
       signal: AbortSignal.timeout(opts.timeoutMs ?? BINARY_TIMEOUT_MS)
     }, opts.fetch);
@@ -343,8 +385,8 @@ async function sendBinary(method, path3, bytes, mimeType, extraHeaders, opts) {
   }
   if (!response.ok) throw apiError(method, response, await response.text().catch(() => ""));
   try {
-    const text = (await readCapped(response)).toString("utf8");
-    return text ? JSON.parse(text) : void 0;
+    const text2 = (await readCapped(response)).toString("utf8");
+    return text2 ? JSON.parse(text2) : void 0;
   } catch (e) {
     throw lostWriteError(e);
   }
@@ -371,13 +413,13 @@ function json(value) {
   return { content: [{ type: "text", text: JSON.stringify(value) }] };
 }
 function fail(e, context, opts = {}) {
-  let text = `${context}: ${String(e)}`;
+  let text2 = `${context}: ${String(e)}`;
   if (e instanceof HasznoApiError) {
     const hint = e.code === "no_profile" ? " \u2014 el\u0151bb kell \xE1ll\xE1sprofil: haszno_shop_job_profile_save, majd haszno_shop_job_cv_upload (a felhaszn\xE1l\xF3 adataival \xE9s j\xF3v\xE1hagy\xE1s\xE1val)." : e.code === "plan_required" ? " \u2014 az AI-\u0171rlapkit\xF6lt\xE9s a Haszno \xC1ll\xE1s Plusz r\xE9sze; a felhaszn\xE1l\xF3 a haszno.com-on v\xE1laszthat csomagot." : e.status === 401 ? " \u2014 Haszno API-kulcs kell (haszno_\u2026 token)." : e.status === 403 && opts.write ? " \u2014 \xEDr\xE1si m\u0171velethez \xEDr\xE1si jog\xFA token kell (scope: write), ha a hiba nem m\xE1st mond." : e.status === 410 ? " \u2014 az \xE1ll\xE1s lej\xE1rt, keress m\xE1sikat." : e.status === 429 ? " \u2014 t\xFAl sok k\xE9r\xE9s, pr\xF3b\xE1ld \xFAjra k\xE9s\u0151bb." : "";
     const meta = [e.code ? `code: ${e.code}` : "", e.requestId ? `requestId: ${e.requestId}` : ""].filter(Boolean).join(", ");
-    text = `${context}: [${e.status}] ${e.message}${hint}${meta ? ` (${meta})` : ""}`;
+    text2 = `${context}: [${e.status}] ${e.message}${hint}${meta ? ` (${meta})` : ""}`;
   }
-  return { content: [{ type: "text", text }], isError: true };
+  return { content: [{ type: "text", text: text2 }], isError: true };
 }
 var SECTORS = "it, ertekesites, ugyfelszolgalat, adminisztracio, penzugy, marketing, vendeglatas, epitoipar, gyartas, logisztika, egeszsegugy, oktatas, mezogazdasag, szepsegipar, ai, mernok, menedzsment, jog, forditas, takaritas, egyeb";
 function registerExternalJobTools(server, opts) {
@@ -638,7 +680,7 @@ function registerJobTools(server, opts, flags = {}) {
     "haszno_shop_job_profile_save",
     {
       title: "Save / update job-seeker profile",
-      description: `Creates or updates the authenticated user's job-seeker profile. On the FIRST save, consent must be true (the user consents to sharing their data with advertisers when they apply). autoApply controls whether agent (token-authenticated) applications are allowed. The agent may set autoApply ONLY when the user explicitly asks for it in the conversation. If the API returns auto_apply_disabled (403) on a later apply call, tell the user to enable "Automatikus jelentkez\xE9s \xFCgyn\xF6kkel" at https://haszno.com/shop/oneletrajzom. PUT /api/v1/shop/jobs/profile \u2192 { profile }.`,
+      description: `Creates the authenticated user's job-seeker profile, or REPLACES it: every field left out is cleared and autoApply is switched off. To change some fields only, use haszno_shop_job_profile_update. On the FIRST save, consent must be true (the user consents to sharing their data with advertisers when they apply). autoApply controls whether agent (token-authenticated) applications are allowed. The agent may set autoApply ONLY when the user explicitly asks for it in the conversation. If the API returns auto_apply_disabled (403) on a later apply call, tell the user to enable "Automatikus jelentkez\xE9s \xFCgyn\xF6kkel" at https://haszno.com/shop/oneletrajzom. PUT /api/v1/shop/jobs/profile \u2192 { profile }.`,
       inputSchema: {
         fullName: z2.string().min(2).max(120).describe("Full name (2\u2013120 characters)"),
         email: z2.string().email().describe("Contact e-mail address"),
@@ -654,7 +696,7 @@ function registerJobTools(server, opts, flags = {}) {
           "When true, allows agent (token-authenticated) applications on the user's behalf. Set this ONLY when the user explicitly asks to enable automatic agent applications. Default: false."
         )
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       try {
@@ -906,7 +948,7 @@ POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
         adId: z2.number().int().positive().describe("ID of the Haszno job-offer ad to apply to"),
         message: z2.string().max(2e3).optional().describe("Optional cover message to the advertiser (\u22642000 characters)")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false }
     },
     async (args) => {
       try {
@@ -943,7 +985,7 @@ POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
       inputSchema: {
         id: z2.number().int().positive().describe("Application ID (from haszno_shop_job_my_applications)")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       try {
@@ -988,7 +1030,7 @@ POST /api/v1/shop/ads/{adId}/applications \u2192 201 { application }.`,
         status: z2.enum(["uj", "megnezve", "behivva", "elutasitva", "felveve"]).optional().describe("New application status"),
         employerNote: z2.string().max(2e3).optional().describe("Private employer note (\u22642000 characters, visible only to you)")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       try {
@@ -1101,6 +1143,13 @@ async function validateCategoryAttributes(categoryKey, suppliedAttrs, opts) {
   if (missing.length === 0) return null;
   return `Hi\xE1nyz\xF3 k\xF6telez\u0151 kateg\xF3ria-attrib\xFAtumok a "${cat.label}" kateg\xF3ri\xE1hoz: ` + missing.join(", ") + ". T\xF6ltsd ki ezeket az attrs mez\u0151be, majd pr\xF3b\xE1ld \xFAjra.";
 }
+var CONDITIONS = ["uj", "ujszeru", "felujitott", "hasznalt", "kozepes", "serult"];
+var DEFECTS_AND_PAPERS = ["defects", "hasOriginalPackaging", "hasInvoice", "hasWarranty"];
+var papers = {
+  hasOriginalPackaging: z3.boolean().optional().describe("Has its original packaging"),
+  hasInvoice: z3.boolean().optional().describe("Has an invoice"),
+  hasWarranty: z3.boolean().optional().describe("Is under warranty")
+};
 function registerShopTools(server, opts, flags = {}) {
   if (flags.remote) {
     opts = { ...opts, noEnvFallback: true };
@@ -1138,7 +1187,7 @@ function registerShopTools(server, opts, flags = {}) {
         max: z3.number().int().min(0).optional().describe("Maximum price in HUF gross"),
         county: z3.string().optional().describe("Filter by county name (from taxonomy counties list)"),
         city: z3.string().optional().describe("Filter by city name"),
-        cond: z3.enum(["uj", "ujszeru", "hasznalt", "serult"]).optional().describe("Product condition filter"),
+        cond: z3.enum(CONDITIONS).optional().describe("Product condition filter"),
         sort: z3.enum(["uj", "ar_nov", "ar_csokk"]).optional().describe('"uj" (newest), "ar_nov" (price asc), "ar_csokk" (price desc)'),
         page: z3.number().int().min(1).optional().describe("Page number (default 1, page size 24)")
       },
@@ -1271,11 +1320,10 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_list_reservations",
     {
       title: "List my reservations",
-      description: 'Returns reservations for the authenticated user. role="buyer" (default): reservations YOU placed; role="seller": reservations on YOUR ads. Status: "fuggoben" (pending), "elfogadva" (accepted), "elutasitva" (declined), "visszavonva" (cancelled), "teljesitve" (completed), "lejart" (expired). Contact fields visible only when "elfogadva" or "teljesitve". Prices: offerPriceGross (buyer), counterPriceGross (seller, null when none), agreedPriceGross (fixed at acceptance). After "teljesitve" both parties can review with haszno_shop_review. Reserving is not paying \u2014 payment happens directly between parties.',
+      description: 'Returns the newest 200 reservations of the authenticated user. role="buyer" (default): reservations YOU placed; role="seller": reservations on YOUR ads. Status: "fuggoben" (pending), "elfogadva" (accepted), "elutasitva" (declined), "visszavonva" (cancelled), "teljesitve" (completed), "lejart" (expired). Contact fields visible only when "elfogadva" or "teljesitve". Prices: offerPriceGross (buyer), counterPriceGross (seller, null when none), agreedPriceGross (fixed at acceptance). After "teljesitve" both parties can review with haszno_shop_review. Reserving is not paying \u2014 payment happens directly between parties.',
       inputSchema: {
         role: z3.enum(["buyer", "seller"]).optional().describe('Whose perspective: "buyer" (default) or "seller"'),
-        status: z3.string().optional().describe("Filter by reservation status"),
-        page: z3.number().int().min(1).optional().describe("Page number (default 1)")
+        status: z3.enum(["fuggoben", "elfogadva", "elutasitva", "visszavonva", "teljesitve", "lejart"]).optional().describe("Only reservations with this status")
       },
       annotations: { readOnlyHint: true, destructiveHint: false }
     },
@@ -1284,10 +1332,9 @@ function registerShopTools(server, opts, flags = {}) {
         const qs = new URLSearchParams();
         if (args.role) qs.set("role", args.role);
         if (args.status) qs.set("status", args.status);
-        if (args.page != null) qs.set("page", String(args.page));
         const suffix = qs.toString() ? `?${qs}` : "";
         const result = await get(`/api/v1/shop/my/reservations${suffix}`, opts);
-        return json3(result);
+        return json3(args.status && Array.isArray(result?.items) ? { ...result, items: result.items.filter((item) => item.status === args.status) } : result);
       } catch (e) {
         return mapApiError2(e, "list_reservations");
       }
@@ -1454,12 +1501,13 @@ function registerShopTools(server, opts, flags = {}) {
         description: z3.string().max(5e3).describe("Ad description (max 5000 chars)"),
         priceGross: z3.number().int().min(1).max(2e9).nullable().describe('Asking price in HUF gross, or null for "price on request"'),
         negotiable: z3.boolean().describe("Whether the price is negotiable"),
-        condition: z3.enum(["uj", "ujszeru", "hasznalt", "serult"]).describe(
-          'Product condition: "uj" (new), "ujszeru" (like new), "hasznalt" (used), "serult" (damaged)'
+        condition: z3.enum(CONDITIONS).describe(
+          'Product condition: "uj" (new), "ujszeru" (like new), "hasznalt" (used), "serult" (damaged); only for real estate: "felujitott" (renovated), "kozepes" (average)'
         ),
         defects: z3.string().min(10).max(2e3).optional().nullable().describe(
           'Description of defects or damage (minimum 10 characters). REQUIRED when condition is "hasznalt" (used) or "serult" (damaged) \u2014 the API will return HTTP 422 if this field is missing for those conditions.'
         ),
+        ...papers,
         county: z3.string().describe("Hungarian county name from haszno_shop_list_categories counties list"),
         city: z3.string().min(1).max(80).describe("City name"),
         images: z3.array(z3.string()).max(10).optional().describe(
@@ -1505,7 +1553,7 @@ function registerShopTools(server, opts, flags = {}) {
         resellable: args.resellable,
         partnerCommissionPct: args.partnerCommissionPct
       };
-      if (args.defects != null) body["defects"] = args.defects;
+      for (const key of DEFECTS_AND_PAPERS) if (args[key] != null) body[key] = args[key];
       try {
         const result = await post("/api/v1/shop/ads", body, opts);
         return json3(result);
@@ -1527,7 +1575,9 @@ function registerShopTools(server, opts, flags = {}) {
         description: z3.string().max(5e3).optional(),
         priceGross: z3.number().int().min(1).max(2e9).nullable().optional().describe('New asking price in HUF gross, or null for "price on request"'),
         negotiable: z3.boolean().optional(),
-        condition: z3.enum(["uj", "ujszeru", "hasznalt", "serult"]).optional(),
+        condition: z3.enum(CONDITIONS).optional(),
+        defects: z3.string().min(10).max(2e3).nullable().optional().describe('Defects or damage (at least 10 characters); required for "hasznalt" and "serult". null removes the text, for the other conditions.'),
+        ...papers,
         county: z3.string().optional(),
         city: z3.string().min(1).max(80).optional(),
         images: z3.array(z3.string()).max(10).optional().describe("Image URLs (/api/shop/images/<id> format)"),
@@ -1539,7 +1589,7 @@ function registerShopTools(server, opts, flags = {}) {
         resellable: z3.boolean().optional(),
         partnerCommissionPct: z3.number().min(0).max(30).optional()
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false }
     },
     async (args) => {
       const { id, ...updates } = args;
@@ -1568,6 +1618,7 @@ function registerShopTools(server, opts, flags = {}) {
         resellable: updates.resellable ?? current["resellable"],
         partnerCommissionPct: updates.partnerCommissionPct ?? current["partnerCommissionPct"]
       };
+      for (const key of DEFECTS_AND_PAPERS) body[key] = updates[key] !== void 0 ? updates[key] : current[key] ?? null;
       try {
         const result = await put(`/api/v1/shop/ads/${id}`, body, opts);
         return json3(result);
@@ -1587,7 +1638,7 @@ function registerShopTools(server, opts, flags = {}) {
           '"aktiv" to show, "szunetel" to pause, "torolve" to permanently delete'
         )
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       try {
@@ -1656,7 +1707,7 @@ function registerShopTools(server, opts, flags = {}) {
         phone: z3.string().max(50).optional().nullable().describe("Your phone number (optional)"),
         message: z3.string().min(5).max(2e3).describe("Your message or question for the seller (min 5 characters)")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false }
     },
     async (args) => {
       try {
@@ -1740,7 +1791,7 @@ function registerShopTools(server, opts, flags = {}) {
         id: z3.number().int().min(1).describe("Reservation ID"),
         action: z3.enum(["accept", "decline"]).describe('"accept" or "decline"')
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false }
     },
     async (args) => {
       try {
@@ -1807,7 +1858,7 @@ function registerShopTools(server, opts, flags = {}) {
         id: z3.number().int().min(1).describe("Reservation ID"),
         priceGross: z3.number().int().min(1).describe("Counter-offer price in HUF gross (must be a positive integer)")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false }
     },
     async (args) => {
       try {
@@ -1826,7 +1877,7 @@ function registerShopTools(server, opts, flags = {}) {
       inputSchema: {
         id: z3.number().int().min(1).describe("Reservation ID")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false }
     },
     async (args) => {
       try {
@@ -1865,7 +1916,7 @@ function registerShopTools(server, opts, flags = {}) {
         id: z3.number().int().min(1).describe("Reservation ID"),
         body: z3.string().min(1).max(2e3).describe("Message text (1\u20132000 characters)")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false }
     },
     async (args) => {
       try {
@@ -1911,7 +1962,7 @@ function registerShopTools(server, opts, flags = {}) {
         id: z3.number().int().min(1).describe("Inquiry ID (from haszno_shop_list_inquiries)"),
         message: z3.string().min(1).max(2e3).describe("Reply message (1\u20132000 characters)")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false }
     },
     async (args) => {
       try {
@@ -1952,7 +2003,7 @@ function registerShopTools(server, opts, flags = {}) {
           min: z3.number().int().min(0).optional().describe("Minimum price in HUF gross"),
           max: z3.number().int().min(0).optional().describe("Maximum price in HUF gross"),
           county: z3.string().optional().describe("County name"),
-          cond: z3.enum(["uj", "ujszeru", "hasznalt", "serult"]).optional().describe("Product condition")
+          cond: z3.enum(CONDITIONS).optional().describe("Product condition")
         }).describe("Search filter criteria (same fields as haszno_shop_search_ads)"),
         alertEnabled: z3.boolean().optional().describe("Send e-mail alerts when new matching ads appear (default true)")
       },
@@ -2091,20 +2142,24 @@ function registerShopTools(server, opts, flags = {}) {
     "haszno_shop_set_seller_profile",
     {
       title: "Set seller type (one-time setup required before first ad)",
-      description: 'Sets the seller type. MUST be called before posting the first ad \u2014 otherwise haszno_shop_create_ad returns 409. "maganszemely" = private individual; "kereskedo" = business (requires companyName + companyAddress). Requires auth.',
+      description: 'Sets the seller type. MUST be called before posting the first ad \u2014 otherwise haszno_shop_create_ad returns 409. "maganszemely" = private individual; "kereskedo" = business (requires companyName, companyAddress and companyRegNumber; taxNumber too before its first ad). Requires auth.',
       inputSchema: {
         sellerType: z3.enum(["maganszemely", "kereskedo"]).describe(
           '"maganszemely" = private individual, "kereskedo" = business/trader'
         ),
-        companyName: z3.string().min(1).max(200).optional().describe(
+        companyName: z3.string().min(2).max(120).optional().describe(
           'Company name (required when sellerType is "kereskedo")'
         ),
-        companyAddress: z3.string().min(1).max(400).optional().describe(
+        companyAddress: z3.string().min(5).max(200).optional().describe(
           'Company registered address (required when sellerType is "kereskedo")'
         ),
-        companyRegNumber: z3.string().max(50).optional().nullable().describe(
-          'Company registration number (optional, only for "kereskedo")'
-        )
+        companyRegNumber: z3.string().min(5).max(80).optional().nullable().describe(
+          'Company registration number (c\xE9gjegyz\xE9ksz\xE1m), or the tax number of a sole trader (required when sellerType is "kereskedo")'
+        ),
+        taxNumber: z3.string().max(80).optional().describe(
+          'Tax number, e.g. "12345676-1-42", or a foreign one with its country code. A business cannot post an ad without it.'
+        ),
+        taxAddress: z3.string().min(5).max(200).optional().describe("Registered tax address. Default: companyAddress.")
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
     },
@@ -2112,12 +2167,15 @@ function registerShopTools(server, opts, flags = {}) {
       if (args.sellerType === "kereskedo") {
         if (!args.companyName) return mkErr2("companyName megad\xE1sa k\xF6telez\u0151 kereskedo elad\xF3i t\xEDpushoz.");
         if (!args.companyAddress) return mkErr2("companyAddress megad\xE1sa k\xF6telez\u0151 kereskedo elad\xF3i t\xEDpushoz.");
+        if (!args.companyRegNumber) return mkErr2("companyRegNumber megad\xE1sa k\xF6telez\u0151 kereskedo elad\xF3i t\xEDpushoz.");
       }
       const body = { sellerType: args.sellerType };
       if (args.sellerType === "kereskedo") {
         body["companyName"] = args.companyName;
         body["companyAddress"] = args.companyAddress;
-        if (args.companyRegNumber != null) body["companyRegNumber"] = args.companyRegNumber;
+        body["companyRegNumber"] = args.companyRegNumber;
+        if (args.taxNumber) body["taxNumber"] = args.taxNumber;
+        if (args.taxAddress) body["taxAddress"] = args.taxAddress;
       }
       try {
         const result = await put("/api/v1/shop/my/seller-profile", body, opts);
@@ -2238,7 +2296,7 @@ function registerShopTools(server, opts, flags = {}) {
         adId: z3.number().int().positive().describe("ID of the syndicated ad to remove from the feed."),
         confirm: z3.literal(true).describe("Must be exactly true (safety gate).")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       try {
@@ -2305,6 +2363,7 @@ var MODULE_IDS = [
   "courier",
   "b2b"
 ];
+var AGENT_MODULE_IDS = [...MODULE_IDS, "trends"];
 function registerModulesTools(server, client) {
   server.registerTool(
     "haszno_modules_list_prices",
@@ -2351,7 +2410,7 @@ function registerModulesTools(server, client) {
     {
       title: "Activate a module",
       description: "Starts activation for a Haszno module. Free modules activate immediately. Billable modules return a checkoutUrl \u2014 user must pay before the module is active. Never report as active until payment confirmed. Requires confirm: true and owner write-scope token.",
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         moduleId: z4.enum(MODULE_IDS).describe("The module to activate."),
         confirm: z4.literal(true).describe(
@@ -2392,7 +2451,7 @@ function registerModulesTools(server, client) {
     {
       title: "Cancel a module subscription",
       description: "Cancels a module subscription. Module stays active until end of paid period. Requires confirm: true and owner role.",
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         moduleId: z4.enum(MODULE_IDS).describe("The module to cancel."),
         confirm: z4.literal(true).describe("Must be exactly true (safety gate).")
@@ -2420,7 +2479,7 @@ function registerModulesTools(server, client) {
     {
       title: "Resume a cancelled module",
       description: "Resumes a cancelled-but-not-yet-expired module subscription. No-op if already active or expired. Requires confirm: true and owner role.",
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         moduleId: z4.enum(MODULE_IDS).describe("The module to resume."),
         confirm: z4.literal(true).describe("Must be exactly true (safety gate).")
@@ -2450,7 +2509,7 @@ function registerModulesTools(server, client) {
       description: "Returns all modules with: on/off state, purpose, pages it adds, and how to edit it (tools/routes/first steps). Also workspace mode and nextStep hint. Pass moduleId for a single module. Call first when owner asks to switch on or build a module.",
       annotations: { readOnlyHint: true, openWorldHint: false },
       inputSchema: {
-        moduleId: z4.enum(MODULE_IDS).optional().describe("Only this module.")
+        moduleId: z4.enum(AGENT_MODULE_IDS).optional().describe("Only this module.")
       }
     },
     async (args) => {
@@ -2469,9 +2528,9 @@ function registerModulesTools(server, client) {
     {
       title: "Switch a module on",
       description: "Switches a module on (menu appears live). Free/trial modules turn on immediately. Paid modules without trial: result has on=false with a checkout link \u2014 give link to owner. Never report as on when on=false. Requires owner write-scope token.",
-      annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       inputSchema: {
-        moduleId: z4.enum(MODULE_IDS).describe("The module to switch on.")
+        moduleId: z4.enum(AGENT_MODULE_IDS).describe("The module to switch on.")
       }
     },
     async (args) => {
@@ -2486,7 +2545,7 @@ function registerModulesTools(server, client) {
       description: "Switches a module off. Free/trial: ends immediately. Paid: cancelled but stays until period ends (on=true in result). Data is kept. Requires confirm: true and owner write-scope token.",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
-        moduleId: z4.enum(MODULE_IDS).describe("The module to switch off."),
+        moduleId: z4.enum(AGENT_MODULE_IDS).describe("The module to switch off."),
         confirm: z4.literal(true).describe("Must be exactly true \u2014 only after the owner asked for it.")
       }
     },
@@ -2502,43 +2561,80 @@ function registerModulesTools(server, client) {
 
 // src/tools/booking.ts
 import { z as z5 } from "zod";
-var TimeRangeSchema = z5.object({
-  open: z5.string().describe('Opening time (HH:MM), e.g. "09:00".'),
-  close: z5.string().describe('Closing time (HH:MM), e.g. "17:00".')
-});
+var DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+var minute = z5.number().int().min(0).max(1440);
+var HoursRowsSchema = z5.array(z5.object({
+  weekday: z5.number().int().min(0).max(6).describe("0 = Monday \u2026 6 = Sunday."),
+  opensMin: minute.describe("Opening time in minutes from midnight (540 = 09:00)."),
+  closesMin: minute.describe("Closing time in minutes from midnight (1080 = 18:00)."),
+  resourceId: z5.number().int().positive().nullable().optional().describe("null = the whole location.")
+}).strict()).max(500);
 var HoursMapSchema = z5.record(
   z5.string(),
-  z5.union([z5.array(TimeRangeSchema), z5.null()])
-).describe(
-  'Weekly schedule keyed by day (mon, tue, wed, thu, fri, sat, sun). Each value is an array of {open, close} time ranges or null for a closed day. Example: { "mon": [{"open":"09:00","close":"17:00"}], "sat": null }'
+  z5.union([
+    z5.array(z5.object({
+      open: z5.string().describe('Opening time (HH:MM), e.g. "09:00".'),
+      close: z5.string().describe('Closing time (HH:MM), e.g. "17:00"; "24:00" = midnight.')
+    }).strict()),
+    z5.null()
+  ])
 );
+var HOURS_MAP_HINT = 'by day (mon, tue, wed, thu, fri, sat, sun), for the whole location: { "mon": [{"open":"09:00","close":"17:00"}], "sat": null }. null or a missing day = closed.';
+function minutes(time) {
+  const match = /^(\d{1,2}):([0-5]\d)$/.exec(time.trim());
+  const value = match ? Number(match[1]) * 60 + Number(match[2]) : NaN;
+  if (!(value <= 1440)) throw new Error(`Wrong time: "${time}". Write it as HH:MM, e.g. "09:00".`);
+  return value;
+}
+function toHoursRows(hours) {
+  const rows = Array.isArray(hours) ? hours.map((row) => ({ resourceId: row.resourceId ?? null, weekday: row.weekday, opensMin: row.opensMin, closesMin: row.closesMin })) : Object.entries(hours).flatMap(([day, ranges]) => {
+    const weekday = DAYS.indexOf(day.toLowerCase());
+    if (weekday < 0) throw new Error(`Unknown day: "${day}". Use ${DAYS.join(", ")}.`);
+    return (ranges ?? []).map((range) => ({ resourceId: null, weekday, opensMin: minutes(range.open), closesMin: minutes(range.close) }));
+  });
+  for (const row of rows) {
+    if (row.closesMin <= row.opensMin) {
+      const clock = (value) => `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
+      throw new Error(`Closing must be later than opening: ${DAYS[row.weekday]} ${clock(row.opensMin)}\u2013${clock(row.closesMin)}. Split hours after midnight into two days.`);
+    }
+  }
+  return rows;
+}
 var ServiceBodySchema = z5.object({
-  name: z5.string().describe('Service name, e.g. "Hajv\xE1g\xE1s". Used to match existing services.'),
-  durationMin: z5.number().int().positive().describe("Duration in minutes, e.g. 30."),
-  priceHuf: z5.number().int().nonnegative().optional().describe("Price in HUF (whole forints). 0 = free."),
-  description: z5.string().optional().describe("Short description shown to customers.")
+  name: z5.string().min(1).max(80).describe('Service name, e.g. "Hajv\xE1g\xE1s". Matches an existing service, whatever the case.'),
+  durationMin: z5.number().int().min(5).max(720).optional().describe("Duration in minutes, e.g. 30. A new service without it gets 60."),
+  priceHuf: z5.number().int().min(0).max(1e7).optional().describe("Price in HUF (whole forints). 0 = free."),
+  bufferMin: z5.number().int().min(0).max(240).optional().describe("Break after the service, in minutes."),
+  description: z5.string().max(500).optional().describe("Short description shown to customers."),
+  isOnlineBookable: z5.boolean().optional().describe("Whether customers can book it online. Default: true."),
+  active: z5.boolean().optional().describe("Default: true.")
 });
 var ResourceBodySchema = z5.object({
-  name: z5.string().describe('Resource name, e.g. "1-es sz\xE9k". Used to match existing resources.'),
-  description: z5.string().optional().describe('Optional note, e.g. "Ground floor, accessible".')
+  name: z5.string().min(1).max(80).describe('Name of the staff member, room or equipment, e.g. "Anna". Matches an existing one, whatever the case.'),
+  kind: z5.enum(["staff", "asztal", "room", "equipment"]).optional().describe("Default: staff."),
+  capacity: z5.number().int().min(1).max(500).optional().describe("Bookings it takes at the same time. Default: 1."),
+  active: z5.boolean().optional().describe("Default: true.")
 });
 var ThemeBodySchema = z5.object({
-  accent: z5.string().optional().describe('Brand hex color, e.g. "#0ea5e9".'),
+  accent: z5.string().regex(/^#[0-9a-f]{6}$/i, "Must be #rrggbb").optional().describe('Brand colour as #rrggbb, e.g. "#0ea5e9".'),
   background: z5.enum(["light", "soft", "dark"]).optional().describe("Page background tone."),
   radius: z5.enum(["sharp", "soft", "round"]).optional().describe("Button / card corner radius style."),
   font: z5.enum(["inter", "serif", "rounded"]).optional().describe("Typography preset."),
-  logoUrl: z5.string().optional().describe("Full https:// URL for the shop logo image, or empty string to clear."),
-  coverUrl: z5.string().optional().describe("Full https:// URL for the page cover image, or empty string to clear."),
+  logoUrl: z5.string().max(500).optional().describe("https:// URL of the logo, or empty string to clear."),
+  coverUrl: z5.string().max(500).optional().describe("https:// URL of the cover image, or empty string to clear."),
   headline: z5.string().max(80).optional().describe("Short headline shown on the booking page (max 80 chars)."),
-  buttonLabel: z5.string().max(40).optional().describe('Call-to-action button label, e.g. "Foglalok" (max 40 chars).')
+  buttonLabel: z5.string().max(40).optional().describe('Button label, e.g. "Foglalok" (max 40 chars).')
 });
+var text = (value) => ({ content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }] });
+var refuse = (message2) => ({ ...text(message2), isError: true });
+var sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 function registerBookingTools(server, client) {
   server.registerTool(
     "haszno_booking_get_setup",
     {
       title: "Get booking setup",
       description: "Returns the full booking configuration for this shop: page settings, services, resources, weekly hours, closures, checklist (what is still missing), and nextStep hint. Call this first before any write operation so you understand the current state. Read-only. Requires a shop Bearer token (haszno_\u2026) with read scope.",
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       inputSchema: {}
     },
     async () => {
@@ -2553,22 +2649,21 @@ function registerBookingTools(server, client) {
     {
       title: "Apply booking setup",
       description: "Bulk-apply a booking setup in one call. RECOMMENDED WORKFLOW: (1) call haszno_booking_get_setup to see current state, (2) call this tool with dryRun:true to see what would change, (3) show the diff to the user and ask for confirmation, (4) call again with confirm:true to write. Either dryRun:true OR confirm:true is required (not both). Omitting both returns guidance without making any change. Requires write scope.",
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         dryRun: z5.boolean().optional().describe("true = return a list of changes without writing (no confirm needed)."),
         confirm: z5.literal(true).optional().describe("Must be exactly true to apply changes (required unless dryRun is true)."),
         page: z5.object({
-          headline: z5.string().max(80).optional().describe("Page headline (max 80 chars)."),
-          published: z5.boolean().optional().describe("true = visible to customers; false = hidden.")
-        }).optional().describe("Page-level settings to update."),
-        services: z5.array(ServiceBodySchema).optional().describe(
-          "Services to create or update (matched by name). Services not in this list are left untouched."
-        ),
-        resources: z5.array(ResourceBodySchema).optional().describe(
-          "Resources to create or update (matched by name). Resources not in this list are left untouched."
-        ),
-        hours: HoursMapSchema.optional(),
-        theme: ThemeBodySchema.optional()
+          name: z5.string().min(2).max(80).optional().describe("Business name. Required for a new page."),
+          slug: z5.string().min(3).max(48).optional().describe('Web address, e.g. "my-salon". Made from the name when omitted.'),
+          preset: z5.enum(["salon", "clinic", "other"]).optional().describe("Kind of business. Default: other."),
+          headline: z5.string().max(80).optional().describe("Page headline (max 80 chars); same as theme.headline."),
+          settings: z5.record(z5.string(), z5.unknown()).optional().describe("Other page settings to change: tagline, address, phone, contactEmail, stepMin, leadTimeMin, \u2026")
+        }).strict().optional().describe("The booking page to create or update. Going live is haszno_booking_publish."),
+        services: z5.array(ServiceBodySchema.strict()).max(100).optional().describe("Services to create or update (matched by name). Others are left untouched."),
+        resources: z5.array(ResourceBodySchema.strict()).max(100).optional().describe("Staff, rooms or equipment to create or update (matched by name). Others are left untouched."),
+        hours: z5.union([HoursRowsSchema, HoursMapSchema]).optional().describe("Opening hours; REPLACES all existing hours when given. Rows, or " + HOURS_MAP_HINT),
+        theme: ThemeBodySchema.strict().optional().describe("Look of the page; only the given fields change.")
       }
     },
     async (args) => {
@@ -2588,14 +2683,22 @@ function registerBookingTools(server, client) {
           ]
         };
       }
-      const { dryRun, confirm: _confirm, ...body } = args;
-      const result = await client.booking.applySetup({
+      const { dryRun, page: { headline, ...page } = {}, services, resources, hours, theme } = args;
+      const newTheme = { ...page.settings?.["theme"], ...headline !== void 0 && { headline }, ...theme };
+      if (Object.keys(newTheme).length) page.settings = { ...page.settings, theme: newTheme };
+      let rows;
+      try {
+        rows = hours && toHoursRows(hours);
+      } catch (err) {
+        return refuse(`Nothing was sent. ${err.message}`);
+      }
+      return text(await client.booking.applySetup({
         dryRun: dryRun ?? false,
-        ...body
-      });
-      return {
-        content: [{ type: "text", text: JSON.stringify(result) }]
-      };
+        ...Object.keys(page).length && { page },
+        ...services && { services },
+        ...resources && { resources },
+        ...rows && { hours: rows }
+      }));
     }
   );
   server.registerTool(
@@ -2603,7 +2706,7 @@ function registerBookingTools(server, client) {
     {
       title: "Set booking page theme",
       description: "Partially update the visual theme of the booking page. Only the fields you pass are changed; omitted fields keep their current values. Theme contract: accent (hex), background (light/soft/dark), radius (sharp/soft/round), font (inter/serif/rounded), logoUrl, coverUrl, headline (80 chars), buttonLabel (40 chars). Requires write scope.",
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       inputSchema: ThemeBodySchema.shape
     },
     async (args) => {
@@ -2617,40 +2720,17 @@ function registerBookingTools(server, client) {
     "haszno_booking_upsert_service",
     {
       title: "Upsert a booking service",
-      description: "Create or update a service. The service is matched by name: if a service with the same name already exists it is updated (PATCH); otherwise a new one is created (POST). Returns the created or updated service with its id. Requires write scope.",
-      annotations: { readOnlyHint: false, openWorldHint: false },
-      inputSchema: ServiceBodySchema.shape
-    },
-    async (args) => {
-      const services = await client.booking.listServices();
-      const existing = services.find((s) => s.name === args.name);
-      let result;
-      if (existing) {
-        result = await client.booking.updateService(existing.id, {
-          durationMin: args.durationMin,
-          ...args.priceHuf !== void 0 ? { priceHuf: args.priceHuf } : {},
-          ...args.description !== void 0 ? { description: args.description } : {}
-        });
-      } else {
-        result = await client.booking.createService({
-          name: args.name,
-          durationMin: args.durationMin,
-          ...args.priceHuf !== void 0 ? { priceHuf: args.priceHuf } : {},
-          ...args.description !== void 0 ? { description: args.description } : {}
-        });
+      description: "Create or update a service, matched by id, else by name. An update changes only the fields you pass. Returns the created or updated service with its id. Requires write scope.",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      inputSchema: {
+        id: z5.number().int().positive().optional().describe("Service id to update or rename. Omit to match by name."),
+        ...ServiceBodySchema.shape
       }
-      return {
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify(
-              { action: existing ? "updated" : "created", service: result },
-              null,
-              2
-            )
-          }
-        ]
-      };
+    },
+    async ({ id, name, ...changes }) => {
+      const existing = id ?? (await client.booking.listServices()).find((item) => sameName(item.name, name))?.id;
+      const service = existing === void 0 ? await client.booking.createService({ name, ...changes, durationMin: changes.durationMin ?? 60 }) : await client.booking.updateService(existing, { ...id !== void 0 && { name }, ...changes });
+      return text({ action: existing === void 0 ? "created" : "updated", service });
     }
   );
   server.registerTool(
@@ -2658,7 +2738,7 @@ function registerBookingTools(server, client) {
     {
       title: "Delete a booking service",
       description: "Soft-delete a service by its id. The service is hidden from the booking page but its appointment history is preserved. Use haszno_booking_get_setup to discover service ids before calling this. Requires confirm:true and write scope.",
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         id: z5.number().int().positive().describe("Service id (from haszno_booking_get_setup or haszno_booking_upsert_service)."),
         confirm: z5.literal(true).optional().describe("Must be exactly true (safety gate).")
@@ -2680,36 +2760,17 @@ function registerBookingTools(server, client) {
     "haszno_booking_upsert_resource",
     {
       title: "Upsert a booking resource",
-      description: "Create or update a bookable resource (a physical space, seat, or equipment slot). Matched by name: if a resource with the same name exists it is updated; otherwise created. Returns the created or updated resource with its id. Requires write scope.",
-      annotations: { readOnlyHint: false, openWorldHint: false },
-      inputSchema: ResourceBodySchema.shape
-    },
-    async (args) => {
-      const resources = await client.booking.listResources();
-      const existing = resources.find((r) => r.name === args.name);
-      let result;
-      if (existing) {
-        result = await client.booking.updateResource(existing.id, {
-          ...args.description !== void 0 ? { description: args.description } : {}
-        });
-      } else {
-        result = await client.booking.createResource({
-          name: args.name,
-          ...args.description !== void 0 ? { description: args.description } : {}
-        });
+      description: "Create or update a bookable resource (staff member, room, table or equipment), matched by id, else by name. An update changes only the fields you pass. Returns the created or updated resource with its id. Requires write scope.",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      inputSchema: {
+        id: z5.number().int().positive().optional().describe("Resource id to update or rename. Omit to match by name."),
+        ...ResourceBodySchema.shape
       }
-      return {
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify(
-              { action: existing ? "updated" : "created", resource: result },
-              null,
-              2
-            )
-          }
-        ]
-      };
+    },
+    async ({ id, name, ...changes }) => {
+      const existing = id ?? (await client.booking.listResources()).find((item) => sameName(item.name, name))?.id;
+      const resource = existing === void 0 ? await client.booking.createResource({ name, ...changes }) : await client.booking.updateResource(existing, { ...id !== void 0 && { name }, ...changes });
+      return text({ action: existing === void 0 ? "created" : "updated", resource });
     }
   );
   server.registerTool(
@@ -2717,7 +2778,7 @@ function registerBookingTools(server, client) {
     {
       title: "Delete a booking resource",
       description: "Soft-delete a bookable resource by its id. The resource is removed from future availability but history is preserved. Use haszno_booking_get_setup to discover resource ids. Requires confirm:true and write scope.",
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         id: z5.number().int().positive().describe("Resource id (from haszno_booking_get_setup or haszno_booking_upsert_resource)."),
         confirm: z5.literal(true).optional().describe("Must be exactly true (safety gate).")
@@ -2739,42 +2800,57 @@ function registerBookingTools(server, client) {
     "haszno_booking_set_hours",
     {
       title: "Set booking hours",
-      description: 'Replace the full weekly opening-hours schedule. The entire schedule is replaced \u2014 include all days you want configured. Days omitted from the map default to closed (null). Example: { "mon": [{"open":"09:00","close":"17:00"}], "wed": null, "sat": null }. Requires write scope.',
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      description: "Replace the full weekly opening hours: days and resources that are left out lose their hours. Pass hours or rows. Without confirm:true it only shows the present and the new hours. Requires write scope.",
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
-        hours: HoursMapSchema
+        rows: HoursRowsSchema.optional().describe("All opening hours as rows; the only form that can give one resource its own hours."),
+        hours: HoursMapSchema.optional().describe("All opening hours " + HOURS_MAP_HINT),
+        confirm: z5.boolean().optional().describe("true = write. Without it the tool only shows the change.")
       }
     },
     async (args) => {
-      const result = await client.booking.setHours(args.hours);
-      return {
-        content: [{ type: "text", text: JSON.stringify(result) }]
-      };
+      if (!args.rows === !args.hours) return refuse("Pass either rows or hours.");
+      let rows;
+      try {
+        rows = toHoursRows(args.rows ?? args.hours);
+      } catch (err) {
+        return refuse(`Nothing was sent. ${err.message}`);
+      }
+      if (args.confirm === true) return text(await client.booking.setHours({ rows }));
+      const setup = await client.booking.getSetup();
+      return text({ applied: false, before: setup.hours ?? [], after: rows, next: "Show this to the user, then call again with confirm:true." });
     }
   );
   server.registerTool(
     "haszno_booking_add_closure",
     {
       title: "Add a booking closure / exception",
-      description: "Add a date exception (closure or partial closure). For a full-day closure, omit startTime and endTime. For a partial closure, provide both startTime and endTime (HH:MM). Requires write scope.",
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      description: "Add a closure, or a day with different opening hours. Closed: date, and dateTo for several days. Open at other times: closed:false with opensMin and closesMin, the hours it IS open that day. Requires write scope.",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       inputSchema: {
-        date: z5.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD").describe("Date of the closure (YYYY-MM-DD)."),
-        label: z5.string().optional().describe('Human-readable label, e.g. "Kar\xE1csonyi sz\xFCnet" or "Lunch break".'),
-        startTime: z5.string().optional().describe("Partial closure start (HH:MM). Omit for a full-day closure."),
-        endTime: z5.string().optional().describe("Partial closure end (HH:MM). Omit for a full-day closure.")
+        date: z5.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD").describe("Date, or the first day (YYYY-MM-DD)."),
+        dateTo: z5.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD").nullable().optional().describe("Last day, inclusive (YYYY-MM-DD)."),
+        closed: z5.boolean().optional().describe("Default true. false = open at opensMin\u2013closesMin instead of the usual hours."),
+        opensMin: minute.nullable().optional().describe("Only with closed:false. Minutes from midnight (540 = 09:00)."),
+        closesMin: minute.nullable().optional().describe("Only with closed:false. Minutes from midnight (720 = 12:00)."),
+        note: z5.string().max(200).optional().describe('Note, e.g. "Kar\xE1csonyi sz\xFCnet".'),
+        resourceId: z5.number().int().positive().nullable().optional().describe("Only this staff member or room. Omit for the whole location."),
+        label: z5.string().max(200).optional().describe("Old name of note."),
+        startTime: z5.string().optional().describe("No longer used: see closed:false."),
+        endTime: z5.string().optional().describe("No longer used: see closed:false.")
       }
     },
-    async (args) => {
-      const result = await client.booking.addClosure({
-        date: args.date,
-        ...args.label !== void 0 ? { label: args.label } : {},
-        ...args.startTime !== void 0 ? { startTime: args.startTime } : {},
-        ...args.endTime !== void 0 ? { endTime: args.endTime } : {}
-      });
-      return {
-        content: [{ type: "text", text: JSON.stringify(result) }]
-      };
+    async ({ label, startTime, endTime, ...args }) => {
+      if (startTime !== void 0 || endTime !== void 0) {
+        return refuse("Nothing was sent. The API cannot close part of a day by startTime and endTime: pass closed:false with opensMin and closesMin, the hours the place IS open that day.");
+      }
+      if (label !== void 0) args.note ??= label;
+      const hours = args.opensMin != null && args.closesMin != null;
+      if (args.closed === false && !hours) return refuse("Nothing was sent. closed:false needs opensMin and closesMin.");
+      if (args.closed !== false && (args.opensMin != null || args.closesMin != null)) {
+        return refuse("Nothing was sent. opensMin and closesMin are the hours the place is open: pass closed:false with them, or leave them out to close the whole day.");
+      }
+      return text(await client.booking.addClosure(args));
     }
   );
   server.registerTool(
@@ -2782,7 +2858,7 @@ function registerBookingTools(server, client) {
     {
       title: "Publish or unpublish the booking page",
       description: "Publish (published:true) or unpublish (published:false) the booking page. Publishing fails with 422 if the checklist is incomplete (no services, no resources, or no hours). Call haszno_booking_get_setup first to verify the checklist before publishing. Requires confirm:true and write scope.",
-      annotations: { readOnlyHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         published: z5.boolean().describe("true = visible to customers; false = hidden draft."),
         confirm: z5.literal(true).optional().describe("Must be exactly true (safety gate).")
@@ -2809,11 +2885,11 @@ function registerBookingTools(server, client) {
     "haszno_booking_list_appointments",
     {
       title: "List booking appointments",
-      description: "List customer appointments for a date range. Both from and to are required (YYYY-MM-DD format, inclusive). Maximum range: 31 days. Returns appointment id, service, resource, customer, date/time, status, and notes. Read-only. Requires read scope.",
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      description: "List customer appointments for a date range. Both from and to are required (YYYY-MM-DD format, inclusive). Maximum range: 62 days. Returns appointment id, service, resource, customer, date/time, status, and notes. Read-only. Requires read scope.",
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       inputSchema: {
         from: z5.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD").describe("Start date (YYYY-MM-DD, inclusive)."),
-        to: z5.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD").describe("End date (YYYY-MM-DD, inclusive). Maximum 31 days after `from`.")
+        to: z5.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD").describe("End date (YYYY-MM-DD, inclusive). Maximum 62 days after `from`.")
       }
     },
     async (args) => {
@@ -2852,9 +2928,9 @@ var files = z6.array(z6.union([
 ).describe("Add meg a teljes \xFAj f\xE1jltartalmat a content mez\u0151ben, t\xF6rl\xE9shez pedig a delete mez\u0151 legyen true.");
 var message = z6.string().trim().min(3).max(500);
 var readOnly = { readOnlyHint: true, openWorldHint: true };
-var write = { readOnlyHint: false, idempotentHint: false, openWorldHint: true };
+var write = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
 var checkBeforeRetry = "Id\u0151t\xFAll\xE9p\xE9s ut\xE1n ellen\u0151rizd a m\xF3dos\xEDt\xE1s \xE1llapot\xE1t a haszno_repo_list_changes eszk\xF6zzel, miel\u0151tt \xFAjrapr\xF3b\xE1lod.";
-var description = (text) => `${text} ${REPO_MERGE_POLICY}`;
+var description = (text2) => `${text2} ${REPO_MERGE_POLICY}`;
 var json4 = (value) => ({
   content: [{ type: "text", text: JSON.stringify(value) }]
 });
@@ -2962,7 +3038,42 @@ function registerRepoTools(server, client) {
   }));
 }
 
+// src/client/hosted.ts
+var REFUSED = [-32600, -32601, -32602];
+var TIMEOUT_MS = 12e4;
+async function callHostedTool(name, args, opts, { read }) {
+  const answer = await request(
+    "POST",
+    "/api/mcp",
+    { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+    { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS },
+    { read, accept: "application/json, text/event-stream" }
+  );
+  if (Array.isArray(answer?.result?.content)) return answer.result;
+  const message2 = answer?.error?.message ?? "The hosted server gave no result.";
+  throw read || REFUSED.includes(answer?.error?.code ?? 0) ? new Error(message2) : lostWriteError(message2);
+}
+async function readThroughHosted(path3, query, opts) {
+  const result = await callHostedTool("haszno_api_read", { path: path3, ...query && { query } }, opts, { read: true });
+  const text2 = result.content[0]?.text ?? "";
+  let answer;
+  try {
+    answer = JSON.parse(text2);
+  } catch {
+    throw new Error(text2 || "The hosted server gave no result.");
+  }
+  if (result.isError || answer.ok === false) {
+    const error = answer.error ?? answer.data?.error;
+    throw new HasznoApiError(answer.status ?? 500, error ?? `HTTP ${answer.status ?? 500}`);
+  }
+  return answer;
+}
+
 // src/client/index.ts
+function listOf(answer, key) {
+  const list = Array.isArray(answer) ? answer : answer?.[key];
+  return Array.isArray(list) ? list : [];
+}
 var ShopTokenNotSupportedError = class extends Error {
   isShopTokenNotSupported = true;
   operation;
@@ -3002,6 +3113,62 @@ function notSupportedLegacy(op) {
 function segment(value) {
   if (value === "." || value === "..") throw new Error(`Invalid value in a URL path: "${value}"`);
   return encodeURIComponent(value);
+}
+var RELAY_ROWS = 20;
+var LEGACY_ROWS = 200;
+var MAX_PRODUCT_REQUESTS = 20;
+function proposalPage(found, { skip, limit, before = 0, end, searched }) {
+  const rows = found.slice(skip, skip + limit);
+  const hasMore = found.length > skip + limit;
+  rows.page = {
+    hasMore,
+    // Past the end nothing tells how many there are.
+    ...end && (before === 0 || found.length > 0) && { total: before + found.length },
+    ...!end && !hasMore && searched !== void 0 && { note: `Only the newest ${searched} proposals with this status were searched for the product; older ones are on https://haszno.com/app/jovahagyas.` }
+  };
+  return rows;
+}
+async function listLegacy({ status, productId, limit, offset = 0 }, opts) {
+  const seen = /* @__PURE__ */ new Set();
+  const found = [];
+  const enough = limit === void 0 ? Infinity : offset + limit;
+  const maxRows = productId === void 0 ? Infinity : MAX_PRODUCT_REQUESTS * LEGACY_ROWS;
+  let end = false;
+  while (!end && found.length <= enough && seen.size < maxRows) {
+    const query = new URLSearchParams({ ...status && { status }, limit: String(LEGACY_ROWS), offset: String(seen.size) });
+    const rows = await get(`/api/proposals?${query}`, opts);
+    const fresh = rows.filter((row) => !seen.has(row.id));
+    fresh.forEach((row) => seen.add(row.id));
+    found.push(...fresh.filter((row) => productId === void 0 || row.productId === productId));
+    end = rows.length < LEGACY_ROWS || !fresh.length;
+  }
+  if (limit === void 0) return found;
+  return proposalPage(found, { skip: offset, limit, end, searched: productId === void 0 ? void 0 : seen.size });
+}
+async function listDecided({ status, productId, limit = 25, offset = 0 }, opts) {
+  const skip = productId === void 0 ? 0 : offset;
+  const found = [];
+  let position = productId === void 0 ? offset : 0;
+  let end = false;
+  while (!end && found.length <= skip + limit && (productId === void 0 || position < MAX_PRODUCT_REQUESTS * RELAY_ROWS)) {
+    const { data, truncated } = await readThroughHosted(
+      "/api/proposals",
+      { status, limit: String(RELAY_ROWS), offset: String(position) },
+      opts
+    );
+    if (!Array.isArray(data)) throw new Error("The hosted server gave no list of proposals.");
+    found.push(...data.filter((row) => productId === void 0 || row.productId === productId));
+    position += data.length;
+    end = data.length === 0 || !truncated && data.length < RELAY_ROWS;
+  }
+  return proposalPage(found, productId === void 0 ? { skip, limit, before: offset, end } : { skip, limit, end, searched: position });
+}
+function listBlog(params, opts) {
+  const qs = new URLSearchParams();
+  if (params?.period) qs.set("period", params.period);
+  if (params?.page != null) qs.set("page", String(params.page));
+  if (params?.perPage != null) qs.set("perPage", String(params.perPage));
+  return get(`/api/blog${qs.size ? `?${qs}` : ""}`, opts);
 }
 function createClient(opts = {}) {
   const shopToken = detectShopToken(opts);
@@ -3073,8 +3240,8 @@ function createShopTokenClient(opts) {
       undoUnlists: notSupported("rules.undoUnlists")
     },
     proposals: {
-      // /api/agent/proposals — returns pending proposals for this shop
-      list: (_params) => get("/api/agent/proposals", o),
+      // /api/agent/proposals knows only the pending ones and ignores a status: the others come from /api/proposals.
+      list: async (params = {}) => !params.status || params.status === "pending" ? get("/api/agent/proposals", o) : listDecided(params, o),
       // approve/reject/rollback are human-only — blocked for agent tokens
       approve: notSupported("proposals.approve"),
       reject: notSupported("proposals.reject"),
@@ -3116,11 +3283,15 @@ function createShopTokenClient(opts) {
       setVisibility: notSupported("peers.setVisibility")
     },
     blog: {
-      list: notSupported("blog.list"),
-      get: notSupported("blog.get")
+      list: (params) => listBlog(params, o),
+      get: (slug) => get(`/api/blog/${segment(slug)}`, o)
     },
     manager: {
-      listReports: () => get("/api/daily-reports", o),
+      // The REST route refuses a shop token.
+      listReports: async () => {
+        const { data, truncated, total } = await readThroughHosted("/api/daily-reports", void 0, o);
+        return truncated ? Object.assign(data, { truncated, total }) : data;
+      },
       getReport: (day) => day === "latest" ? get("/api/agent/daily-report", o) : get(`/api/agent/daily-report/${segment(day)}`, o),
       getResearchBrief: () => get("/api/agent/research-brief", o),
       postFindings: (day, body) => post(`/api/agent/daily-report/${segment(day)}/findings`, body, o),
@@ -3150,11 +3321,13 @@ function createShopTokenClient(opts) {
       getSetup: () => get("/api/agent/booking/setup", o),
       applySetup: (body) => put("/api/agent/booking/setup", body, o),
       setTheme: (body) => put("/api/agent/booking/theme", body, o),
-      listServices: () => get("/api/agent/booking/services", o),
+      // The API wraps the list: { services: [...] }.
+      listServices: async () => listOf(await get("/api/agent/booking/services", o), "services"),
       createService: (body) => post("/api/agent/booking/services", body, o),
       updateService: (id, body) => patch(`/api/agent/booking/services/${id}`, body, o),
       deleteService: (id) => del(`/api/agent/booking/services/${id}`, o),
-      listResources: () => get("/api/agent/booking/resources", o),
+      // The API wraps the list: { resources: [...] }.
+      listResources: async () => listOf(await get("/api/agent/booking/resources", o), "resources"),
       createResource: (body) => post("/api/agent/booking/resources", body, o),
       updateResource: (id, body) => patch(`/api/agent/booking/resources/${id}`, body, o),
       deleteResource: (id) => del(`/api/agent/booking/resources/${id}`, o),
@@ -3253,15 +3426,12 @@ function createLegacyClient(opts) {
       undoUnlists: (body) => post("/api/rule-runs/undo", body, o)
     },
     proposals: {
-      list: (params) => {
-        const qs = params?.status ? `?status=${params.status}` : "";
-        return get(`/api/proposals${qs}`, o);
-      },
+      list: (params = {}) => listLegacy(params, o),
       approve: (body) => post("/api/proposals/approve", body ?? {}, o),
       reject: (body) => post("/api/proposals/reject", body, o),
       rollback: (body) => post("/api/proposals/rollback", body, o),
       // Legacy mode: no agent propose endpoint; not applicable outside shop-token mode
-      propose: notSupported("proposals.propose (requires a shop API token)")
+      propose: notSupportedLegacy("proposals.propose")
     },
     automation: {
       get: () => get("/api/automation", o),
@@ -3330,14 +3500,7 @@ function createLegacyClient(opts) {
       setVisibility: (id, body) => put(`/api/peers/suppliers/${id}/visibility`, body, o)
     },
     blog: {
-      list: (params) => {
-        const qs = new URLSearchParams();
-        if (params?.period) qs.set("period", params.period);
-        if (params?.page != null) qs.set("page", String(params.page));
-        if (params?.perPage != null) qs.set("perPage", String(params.perPage));
-        const suffix = qs.toString() ? `?${qs.toString()}` : "";
-        return get(`/api/blog${suffix}`, o);
-      },
+      list: (params) => listBlog(params, o),
       get: (slug) => get(`/api/blog/${segment(slug)}`, o)
     },
     // manager.* requires a shop token (haszno_…). In legacy mode these endpoints

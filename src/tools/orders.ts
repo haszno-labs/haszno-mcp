@@ -139,7 +139,7 @@ export function registerOrdersTools(server: McpServer, client: HasznoClient): vo
           .literal(true)
           .describe('Must be true. Prevents accidental execution of this write operation.'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async ({ id, confirm: _confirm }) => {
       const updated = await client.orders.ship(id)

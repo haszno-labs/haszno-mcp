@@ -15,7 +15,21 @@ export function parseToolGroups(value: string | undefined): string[] | undefined
   return groups.length && !groups.includes('') ? [...new Set(groups)] : undefined
 }
 
-const inGroup = (tool: string, group: string) => tool === `haszno_${group}` || tool.startsWith(`haszno_${group}_`)
+/**
+ * HASZNO_TOOLS=core: the tools of a daily routine (overview, products, prices, orders). With a shop token everything
+ * else stays reachable through haszno_api_*. Can be combined: HASZNO_TOOLS=core,booking.
+ */
+export const CORE_TOOLS: readonly string[] = [
+  'haszno_today', 'haszno_stores_overview', 'haszno_store_diagnose', 'haszno_list_approvals', 'haszno_daily_report',
+  'haszno_api_list', 'haszno_api_describe', 'haszno_api_read', 'haszno_api_call', 'haszno_api_call_status',
+  'haszno_products_list', 'haszno_products_update', 'haszno_products_set_listing',
+  'haszno_proposals_list', 'haszno_proposals_market', 'haszno_proposals_propose', 'haszno_market_prices',
+  'haszno_orders_list', 'haszno_orders_get', 'haszno_orders_ship',
+  'haszno_connections_list', 'haszno_modules_manifest',
+]
+
+const inGroup = (tool: string, group: string) =>
+  group === 'core' ? CORE_TOOLS.includes(tool) : tool === `haszno_${group}` || tool.startsWith(`haszno_${group}_`)
 
 /**
  * Parses HASZNO_READ_ONLY.
@@ -83,7 +97,6 @@ export const SHOP_TOKEN_UNSUPPORTED: readonly string[] = [
   'haszno_catalogue_search', 'haszno_import_list_list', 'haszno_import_list_add', 'haszno_import_list_push',
   'haszno_connections_list',
   'haszno_peers_invite_create', 'haszno_peers_invite_list', 'haszno_peers_invite_accept',
-  'haszno_blog_latest',
   'haszno_products_update', 'haszno_products_set_listing', 'haszno_products_apply_prices', 'haszno_products_ai_description',
   'haszno_proposals_approve', 'haszno_proposals_reject', 'haszno_proposals_rollback',
   'haszno_rules_list_templates', 'haszno_rules_list', 'haszno_rules_list_runs', 'haszno_rules_create',

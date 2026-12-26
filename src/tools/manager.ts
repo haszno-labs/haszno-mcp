@@ -116,7 +116,8 @@ export function registerManagerTools(server: McpServer, client: HasznoClient): v
       description:
         'Visszaadja a bolt napi piaci jelentését. ' +
         'Ha `day` nincs megadva (vagy "latest"), a legutóbbi elérhető nap jelentése jön. ' +
-        'Ha a listát kéred (list: true), az utolsó 30 nap összefoglalóit adja vissza. ' +
+        'Ha a listát kéred (list: true), a legutóbbi napok összefoglalóit adja vissza, a legújabbal kezdve. ' +
+        'Ha ilyenkor truncated: true jön, a `total` napból csak a legfrissebbek látszanak; egy régebbi napot a `day` mezővel kérj le. ' +
         'A jelentés tartalmaz rendszerből generált elemeket (árváltozások, trendelők, ' +
         'készlethiányok, top eladások, lehetőségek) és agent által beküldött kutatási ' +
         'eredményeket. ' +
@@ -139,7 +140,7 @@ export function registerManagerTools(server: McpServer, client: HasznoClient): v
           .boolean()
           .optional()
           .describe(
-            'true → az utolsó 30 nap rövid összefoglalóit adja vissza (DailyReportSummary[]); ' +
+            'true → a legutóbbi napok rövid összefoglalóit adja vissza (általában 20 nap, DailyReportSummary[]); ' +
             'false/üresen = teljes napi jelentés.',
           ),
       },
@@ -148,7 +149,7 @@ export function registerManagerTools(server: McpServer, client: HasznoClient): v
     async (args) => {
       if (args.list) {
         const reports = await client.manager.listReports()
-        return { content: [{ type: 'text' as const, text: JSON.stringify({ reports }) }] }
+        return { content: [{ type: 'text' as const, text: JSON.stringify({ reports, ...(reports.truncated && { truncated: true, total: reports.total }) }) }] }
       }
 
       const day = args.day ?? 'latest'

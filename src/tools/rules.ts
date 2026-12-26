@@ -41,7 +41,7 @@ async function wrap<T>(fn: () => Promise<T>): Promise<TextResult> {
 
 const conditionSchema = z.object({
   field: z.string().describe(
-    'Product field to test. Known values: "stock", "marginPct", "recommendedChange", "priceGross".',
+    'Product field to test. Known values: "stock", "marginPct", "recommendedChange", "priceGross"; with trigger "watch" only "stock" (lte) and "orderCount" (gte, with windowHours).',
   ),
   op: z.enum(['lt', 'lte', 'gt', 'gte', 'eq', 'neq', 'changed']).describe(
     'Comparison operator: lt/lte/gt/gte compare numbers; eq/neq compare equality; changed detects any change.',
@@ -49,16 +49,34 @@ const conditionSchema = z.object({
   value: z.union([z.number(), z.string(), z.null()]).optional().describe(
     'Threshold value. Omit or null for the "changed" operator.',
   ),
+  windowHours: z.number().int().optional().describe('orderCount only: count the orders of the last this many hours, e.g. 24.'),
 })
 
-const actionSchema = z.object({
-  type: z.string().describe(
-    'Action type. Known values: "unlist" (remove from shop), "propose_price" (create price proposal), "notify" (log a warning).',
-  ),
-  params: z.record(z.string(), z.unknown()).optional().describe(
-    'Action-specific parameters. For propose_price: {strategy, maxChangePct, tiers?}. For notify: {text}.',
-  ),
-})
+const actionSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('propose_price').describe('Create a price proposal for the owner.'),
+    params: z.object({
+      strategy: z.enum(['quote', 'floor', 'markup_tiers', 'raise_pct']).optional().describe(
+        'quote (default) = recommended price; floor = minimum-profit price; markup_tiers = cost × multiplier by tiers; ' +
+          'raise_pct = raise the present price by pct, only with trigger "watch".',
+      ),
+      pct: z.number().optional().describe('raise_pct only: percent to raise by.'),
+      maxChangePct: z.number().min(0).nullable().optional().describe('Largest change in percent. null = no limit.'),
+      tiers: z.array(z.object({
+        maxCost: z.number().positive().nullable().describe('Net cost up to this (HUF); null = everything above.'),
+        multiplier: z.number().positive(),
+      })).optional().describe('markup_tiers only: at least one tier.'),
+    }).optional(),
+  }),
+  z.object({ type: z.literal('unlist').describe('Take the product off sale.') }),
+  z.object({ type: z.literal('list').describe('Put the product on sale.') }),
+  z.object({
+    type: z.literal('notify').describe('Log a warning.'),
+    params: z.object({ text: z.string().min(1).describe('May contain {name}, {sku} and {margin}.') }),
+  }),
+])
+
+const TRIGGERS = ['feed_import', 'market_price', 'manual', 'watch'] as const
 
 // ---- registration ----
 
@@ -162,7 +180,7 @@ export function registerRulesTools(server: McpServer, client: HasznoClient): voi
         'trigger/conditions/actions from that template — override any fields you want. ' +
         'Without a template, provide trigger, conditions (optional), and at least one action. ' +
         'trigger values: "feed_import" (runs after every feed import), "market_price" (runs after market-price refresh), ' +
-        '"manual" (only runs when explicitly triggered). ' +
+        '"manual" (only runs when explicitly triggered), "watch" (raises the price while orders are many or stock is low). ' +
         'enabled defaults to true; set false to create the rule paused. ' +
         'Returns the created rule with its id. ' +
         'confirm must be true.',
@@ -170,19 +188,20 @@ export function registerRulesTools(server: McpServer, client: HasznoClient): voi
         confirm: z.literal(true).describe('Must be true to execute this write operation.'),
         name: z.string().min(1).max(120).describe('Human-readable rule name (1–120 chars).'),
         enabled: z.boolean().optional().describe('Whether the rule runs automatically. Defaults to true.'),
-        trigger: z.string().describe(
-          'Event that fires this rule: "feed_import", "market_price", "manual", or any custom string.',
+        trigger: z.enum(TRIGGERS).describe(
+          'Event that fires this rule. "watch" = checked all the time, for raising the price on demand (propose_price with raise_pct).',
         ),
         conditions: z.array(conditionSchema).optional().describe(
           'Conditions that must ALL match for a product to be acted on. Empty or omitted means all products.',
         ),
-        actions: z.array(actionSchema).describe(
+        actions: z.array(actionSchema).min(1).describe(
           'Actions to perform on matching products. At least one required.',
         ),
         template: z.string().nullable().optional().describe(
           'Template key this rule was based on (informational; use haszno_rules_list_templates to list keys).',
         ),
       },
+      annotations: { readOnlyHint: false, destructiveHint: false },
     },
     ({ confirm: _c, name, enabled, trigger, conditions, actions, template }) =>
       wrap(() => client.rules.create({ name, enabled, trigger, conditions, actions, template })),
@@ -206,10 +225,11 @@ export function registerRulesTools(server: McpServer, client: HasznoClient): voi
         id: z.number().int().describe('Rule id (from haszno_rules_list).'),
         name: z.string().min(1).max(120).optional().describe('New name (1–120 chars). Omit to keep current.'),
         enabled: z.boolean().optional().describe('true = active, false = paused. Omit to keep current.'),
-        trigger: z.string().optional().describe('New trigger event. Omit to keep current.'),
+        trigger: z.enum(TRIGGERS).optional().describe('New trigger event. Omit to keep current.'),
         conditions: z.array(conditionSchema).optional().describe('Replace all conditions. Omit to keep current.'),
-        actions: z.array(actionSchema).optional().describe('Replace all actions. Omit to keep current.'),
+        actions: z.array(actionSchema).min(1).optional().describe('Replace all actions. Omit to keep current.'),
       },
+      annotations: { readOnlyHint: false, destructiveHint: true },
     },
     ({ confirm: _c, id, name, enabled, trigger, conditions, actions }) =>
       wrap(() => client.rules.update(id, { name, enabled, trigger, conditions, actions })),
@@ -232,7 +252,7 @@ export function registerRulesTools(server: McpServer, client: HasznoClient): voi
         confirm: z.literal(true).describe('Must be true to execute this destructive operation.'),
         id: z.number().int().describe('Rule id to delete permanently (from haszno_rules_list).'),
       },
-      annotations: { destructiveHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true },
     },
     ({ confirm: _c, id }) => wrap(() => client.rules.delete(id)),
   )
@@ -256,6 +276,7 @@ export function registerRulesTools(server: McpServer, client: HasznoClient): voi
         confirm: z.literal(true).describe('Must be true to execute this write operation.'),
         id: z.number().int().describe('Rule id to run (from haszno_rules_list).'),
       },
+      annotations: { readOnlyHint: false, destructiveHint: true },
     },
     ({ confirm: _c, id }) => wrap(() => client.rules.run(id)),
   )
@@ -275,6 +296,7 @@ export function registerRulesTools(server: McpServer, client: HasznoClient): voi
       inputSchema: {
         confirm: z.literal(true).describe('Must be true to execute this write operation.'),
       },
+      annotations: { readOnlyHint: false, destructiveHint: true },
     },
     ({ confirm: _c }) => wrap(() => client.rules.runAll()),
   )
@@ -290,16 +312,17 @@ export function registerRulesTools(server: McpServer, client: HasznoClient): voi
         'Fire all ENABLED rules that listen to a specific trigger event, optionally scoped to a subset of product ids. ' +
         'Returns aggregate {applied, skipped, errors} counts. ' +
         'Trigger values: "feed_import" (simulate a feed-import event), "market_price" (simulate a market-price refresh), ' +
-        '"manual", or any custom trigger string. ' +
+        '"manual" or "watch". ' +
         'Use to replay an event, test trigger-based rules, or selectively apply automation to specific products. ' +
         'confirm must be true.',
       inputSchema: {
         confirm: z.literal(true).describe('Must be true to execute this write operation.'),
-        trigger: z.string().describe('Trigger event name, e.g. "feed_import", "market_price", "manual".'),
+        trigger: z.enum(TRIGGERS).describe('Trigger event name.'),
         product_ids: z.array(z.number().int()).optional().describe(
           'Restrict execution to these product ids. Omit to run on all eligible products.',
         ),
       },
+      annotations: { readOnlyHint: false, destructiveHint: true },
     },
     ({ confirm: _c, trigger, product_ids }) =>
       wrap(() => client.rules.trigger({ trigger, productIds: product_ids })),
@@ -335,6 +358,7 @@ export function registerRulesTools(server: McpServer, client: HasznoClient): voi
             'Example: "2024-05-10T14:32:00.000Z".',
         ),
       },
+      annotations: { readOnlyHint: false, destructiveHint: true },
     },
     ({ confirm: _c, ids, rule_id, at }) =>
       wrap(() => client.rules.undoUnlists({ ids, ruleId: rule_id, at })),
@@ -358,7 +382,7 @@ export function registerRulesTools(server: McpServer, client: HasznoClient): voi
         confirm: z.literal(true).describe('Must be true to execute this write operation.'),
         paused: z.boolean().describe('true = pause all automations and block approvals; false = resume.'),
       },
-      annotations: { idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     ({ confirm: _c, paused }) => wrap(() => client.automation.set({ paused })),
   )

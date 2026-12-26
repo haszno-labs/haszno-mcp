@@ -35,7 +35,7 @@ const files = z.array(z.union([
 const message = z.string().trim().min(3).max(500)
 
 const readOnly = { readOnlyHint: true, openWorldHint: true }
-const write = { readOnlyHint: false, idempotentHint: false, openWorldHint: true }
+const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
 const checkBeforeRetry = 'Időtúllépés után ellenőrizd a módosítás állapotát a haszno_repo_list_changes eszközzel, mielőtt újrapróbálod.'
 const description = (text: string) => `${text} ${REPO_MERGE_POLICY}`
 const json = (value: unknown) => ({

@@ -22,6 +22,29 @@ A [Glama-adatlapon](https://glama.ai/mcp/servers/haszno-labs/haszno-mcp) megnéz
 
 ---
 
+## Hosztolt vagy helyi?
+
+Mindkettő ugyanazt a Haszno-fiókot éri el, ugyanazokkal a jogokkal. Csak az egyiket kösd be: sok eszköz neve ugyanaz.
+
+**Hosztolt: `https://haszno.com/api/mcp`. A legtöbb embernek ez a jó választás.** Nem kell telepíteni és frissíteni, kulcs másolása
+helyett a böngészőben lépsz be, és ebben van a legtöbb eszköz. Működik a Claude Code-ban, a webes Claude-ban és más kliensben is,
+amely URL-hez csatlakozik:
+
+```bash
+claude mcp add --transport http haszno https://haszno.com/api/mcp   # utána a Claude Code-ban: /mcp, és belépés
+```
+
+**Helyi: ez a csomag.** Akkor válaszd, ha
+
+- a kliensed csak helyi (stdio) szervert tud indítani, vagy nem tud böngészőben beléptetni;
+- az ügynök a gépeden lévő fájlokkal dolgozik: útvonallal megadott fotó és önéletrajz, beszállítói feed, letöltött önéletrajz;
+- te akarod megszabni, melyik eszköz létezzen (`HASZNO_TOOLS`, `HASZNO_READ_ONLY`);
+- hagyományos kulcsot vagy másik Haszno-címet (`HASZNO_API_URL`) használsz.
+
+Internet nélkül ez sem működik: ugyanazt az API-t hívja.
+
+---
+
 ## Claude Desktop
 
 Töltsd le a `haszno-<verzió>.mcpb` fájlt a [legújabb kiadásból](https://github.com/haszno-labs/haszno-mcp/releases/latest), nyisd
@@ -68,6 +91,30 @@ claude mcp add haszno -e HASZNO_API_TOKEN=haszno_xxxx -- npx -y @haszno/mcp
 ```
 
 Klónozni és buildelni nem kell.
+
+Ha a csapattal a projekt `.mcp.json` fájljában osztod meg, a változó nevét írd bele, ne a tokent, mert ez a fájl általában bekerül a
+repóba. A `HASZNO_API_TOKEN` értékét mindenki a saját környezetében állítja be, a Claude Code indítása előtt:
+
+```json
+{
+  "mcpServers": {
+    "haszno": {
+      "command": "npx",
+      "args": ["-y", "@haszno/mcp"],
+      "env": { "HASZNO_API_TOKEN": "${HASZNO_API_TOKEN}" }
+    }
+  }
+}
+```
+
+Codex CLI-hez a `~/.codex/config.toml` fájlba:
+
+```toml
+[mcp_servers.haszno]
+command = "npx"
+args = ["-y", "@haszno/mcp"]
+env = { HASZNO_API_TOKEN = "haszno_xxxxxxxxxxxxxxxxxxxx" }
+```
 
 ---
 
@@ -141,7 +188,8 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 - Az olvasó (GET) kéréseket hálózati hiba, időtúllépés, 5xx vagy 429 esetén legfeljebb háromszor próbáljuk.
 - Az író kéréseket (POST, PUT, PATCH, DELETE) csak 429 után ismételjük meg, mert azt a szerver elutasította. A rövid (legfeljebb 10 másodperces) `Retry-After` értéket betartjuk.
 - Ha egy írás hálózati hibával, időtúllépéssel vagy 5xx-szel végződik, az eredménye **bizonytalan**: ezt a hibaüzenet is jelzi. Ismétlés előtt ellenőrizd egy olvasó eszközzel, különben duplikált hirdetés, ajánlat vagy üzenet jöhet létre.
-- Ha az API dokumentációs linket ad, a sikertelen eszközválasz végén megjelenik: `Docs: <url>`.
+- Ha az API dokumentációs linket ad, a sikertelen eszközválaszban megjelenik: `Docs: <url>`.
+- 401, 403, 429 vagy időtúllépés után a válasz vége `Next step: …`: mit tehet az ügynök vagy a bolt tulajdonosa, és van-e értelme újrapróbálni.
 
 ---
 
@@ -152,12 +200,14 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 | `HASZNO_API_URL` | A Haszno-példány alap URL-je (alapértelmezett: `https://haszno.com`) |
 | `HASZNO_API_TOKEN` | Bolt-token (ajánlott; `haszno_` előtagú tokenekhez) |
 | `HASZNO_API_KEY` | API kulcs — bolt-token vagy hagyományos kulcs |
-| `HASZNO_TOOLS` | Csak a megadott eszközcsoportok betöltése, például `products,orders,shop_job` (alapból minden eszköz) |
+| `HASZNO_TOOLS` | Csak a megadott eszközök betöltése: `core`, vagy csoportok, például `products,orders,shop_job` (alapból minden eszköz) |
 | `HASZNO_READ_ONLY` | `1`, `true`, `yes` vagy `on` értékre állítva csak az olvasó eszközöket regisztrálja (alapból ki) |
 
-A csoport az eszköznév `haszno_` utáni része. Összesen 184 eszköz van (bolt-tokennel 136), ezért a szűrő kontextust takarít meg
-azoknál az ügynököknél, amelyek induláskor minden eszközt betöltenek. A `haszno_account_whoami`, a
-`haszno_account_doctor` és a `haszno_capabilities` mindig megmarad. A szűrő nem jogosultság: az írás ellen csak olvasó
+Összesen 186 eszköz van (bolt-tokennel 148). Annál az ügynöknél, amelyik induláskor mindet betölti, a bolt-tokenes lista nagyjából
+37 000 token. A `HASZNO_TOOLS=core` ezt 23 eszközre és nagyjából 6000 tokenre csökkenti: áttekintés, termékek, árak, rendelések és
+a `haszno_api_*` eszközök, amelyekkel a többi is elérhető. A csoport az eszköznév `haszno_` utáni része, és a kettő együtt is
+megadható: `core,booking`. A `haszno_account_whoami`, a `haszno_account_doctor`, a `haszno_capabilities` és a `haszno_docs_*`
+mindig megmarad. A szűrő nem jogosultság: az írás ellen csak olvasó
 tokent használj.
 
 A `HASZNO_READ_ONLY=1` csak **ennek az MCP-kiszolgálónak** az írásra alkalmas eszközeit rejti el — az ügynök nem látja
@@ -186,6 +236,20 @@ Mindkettő csak olvas, és hitelesítés nélkül is működik: a nyilvános old
 - `haszno_account_list_suppliers` — saját beszállítók listája
 - `haszno_account_configure` — API hitelesítés mentése (`https://haszno.com` vagy loopback URL); új origin esetén a régi adatok törlődnek
 
+### Boltjaid áttekintése *(csak bolt-tokennel)*
+- `haszno_today` — legfeljebb 5 teendő, a legsürgősebb elöl
+- `haszno_stores_overview` — minden bekötött bolt rendelései, bevétele, Google-helyezései és szinkronja (`period`: 7, 30, 90 vagy 365 nap)
+- `haszno_store_diagnose` — miért változott egy bolt eladása vagy forgalma: a tények, és az is, amit nem sikerült ellenőrizni
+- `haszno_list_approvals` — mi vár a tulajdonos döntésére; csak olvas, dönteni a Haszno appban lehet
+
+### Bármely más API-útvonal (`haszno_api_*`) *(csak bolt-tokennel)*
+- `haszno_api_list` / `haszno_api_describe` — útvonal és a bemenetei megkeresése
+- `haszno_api_read` — GET útvonalak olvasása, egyszerre legfeljebb 10. Semmit nem módosít, ezért engedheted, hogy az ügynök kérdés nélkül hívja
+- `haszno_api_call` — minden más hívás. A nagy hatásúak a bolt tulajdonosának jóváhagyására várnak
+- `haszno_api_call_status` — mi lett egy jóváhagyásra váró hívással
+
+Ez a kilenc eszköz a hosztolt szerveren fut a te tokeneddel, ezért ott ugyanazok a szabályok érvényesek rá: hatókör, területek, jóváhagyás, méretkorlát.
+
 ### Modulok (`haszno_modules_*`)
 
 A Haszno app menüje a bekapcsolt modulokat követi: amit az agent bekapcsol, annak a menüje azonnal megjelenik.
@@ -213,9 +277,9 @@ A Haszno app menüje a bekapcsolt modulokat követi: amit az agent bekapcsol, an
 - `haszno_products_ai_description` — AI termékleírás *(csak hagyományos kulccsal)*
 
 ### Árajánlatok (`haszno_proposals_*`)
-- `haszno_proposals_list` — javaslatok listája / lapozás
+- `haszno_proposals_list` — javaslatok listája / lapozás; `status` nélkül a függőben lévők
 - `haszno_proposals_market` — javaslat + piaci kontextus
-- `haszno_proposals_approve` — javaslatok jóváhagyása *(csak hagyományos kulccsal)*
+- `haszno_proposals_approve` — javaslatok jóváhagyása `ids` alapján, vagy mind az `approveAll: true` mezővel *(csak hagyományos kulccsal)*
 - `haszno_proposals_reject` — javaslatok elutasítása *(csak hagyományos kulccsal)*
 - `haszno_proposals_rollback` — köteg visszavonása *(csak hagyományos kulccsal)*
 - `haszno_proposals_propose` — új árjavaslat beküldése *(bolt-token + write hatókör)*

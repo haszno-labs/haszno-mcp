@@ -102,7 +102,7 @@ export function registerProductsTools(server: McpServer, client: HasznoClient): 
         ),
         confirm: z.literal(true).describe('Must be exactly true (safety gate).'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async ({ id, marketMinGross, marketShop, priceGross }) => {
       try {
@@ -131,7 +131,7 @@ export function registerProductsTools(server: McpServer, client: HasznoClient): 
         listed: z.boolean().describe('true = visible in the webshop; false = hidden.'),
         confirm: z.literal(true).describe('Must be exactly true (safety gate).'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async ({ id, listed }) => {
       try {
@@ -158,7 +158,7 @@ export function registerProductsTools(server: McpServer, client: HasznoClient): 
         ),
         confirm: z.literal(true).describe('Must be exactly true (safety gate).'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
     async ({ ids }) => {
       try {

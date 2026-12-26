@@ -58,14 +58,14 @@ const TOOLS: Array<{ name: string; title: string; path: string; cost: number; de
     description: 'Keywords a competitor appears for but the domain does not.',
   },
   {
-    name: 'site_audit', title: 'Latest SEO audit', path: '/on-page/audit/live', cost: 2, input: { domain, limit },
+    name: 'site_audit', title: 'Latest SEO audit', path: '/on-page/audit/live', cost: 1, input: { domain, limit },
     description: 'Latest finished SEO audit of a webshop already checked by Haszno: score, issues and affected pages. Does not start a new audit.',
   },
   {
     name: 'shops_by_technology', title: 'Webshops by technology', path: '/domain/by-technology/search', cost: 2,
     input: {
       technology: z.string().trim().min(2).max(60).describe('Platform or tool, e.g. "WooCommerce", "Shoprenter".'),
-      limit, offset: z.number().int().min(0).max(999_999).optional().describe('Skip this many results for paging.'), country,
+      limit, offset: z.number().int().min(0).max(2_000).optional().describe('Skip this many results for paging.'), country,
     },
     description: 'Webshops that use a given platform or tool.',
   },

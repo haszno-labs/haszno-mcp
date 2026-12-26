@@ -165,16 +165,16 @@ describe('registerProposalsTools()', () => {
   // ── haszno_proposals_list ─────────────────────────────────────────────────
 
   describe('haszno_proposals_list', () => {
-    it('calls client.proposals.list() without params when no status given', async () => {
+    it('calls client.proposals.list() without a status when none is given', async () => {
       const handler = server.tools.get('haszno_proposals_list')!.handler
       await handler({ limit: 25, offset: 0 })
-      expect(client.proposals.list).toHaveBeenCalledWith(undefined)
+      expect(client.proposals.list).toHaveBeenCalledWith({ limit: 25, offset: 0 })
     })
 
     it('calls client.proposals.list({ status }) when status is provided', async () => {
       const handler = server.tools.get('haszno_proposals_list')!.handler
       await handler({ status: 'pending', limit: 25, offset: 0 })
-      expect(client.proposals.list).toHaveBeenCalledWith({ status: 'pending' })
+      expect(client.proposals.list).toHaveBeenCalledWith({ status: 'pending', limit: 25, offset: 0 })
     })
 
     it('returns proposals with computed diffGross', async () => {
@@ -291,15 +291,15 @@ describe('registerProposalsTools()', () => {
       expect(client.proposals.approve).toHaveBeenCalledWith({ ids: [1, 2] })
     })
 
-    it('calls client.proposals.approve without ids for batch-approve', async () => {
+    it('calls client.proposals.approve with approveAll for batch-approve', async () => {
       const handler = server.tools.get('haszno_proposals_approve')!.handler
-      await handler({ confirm: true })
-      expect(client.proposals.approve).toHaveBeenCalledWith(undefined)
+      await handler({ approveAll: true, confirm: true })
+      expect(client.proposals.approve).toHaveBeenCalledWith({ approveAll: true, confirm: true })
     })
 
     it('returns batchId and applied count on success', async () => {
       const handler = server.tools.get('haszno_proposals_approve')!.handler
-      const result = await handler({ confirm: true })
+      const result = await handler({ approveAll: true, confirm: true })
       const data = parseResult(result)
       expect(data.batchId).toBe('b-abc123')
       expect(data.applied).toBe(1)
@@ -311,7 +311,7 @@ describe('registerProposalsTools()', () => {
         new HasznoApiError(403, 'Forbidden'),
       )
       const handler = server.tools.get('haszno_proposals_approve')!.handler
-      const result = await handler({ confirm: true })
+      const result = await handler({ approveAll: true, confirm: true })
       expect(result.isError).toBe(true)
       expect(result.content[0].text).toContain('403')
     })

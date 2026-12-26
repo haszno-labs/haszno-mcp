@@ -225,7 +225,7 @@ WRITE OPERATION — requires confirm: true.`,
       },
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: true,
       },
     },
@@ -316,7 +316,7 @@ useful for verifying the feeds are populated after a supplier import.`,
       } catch (err) {
         // The links are secrets: the server shows them to the signed-in owner in the web app, not to every key.
         if (err instanceof HasznoApiError && (err.status === 401 || err.status === 403)) {
-          return reply({ available: false, open: 'https://haszno.com/app/feedek', note: 'The feed links are shown only in the web app. Ask the owner to open this page and copy them into the partner dashboard.' })
+          return reply({ available: false, open: 'https://haszno.com/app/feedek', note: 'A shop token does not get the feed links here. Ask the owner to open this page and copy them into the partner dashboard.' })
         }
         return { ...reply({ error: (err as Error).message }), isError: true }
       }

@@ -21,7 +21,7 @@
  *   - A Retry-After of at most 10 s replaces the back-off delay.
  */
 import { HasznoApiError, docsUrl } from './error.js'
-import { currentToolName } from './tool-context.js'
+import { currentToolName, recordFailure } from './tool-context.js'
 import { USER_AGENT } from '../version.js'
 
 /** Prefix that server-issued shop API tokens always carry. */
@@ -36,6 +36,8 @@ export interface HttpOptions {
   baseUrl?: string
   apiKey?: string
   basicAuth?: string
+  /** Where apiKey came from, named in the error when it cannot be sent. Default: HASZNO_API_TOKEN. */
+  keySource?: string
   /** fetch implementation; defaults to global fetch */
   fetch?: typeof fetch
   /** initial retry delay ms (doubles each attempt) */
@@ -98,6 +100,13 @@ export async function readCapped(response: Response, maxBytes = MAX_BINARY_BYTES
   return Buffer.concat(chunks)
 }
 
+/** What is wrong with a credential, without quoting it; fetch would print it in its own error. */
+export function credentialProblem(key: string | undefined, source = 'HASZNO_API_TOKEN'): string | undefined {
+  return key === undefined || /^[\t\x20-\x7e\x80-\xff]*$/.test(key)
+    ? undefined
+    : `The API key has a line break or another character that cannot be sent, so nothing was sent. Copy it again on one line into ${source}.`
+}
+
 function buildAuthHeader(opts: HttpOptions): Record<string, string> {
   // Priority: explicit opts.apiKey > HASZNO_API_TOKEN (new, preferred for shop tokens) >
   //           HASZNO_API_KEY > ARFUTAR_API_KEY (legacy).
@@ -111,6 +120,8 @@ function buildAuthHeader(opts: HttpOptions): Record<string, string> {
        process.env['ARFUTAR_API_KEY'])
 
   if (key) {
+    const problem = credentialProblem(key, opts.keySource)
+    if (problem) throw new Error(problem)
     // Shop API token → Bearer; any other key → x-api-key (legacy behaviour unchanged).
     if (isShopToken(key)) return { Authorization: `Bearer ${key}` }
     return { 'x-api-key': key }
@@ -141,7 +152,9 @@ function isRead(method: string): boolean {
 
 /** The error of a write whose answer never arrived. */
 export function lostWriteError(cause: unknown): Error {
-  return new Error(`Network error: ${String(cause)} — ${UNCERTAIN_WRITE}`)
+  const message = `Network error: ${String(cause)} — ${UNCERTAIN_WRITE}`
+  recordFailure({ message, write: true })
+  return new Error(message)
 }
 
 /** Builds the error of a >= 400 answer from the API error envelope. */
@@ -177,6 +190,8 @@ export async function request<T>(
   path: string,
   body: unknown,
   opts: HttpOptions,
+  // read: a POST that changes nothing, so it is retried like a GET.
+  { read = isRead(method), accept = 'application/json' }: { read?: boolean; accept?: string } = {},
 ): Promise<T> {
   const url = `${resolveBaseUrl(opts)}${path}`
   // Before the attempts: a refused URL is not a lost write.
@@ -189,13 +204,12 @@ export async function request<T>(
   const toolName = currentToolName()
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    'Accept': 'application/json',
+    'Accept': accept,
     'User-Agent': USER_AGENT,
     ...buildAuthHeader(opts),
     ...(toolName ? { 'X-Haszno-Tool': toolName } : {}),
   }
 
-  const read = isRead(method)
   let lastError: unknown
   let retryAfter: number | undefined
   for (let attempt = 0; attempt < maxRetries; attempt++) {
@@ -234,7 +248,7 @@ export async function request<T>(
       continue
     }
 
-    if (!response.ok) throw apiError(method, response, text)
+    if (!response.ok) throw apiError(read ? 'GET' : method, response, text)
 
     // 204 or empty body
     if (!text) return undefined as unknown as T
@@ -246,7 +260,9 @@ export async function request<T>(
     }
   }
 
-  throw new Error(`Network error after ${maxRetries} attempts: ${String(lastError)}`)
+  const message = `Network error after ${maxRetries} attempts: ${String(lastError)}`
+  recordFailure({ message })
+  throw new Error(message)
 }
 
 export function get<T>(path: string, opts: HttpOptions): Promise<T> {
@@ -285,11 +301,13 @@ export async function sendBinary<T>(
   if (bytes.length > MAX_BINARY_BYTES) throw new Error(`The file is larger than ${MAX_BINARY_BYTES} bytes`)
   const url = `${resolveBaseUrl(opts)}${path}`
   assertSafeUrl(url, opts.fetch)
+  // Before the try: a refused key means that nothing was sent.
+  const headers = { ...binaryHeaders(opts), 'Content-Type': mimeType, ...extraHeaders }
   let response: Response
   try {
     response = await safeFetch(url, {
       method,
-      headers: { ...binaryHeaders(opts), 'Content-Type': mimeType, ...extraHeaders },
+      headers,
       body: bytes,
       signal: AbortSignal.timeout(opts.timeoutMs ?? BINARY_TIMEOUT_MS),
     }, opts.fetch)

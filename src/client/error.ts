@@ -1,4 +1,4 @@
-import { recordApiDocs } from './tool-context.js'
+import { recordFailure } from './tool-context.js'
 
 /** Accepts only links to the Haszno documentation site; anything else is ignored. */
 export function docsUrl(value: unknown): string | undefined {
@@ -34,6 +34,6 @@ export class HasznoApiError extends Error {
     this.code = code
     this.requestId = requestId
     this.docs = docsUrl(docs)
-    recordApiDocs(this.docs)
+    recordFailure({ status, code, message }, this.docs)
   }
 }
