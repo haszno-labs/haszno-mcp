@@ -190,7 +190,19 @@ export interface WhoAmI {
   tokenScope: string | null
 }
 
-export type ProposalList = Proposal[] & { total?: number }
+export interface ProposalQuery {
+  status?: ProposalStatus
+  /** The three below count only for a decided status with a shop token, where the API gives 20 rows a request. */
+  productId?: number
+  limit?: number
+  offset?: number
+}
+
+/** Without `page` these are all the proposals; with it, the asked page of them. */
+export type ProposalList = Proposal[] & { page?: { hasMore: boolean; total?: number; note?: string } }
+
+/** `truncated` and `total` are set when the hosted server cut the list. */
+export type ReportList = DailyReportSummary[] & { truncated?: true; total?: number }
 
 export interface HasznoClient {
   health: {
@@ -270,8 +282,7 @@ export interface HasznoClient {
   }
 
   proposals: {
-    /** `total` is set only when fewer rows were given than there are. */
-    list(params?: { status?: ProposalStatus }): Promise<ProposalList>
+    list(params?: ProposalQuery): Promise<ProposalList>
     /** Everything pending needs approveAll and confirm; an empty body is refused. */
     approve(body?: { ids?: number[]; approveAll?: true; confirm?: true }): Promise<ApproveResult>
     reject(body: { ids: number[] }): Promise<{ rejected: number }>
@@ -346,7 +357,7 @@ export interface HasznoClient {
   }
 
   manager: {
-    listReports(): Promise<DailyReportSummary[]>
+    listReports(): Promise<ReportList>
     getReport(day: 'latest' | string): Promise<DailyReport | null>
     getResearchBrief(): Promise<ResearchBrief>
     postFindings(day: string, body: FindingsInput): Promise<DailyReport>
@@ -480,6 +491,35 @@ function segment(value: string): string {
   return encodeURIComponent(value)
 }
 
+const RELAY_ROWS = 20
+const MAX_PRODUCT_SCAN = 400
+
+/** One page of decided proposals, newest first, read through the hosted server. The API gives no total there. */
+async function listDecided({ status, productId, limit = 25, offset = 0 }: ProposalQuery, opts: HttpOptions): Promise<ProposalList> {
+  // The API cannot filter by product: those are looked up from the start, and `offset` counts the matches.
+  const skip = productId === undefined ? 0 : offset
+  const found: Proposal[] = []
+  let position = productId === undefined ? offset : 0
+  let end = false
+  while (!end && found.length <= skip + limit && (productId === undefined || position < MAX_PRODUCT_SCAN)) {
+    const { data, truncated } = await readThroughHosted<Proposal[]>(
+      '/api/proposals', { status: status!, limit: String(RELAY_ROWS), offset: String(position) }, opts)
+    if (!Array.isArray(data)) throw new Error('The hosted server gave no list of proposals.')
+    found.push(...data.filter((row) => productId === undefined || row.productId === productId))
+    position += data.length
+    // Cut by size: the rest of this page comes with the next request.
+    end = data.length === 0 || (!truncated && data.length < RELAY_ROWS)
+  }
+  const rows: ProposalList = found.slice(skip, skip + limit)
+  rows.page = {
+    hasMore: found.length > skip + limit,
+    // Past the end nothing tells how many there are.
+    ...(end && (productId !== undefined || offset === 0 || found.length > 0) && { total: productId === undefined ? offset + found.length : found.length }),
+    ...(!end && productId !== undefined && found.length <= skip + limit && { note: `Only the newest ${position} proposals with this status were searched for the product; older ones are on https://haszno.com/app/jovahagyas.` }),
+  }
+  return rows
+}
+
 /** Public route: works with every credential. */
 function listBlog(params: Parameters<HasznoClient['blog']['list']>[0], opts: HttpOptions): ReturnType<HasznoClient['blog']['list']> {
   const qs = new URLSearchParams()
@@ -580,11 +620,8 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
 
     proposals: {
       // /api/agent/proposals knows only the pending ones and ignores a status: the others come from /api/proposals.
-      list: async (params?: { status?: ProposalStatus }) => {
-        if (!params?.status || params.status === 'pending') return get<ProposalList>('/api/agent/proposals', o)
-        const { data, truncated, total } = await readThroughHosted<ProposalList>('/api/proposals', { status: params.status }, o)
-        return truncated ? Object.assign(data, { total: total ?? data.length + 1 }) : data
-      },
+      list: async (params = {}) =>
+        !params.status || params.status === 'pending' ? get<ProposalList>('/api/agent/proposals', o) : listDecided(params, o),
       // approve/reject/rollback are human-only — blocked for agent tokens
       approve: notSupported('proposals.approve'),
       reject: notSupported('proposals.reject'),
@@ -639,7 +676,10 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
 
     manager: {
       // The REST route refuses a shop token.
-      listReports: async () => (await readThroughHosted<Awaited<ReturnType<HasznoClient['manager']['listReports']>>>('/api/daily-reports', undefined, o)).data,
+      listReports: async () => {
+        const { data, truncated, total } = await readThroughHosted<ReportList>('/api/daily-reports', undefined, o)
+        return truncated ? Object.assign(data, { truncated, total }) : data
+      },
       getReport: (day) =>
         day === 'latest'
           ? get('/api/agent/daily-report', o)
@@ -797,9 +837,18 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
     },
 
     proposals: {
-      list: (params) => {
-        const qs = params?.status ? `?status=${params.status}` : ''
-        return get(`/api/proposals${qs}`, o)
+      // The API gives 50 rows unless asked for more, 200 at most.
+      list: async (params) => {
+        const all: Proposal[] = []
+        for (const seen = new Set<number>(); ;) {
+          const query = new URLSearchParams({ ...(params?.status && { status: params.status }), limit: '200', offset: String(all.length) })
+          const rows = await get<Proposal[]>(`/api/proposals?${query}`, o)
+          // An older server without offset sends the same rows again.
+          const fresh = rows.filter((row) => !seen.has(row.id))
+          fresh.forEach((row) => seen.add(row.id))
+          all.push(...fresh)
+          if (rows.length < 200 || !fresh.length) return all
+        }
       },
       approve: (body) => post('/api/proposals/approve', body ?? {}, o),
       reject: (body) => post('/api/proposals/reject', body, o),

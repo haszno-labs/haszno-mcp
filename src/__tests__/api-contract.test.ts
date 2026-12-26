@@ -70,6 +70,12 @@ describe('marketplace', () => {
     expect(sent[1]!.body).toMatchObject({ defects: 'Már a hátlapja is karcos', hasInvoice: false, hasWarranty: false, condition: 'kozepes' })
   })
 
+  it('update_ad can clear the defects, for example of an ad that turned out to be new', async () => {
+    const { sent, call } = await connect(shop, () => ad)
+    await call('shop_update_ad', { id: 1, condition: 'uj', defects: null })
+    expect(sent[1]!.body).toMatchObject({ condition: 'uj', defects: null, hasInvoice: true })
+  })
+
   it.each(['felujitott', 'kozepes'])('knows the condition %s everywhere', async (condition) => {
     const { sent, call } = await connect(shop)
     expect((await call('shop_search_ads', { cond: condition })).isError).toBe(false)
@@ -99,21 +105,70 @@ describe('marketplace', () => {
 describe('price proposals', () => {
   const row = (id: number, status: string) => ({ id, productId: 1, productName: 'T', productSku: 'S', oldPriceGross: 100, proposedPriceGross: 120, status })
 
+  /** haszno_api_read of /api/proposals: at most 20 rows a page, newest first. */
+  const shopApi = (count: number, { byChars = 20 } = {}) => connect(registerProposalsTools, ({ path, body }) => {
+    if (path !== '/api/mcp') return [row(1, 'pending')]
+    const { path: route, query } = body.params.arguments
+    expect([route, query.status]).toEqual(['/api/proposals', 'approved'])
+    const all = Array.from({ length: count }, (_, i) => ({ ...row(1000 - i, 'approved'), productId: i % 30 === 0 ? 7 : 1 }))
+    const page = all.slice(Number(query.offset), Number(query.offset) + Number(query.limit))
+    return relayed(page.slice(0, byChars), page.length > byChars ? { truncated: true, total: page.length } : {})
+  })
+  const list = async (api: Awaited<ReturnType<typeof shopApi>>, args: object) =>
+    JSON.parse((await api.call('proposals_list', { status: 'approved', ...args })).text) as { _meta: Record<string, unknown>; proposals: Array<{ id: number; status: string }> }
+
   it('with a shop token decided proposals are read with their status, never answered with the pending ones', async () => {
-    const { sent, call } = await connect(registerProposalsTools, ({ path }) =>
-      path === '/api/mcp' ? relayed([row(2, 'approved')], { truncated: true, total: 31 }) : [row(1, 'pending')])
-    const approved = JSON.parse((await call('proposals_list', { status: 'approved' })).text)
-    expect(approved.proposals.map((p: { status: string }) => p.status)).toEqual(['approved'])
-    expect(approved._meta).toMatchObject({ total: 31, hasMore: true })
-    expect(sent[0]).toMatchObject({ method: 'POST', path: '/api/mcp', body: { params: { name: 'haszno_api_read', arguments: { path: '/api/proposals', query: { status: 'approved' } } } } })
-    const pending = JSON.parse((await call('proposals_list', { status: 'pending' })).text)
+    const api = await shopApi(3)
+    expect((await list(api, {})).proposals.map((p) => p.status)).toEqual(['approved', 'approved', 'approved'])
+    const pending = JSON.parse((await api.call('proposals_list', { status: 'pending' })).text)
     expect(pending.proposals.map((p: { status: string }) => p.status)).toEqual(['pending'])
-    expect(sent[1]!.path).toBe('/api/agent/proposals')
+    expect(api.sent.at(-1)!.path).toBe('/api/agent/proposals')
   })
 
-  it('approving everything says so, which the API requires', async () => {
+  it.each([20, 7])('pages through all of them and stops, also when the answer is cut at %i rows', async (byChars) => {
+    const api = await shopApi(65, { byChars })
+    const ids: number[] = []
+    let offset = 0
+    for (let more = true; more; offset += 25) {
+      const { _meta, proposals } = await list(api, { limit: 25, offset })
+      ids.push(...proposals.map((p) => p.id))
+      more = _meta['hasMore'] as boolean
+      // The API gives no total here: it is known only once the end is reached.
+      expect(_meta['total']).toBe(more ? undefined : 65)
+      expect(offset).toBeLessThan(100)
+    }
+    expect(ids).toEqual(Array.from({ length: 65 }, (_, i) => 1000 - i))
+    const past = await list(api, { offset: 500 })
+    expect(past.proposals).toEqual([])
+    expect(past._meta).toMatchObject({ hasMore: false })
+    expect(past._meta).not.toHaveProperty('total')
+  })
+
+  it('finds the proposals of one product beyond the first page, and says where it stopped looking', async () => {
+    const found = await list(await shopApi(65), { productId: 7 })
+    expect(found.proposals.map((p) => p.id)).toEqual([1000, 970, 940])
+    expect(found._meta).toMatchObject({ total: 3, hasMore: false })
+    const cut = await list(await shopApi(900), { productId: 7 })
+    expect(cut._meta).toMatchObject({ hasMore: false, note: expect.stringContaining('400') })
+    expect(cut._meta).not.toHaveProperty('total')
+  })
+
+  it('a legacy key reads past the 50 rows the API gives by default', async () => {
+    const { call } = await connect(registerProposalsTools, ({ path }) => {
+      const query = new URLSearchParams(path.split('?')[1])
+      const offset = Number(query.get('offset') ?? 0)
+      return Array.from({ length: 260 }, (_, i) => row(i + 1, 'pending')).slice(offset, offset + Number(query.get('limit') ?? 50))
+    }, 'legacy')
+    expect(JSON.parse((await call('proposals_list', { offset: 250 })).text)).toMatchObject({ _meta: { total: 260, hasMore: false }, proposals: { length: 10 } })
+  })
+
+  it('approves everything only when told so', async () => {
     const { sent, call } = await connect(registerProposalsTools, () => ({ batchId: 'b', applied: 2 }), 'legacy')
-    await call('proposals_approve', { confirm: true })
+    expect((await call('proposals_approve', { confirm: true })).isError).toBe(true)
+    expect((await call('proposals_approve', { confirm: true, ids: [] })).isError).toBe(true)
+    expect((await call('proposals_approve', { confirm: true, ids: [4], approveAll: true })).isError).toBe(true)
+    expect(sent).toHaveLength(0)
+    await call('proposals_approve', { confirm: true, approveAll: true })
     await call('proposals_approve', { confirm: true, ids: [4] })
     expect(sent.map((r) => r.body)).toEqual([{ approveAll: true, confirm: true }, { ids: [4] }])
   })
@@ -132,6 +187,11 @@ describe('the rest', () => {
     const { sent, call } = await connect(registerManagerTools, () => relayed([{ day: '2026-12-26' }]))
     expect(JSON.parse((await call('daily_report', { list: true })).text)).toEqual({ reports: [{ day: '2026-12-26' }] })
     expect(sent[0]!.body.params.arguments.path).toBe('/api/daily-reports')
+  })
+
+  it('daily_report says when the list was cut', async () => {
+    const { call } = await connect(registerManagerTools, () => relayed([{ day: '2026-12-26' }], { truncated: true, total: 30 }))
+    expect(JSON.parse((await call('daily_report', { list: true })).text)).toEqual({ reports: [{ day: '2026-12-26' }], truncated: true, total: 30 })
   })
 
   it('the blog is public, so a shop token reads it too', async () => {
@@ -178,7 +238,7 @@ it('tools that delete, publish, message people or overwrite say so', async () =>
   const { tools } = await client.listTools()
   const hint = (name: string) => tools.find((t) => t.name === `haszno_${name}`)?.annotations?.destructiveHint
   for (const name of [
-    'shop_set_ad_status', 'shop_send_inquiry', 'shop_respond_reservation', 'shop_counter_offer', 'shop_accept_counter', 'shop_send_message',
+    'shop_update_ad', 'shop_set_ad_status', 'shop_send_inquiry', 'shop_respond_reservation', 'shop_counter_offer', 'shop_accept_counter', 'shop_send_message',
     'shop_reply_inquiry', 'shop_partner_syndication_remove', 'shop_job_profile_save', 'shop_job_apply', 'shop_job_withdraw',
     'shop_job_applicant_update', 'modules_activate', 'modules_cancel', 'modules_resume', 'proposals_approve', 'rules_update', 'rules_run_all',
   ]) expect([name, hint(name)]).toEqual([name, true])

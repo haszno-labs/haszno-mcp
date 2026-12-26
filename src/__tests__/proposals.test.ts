@@ -291,15 +291,15 @@ describe('registerProposalsTools()', () => {
       expect(client.proposals.approve).toHaveBeenCalledWith({ ids: [1, 2] })
     })
 
-    it('calls client.proposals.approve without ids for batch-approve', async () => {
+    it('calls client.proposals.approve with approveAll for batch-approve', async () => {
       const handler = server.tools.get('haszno_proposals_approve')!.handler
-      await handler({ confirm: true })
+      await handler({ approveAll: true, confirm: true })
       expect(client.proposals.approve).toHaveBeenCalledWith({ approveAll: true, confirm: true })
     })
 
     it('returns batchId and applied count on success', async () => {
       const handler = server.tools.get('haszno_proposals_approve')!.handler
-      const result = await handler({ confirm: true })
+      const result = await handler({ approveAll: true, confirm: true })
       const data = parseResult(result)
       expect(data.batchId).toBe('b-abc123')
       expect(data.applied).toBe(1)
@@ -311,7 +311,7 @@ describe('registerProposalsTools()', () => {
         new HasznoApiError(403, 'Forbidden'),
       )
       const handler = server.tools.get('haszno_proposals_approve')!.handler
-      const result = await handler({ confirm: true })
+      const result = await handler({ approveAll: true, confirm: true })
       expect(result.isError).toBe(true)
       expect(result.content[0].text).toContain('403')
     })

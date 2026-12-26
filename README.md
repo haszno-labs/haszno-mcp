@@ -263,9 +263,9 @@ These nine tools run on the hosted server with your token, so they follow the sa
 - `haszno_products_ai_description` — generate an AI product description *(legacy key only)*
 
 ### Price proposals (`haszno_proposals_*`)
-- `haszno_proposals_list` — list / paginate proposals; with a shop token and no `status` it lists the pending ones
+- `haszno_proposals_list` — list / paginate proposals; without `status` it lists the pending ones
 - `haszno_proposals_market` — proposal + market context
-- `haszno_proposals_approve` — approve proposals *(legacy key only)*
+- `haszno_proposals_approve` — approve proposals by `ids`, or all of them with `approveAll: true` *(legacy key only)*
 - `haszno_proposals_reject` — reject proposals *(legacy key only)*
 - `haszno_proposals_rollback` — roll back a batch *(legacy key only)*
 - `haszno_proposals_propose` — submit a new price proposal *(shop token + write scope)*
@@ -299,7 +299,7 @@ These nine tools run on the hosted server with your token, so they follow the sa
 
 | Tool | Description |
 |---|---|
-| `haszno_daily_report` | Get the daily market report (latest or by date). Set `list: true` for a summary of the last 30 days. Read-only. |
+| `haszno_daily_report` | Get the daily market report (latest or by date). Set `list: true` for a summary of the latest days (usually 20). Read-only. |
 | `haszno_research_brief` | Get today's research brief: shop focus keywords/products with prices and trend indicators, Hungarian research questions, and the `postTo` URL to deliver findings. Read-only. |
 | `haszno_post_findings` | Post research findings for today (or yesterday). Items are added to the report as `origin: 'agent'`. Max 20 items per call, 60 per day. |
 | `haszno_list_actions` | List proposed and executed agent actions. Filter by status. Read-only. |

@@ -63,17 +63,16 @@ before it takes effect.  Each proposal has:
   • batchId — groups proposals applied together (use for rollback)
 
 Use this tool to review pending proposals before calling approve/reject,
-or to audit previously approved/rejected ones.
+or, with \`status\`, to audit decided ones.
 
 Returns up to \`limit\` proposals (default 25, max 100) starting at \`offset\`.
-Includes a \`_meta\` field with total count hint and pagination cursor.`,
+\`_meta.hasMore\` tells whether a next page exists. \`_meta.total\` is left out when it is not known.`,
       inputSchema: {
         status: z
           .enum(['pending', 'approved', 'rejected', 'rolled_back', 'stale'])
           .optional()
           .describe(
-            'Filter by status. Omitted: a shop token (haszno_…) gets the pending ones, other credentials every status. ' +
-              '"pending" is the most useful — these need a decision.',
+            'Only proposals with this status. Default: pending, the ones that need a decision.',
           ),
         productId: z
           .number()
@@ -102,27 +101,15 @@ Includes a \`_meta\` field with total count hint and pagination cursor.`,
     },
     async (args) => {
       try {
+        const { status, productId, limit, offset } = args
         const all = await client.proposals.list(
-          args.status ? { status: args.status } : undefined,
+          !status ? undefined : status === 'pending' ? { status } : { status, productId, limit, offset },
         )
-
-        const filtered =
-          args.productId != null
-            ? all.filter((p) => p.productId === args.productId)
-            : all
-
-        const page = filtered.slice(args.offset, args.offset + args.limit)
-        const cut = all.total
-        const total = cut !== undefined && args.productId == null ? cut : filtered.length
+        const filtered = all.page || productId == null ? all : all.filter((p) => p.productId === productId)
+        const page = all.page ? all : filtered.slice(offset, offset + limit)
 
         return ok({
-          _meta: {
-            total,
-            offset: args.offset,
-            limit: args.limit,
-            hasMore: args.offset + args.limit < filtered.length || cut !== undefined,
-            ...(cut !== undefined && { note: `Only the newest ${all.length} of ${cut} could be read with a shop token; the rest is on https://haszno.com/app/jovahagyas.` }),
-          },
+          _meta: { offset, limit, ...(all.page ?? { total: filtered.length, hasMore: offset + limit < filtered.length }) },
           proposals: page.map((p) => ({
             id: p.id,
             productId: p.productId,
@@ -246,7 +233,7 @@ session. Use the Haszno web app at https://haszno.com/app/jovahagyas instead.
 This tool works with legacy key (x-api-key) and HTTP Basic credentials.
 
 If \`ids\` is provided: approve only those proposal IDs.
-If \`ids\` is omitted: approve ALL pending proposals (batch-approve).
+If \`approveAll: true\` is provided instead: approve ALL pending proposals. One of the two is required.
 
 On success returns:
   • batchId — ID of the approval batch (save this — you can roll it back with
@@ -256,16 +243,19 @@ On success returns:
 Workflow:
   1. Call haszno_proposals_list with status:"pending" to see what is pending.
   2. Optionally call haszno_proposals_market per product to check context.
-  3. Call this tool with the IDs you want to approve (or no IDs for all).
+  3. Call this tool with the IDs you want to approve (or approveAll: true when the user asked for all).
   4. Save the returned batchId in case you need to roll back.`,
       inputSchema: {
         ids: z
           .array(z.number().int().positive())
           .optional()
           .describe(
-            'Proposal IDs to approve. ' +
-              'Omit to approve all pending proposals (use with care).',
+            'Proposal IDs to approve.',
           ),
+        approveAll: z
+          .boolean()
+          .optional()
+          .describe('true = approve every pending proposal, instead of ids. Only when the user asked for all of them.'),
         confirm: z
           .boolean()
           .describe('Must be true to proceed. Safety gate — prevents accidental writes.'),
@@ -278,10 +268,13 @@ Workflow:
     async (args) => {
       const gate = requireConfirm(args.confirm)
       if (gate) return gate
+      if (!args.ids?.length === !args.approveAll) {
+        return err('Nothing was approved. Pass either ids (from haszno_proposals_list), or approveAll: true for every pending proposal.')
+      }
 
       try {
         const result = await client.proposals.approve(
-          args.ids ? { ids: args.ids } : { approveAll: true, confirm: true },
+          args.approveAll ? { approveAll: true, confirm: true } : { ids: args.ids },
         )
         return ok({
           batchId: result.batchId,

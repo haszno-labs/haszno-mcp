@@ -723,7 +723,7 @@ export function registerShopTools(
         priceGross: z.number().int().min(1).max(2_000_000_000).nullable().optional().describe('New asking price in HUF gross, or null for "price on request"'),
         negotiable: z.boolean().optional(),
         condition: z.enum(CONDITIONS).optional(),
-        defects: z.string().min(10).max(2000).optional().describe('Defects or damage (at least 10 characters); required for "hasznalt" and "serult".'),
+        defects: z.string().min(10).max(2000).nullable().optional().describe('Defects or damage (at least 10 characters); required for "hasznalt" and "serult". null removes the text, for the other conditions.'),
         ...papers,
         county: z.string().optional(),
         city: z.string().min(1).max(80).optional(),
@@ -736,7 +736,7 @@ export function registerShopTools(
         resellable: z.boolean().optional(),
         partnerCommissionPct: z.number().min(0).max(30).optional(),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
     async (args) => {
       const { id, ...updates } = args
@@ -770,7 +770,7 @@ export function registerShopTools(
         partnerCommissionPct: updates.partnerCommissionPct ?? current['partnerCommissionPct'],
       }
       // The API clears these when they are missing, and refuses a used item without defects.
-      for (const key of DEFECTS_AND_PAPERS) body[key] = updates[key] ?? current[key] ?? null
+      for (const key of DEFECTS_AND_PAPERS) body[key] = updates[key] !== undefined ? updates[key] : (current[key] ?? null)
 
       try {
         const result = await put(`/api/v1/shop/ads/${id}`, body, opts)

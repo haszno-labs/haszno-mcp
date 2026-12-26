@@ -277,9 +277,9 @@ A Haszno app menüje a bekapcsolt modulokat követi: amit az agent bekapcsol, an
 - `haszno_products_ai_description` — AI termékleírás *(csak hagyományos kulccsal)*
 
 ### Árajánlatok (`haszno_proposals_*`)
-- `haszno_proposals_list` — javaslatok listája / lapozás; bolt-tokennel, `status` nélkül a függőben lévők
+- `haszno_proposals_list` — javaslatok listája / lapozás; `status` nélkül a függőben lévők
 - `haszno_proposals_market` — javaslat + piaci kontextus
-- `haszno_proposals_approve` — javaslatok jóváhagyása *(csak hagyományos kulccsal)*
+- `haszno_proposals_approve` — javaslatok jóváhagyása `ids` alapján, vagy mind az `approveAll: true` mezővel *(csak hagyományos kulccsal)*
 - `haszno_proposals_reject` — javaslatok elutasítása *(csak hagyományos kulccsal)*
 - `haszno_proposals_rollback` — köteg visszavonása *(csak hagyományos kulccsal)*
 - `haszno_proposals_propose` — új árjavaslat beküldése *(bolt-token + write hatókör)*
