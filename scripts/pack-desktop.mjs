@@ -21,7 +21,7 @@ const manifest = {
   name: 'haszno',
   display_name: 'Haszno',
   version: pkg.version,
-  description: 'SEO and market data for Hungary, and the products, prices and orders of your Haszno shop.',
+  description: 'For webshops worldwide: SEO and market data, and the products, prices and orders of your Haszno shop.',
   author: { name: 'Haszno', url: 'https://haszno.com', email: 'support@haszno.com' },
   repository: { type: 'git', url: 'https://github.com/haszno-labs/haszno-mcp.git' },
   homepage: 'https://haszno.com/en/ai-agent',

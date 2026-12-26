@@ -10,7 +10,7 @@
 
 **Haszno MCP Server** — for Claude and other MCP-compatible AI agents.
 
-SEO and market data for Hungary (keywords, backlinks, competitors, site audits, prices), plus the products, pricing, orders and supplier catalog of your own Haszno shop. This package runs on stdio; Haszno also hosts a server at `https://haszno.com/api/mcp`.
+For webshops worldwide: SEO and market data (keywords, backlinks, competitors, site audits, prices), plus the products, pricing, orders and supplier catalog of your own Haszno shop. This package runs on stdio; Haszno also hosts a server at `https://haszno.com/api/mcp`.
 
 [**Haszno Intelligence**](https://haszno.com/en/adat-api) · Explore market prices, price history, search trends and domain data in the Haszno Data API catalogue.
 
