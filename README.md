@@ -22,6 +22,29 @@ The [Glama listing](https://glama.ai/mcp/servers/haszno-labs/haszno-mcp) shows i
 
 ---
 
+## Hosted or local?
+
+Both reach the same Haszno account with the same permissions. Connect one of them, not both: many tools have the same name.
+
+**Hosted: `https://haszno.com/api/mcp`. The right choice for most people.** Nothing to install or update, you sign in in the
+browser instead of copying a key, and it has the most tools. It works in Claude Code, Claude on the web and other clients that
+connect to a URL:
+
+```bash
+claude mcp add --transport http haszno https://haszno.com/api/mcp   # then /mcp in Claude Code to sign in
+```
+
+**Local: this package.** Choose it when
+
+- your client starts only local (stdio) servers, or cannot sign in in a browser;
+- the agent works with files on your computer: photos and CVs uploaded by path, supplier feeds, downloaded CVs;
+- you want to fix on your side which tools exist (`HASZNO_TOOLS`, `HASZNO_READ_ONLY`);
+- you use a legacy key, or another Haszno address (`HASZNO_API_URL`).
+
+It is not an offline copy: it calls the same API over the internet.
+
+---
+
 ## Claude Desktop
 
 Download `haszno-<version>.mcpb` from the [latest release](https://github.com/haszno-labs/haszno-mcp/releases/latest), open it, and
@@ -159,7 +182,8 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 - Read requests (GET) are tried up to three times on a network error, timeout, 5xx or 429.
 - Write requests (POST, PUT, PATCH, DELETE) are repeated only after a 429, because the server refused them. A short `Retry-After` (up to 10 s) is honoured.
 - When a write ends with a network error, timeout or 5xx, its outcome is **uncertain**: the error says so. Check with a read tool before trying again, otherwise you may create a duplicate ad, offer or message.
-- When the API returns a link to its documentation, the failed tool result ends with `Docs: <url>`.
+- When the API returns a link to its documentation, the failed tool result has a `Docs: <url>` line.
+- After a 401, 403, 429 or a timeout the result ends with `Next step: …`: what the agent or the shop owner can do, and whether a retry helps.
 
 ---
 
@@ -170,12 +194,13 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 | `HASZNO_API_URL` | Base URL of your Haszno instance (default: `https://haszno.com`) |
 | `HASZNO_API_TOKEN` | Shop token (preferred; for `haszno_` prefixed tokens) |
 | `HASZNO_API_KEY` | API key — shop token or legacy key |
-| `HASZNO_TOOLS` | Load only some tool groups, for example `products,orders,shop_job` (default: every tool) |
+| `HASZNO_TOOLS` | Load only some tools: `core`, or groups such as `products,orders,shop_job` (default: every tool) |
 | `HASZNO_READ_ONLY` | Set to `1`, `true`, `yes`, or `on` to register only read-only tools (default: off) |
 
-A group is the part of the tool name after `haszno_`. There are 186 tools (138 with a shop token), so a filter
-saves context in agents that load every tool at the start. `haszno_account_whoami`, `haszno_account_doctor` and
-`haszno_capabilities` always stay. The filter is not a permission: use a read-only token to prevent writes.
+There are 186 tools (148 with a shop token). Agents that load every tool at the start spend about 37,000 tokens on the list of a
+shop token. `HASZNO_TOOLS=core` cuts it to 23 tools and about 6,000 tokens: overview, products, prices, orders, and the
+`haszno_api_*` tools, which reach the rest. A group is the part of the tool name after `haszno_`, and the two can be combined:
+`core,booking`. `haszno_account_whoami`, `haszno_account_doctor`, `haszno_capabilities` and `haszno_docs_*` always stay. The filter is not a permission: use a read-only token to prevent writes.
 
 `HASZNO_READ_ONLY=1` hides the write tools of **this MCP server** so an agent never sees them. It is not a
 permission: an agent with another HTTP client can still call write endpoints. For real protection, use a read-only
@@ -205,6 +230,20 @@ Both are read-only and need no credentials: they fetch the public site and never
 - `haszno_account_list_suppliers` — list connected suppliers
 - `haszno_account_configure` — save API credentials (`https://haszno.com` or a loopback URL); a new origin drops the old credentials
 
+### Overview of your shops *(shop token only)*
+- `haszno_today` — at most 5 to-dos, the most urgent first
+- `haszno_stores_overview` — orders, revenue, Google places and sync state of every connected store (`period`: 7, 30, 90 or 365 days)
+- `haszno_store_diagnose` — why the sales or traffic of one store changed: the facts, and what was not checked
+- `haszno_list_approvals` — what waits for the owner's decision; read-only, the owner decides in the Haszno app
+
+### Any other API route (`haszno_api_*`) *(shop token only)*
+- `haszno_api_list` / `haszno_api_describe` — find a route and its inputs
+- `haszno_api_read` — read GET routes, up to 10 at once. It changes nothing, so you can let your agent run it without asking
+- `haszno_api_call` — any other call. High-impact ones wait for the shop owner's approval
+- `haszno_api_call_status` — what became of a call that waits for approval
+
+These nine tools run on the hosted server with your token, so they follow the same rules there: scope, areas, approval, size limit.
+
 ### Supplier catalog (`haszno_catalog_*`)
 - `haszno_catalog_list_categories` — browse categories
 - `haszno_catalog_list_suppliers` — browse partner suppliers
@@ -214,7 +253,7 @@ Both are read-only and need no credentials: they fetch the public site and never
 - `haszno_catalog_sync_supplier` — sync a supplier
 
 ### SEO and market data (`haszno_market_*`)
-- See [SEO data for AI agents](#seo-data-for-ai-agents). Read-only; each call costs 1–2 Data API credits. A token limited to areas needs the `data` area.
+- See [SEO data for AI agents](#seo-data-for-ai-agents). Read-only; each call costs 1–5 Data API credits (the tool's description says how many). A token limited to areas needs the `data` area.
 
 ### Products (`haszno_products_*`)
 - `haszno_products_list` — list shop products with price, margin, stock; shop token calls `/api/agent/products` (includes `recommended.floorGross`), legacy calls `/api/products`; supports `all=true` in legacy mode
@@ -224,7 +263,7 @@ Both are read-only and need no credentials: they fetch the public site and never
 - `haszno_products_ai_description` — generate an AI product description *(legacy key only)*
 
 ### Price proposals (`haszno_proposals_*`)
-- `haszno_proposals_list` — list / paginate proposals
+- `haszno_proposals_list` — list / paginate proposals; with a shop token and no `status` it lists the pending ones
 - `haszno_proposals_market` — proposal + market context
 - `haszno_proposals_approve` — approve proposals *(legacy key only)*
 - `haszno_proposals_reject` — reject proposals *(legacy key only)*
@@ -405,16 +444,16 @@ Reserving is not paying: payment and handover happen directly between buyer and 
 | Tool | Confirm | Description |
 |---|---|---|
 | `haszno_booking_get_setup` | — | Read the full booking config: page, services, resources, hours, checklist, nextStep. **Start here.** |
-| `haszno_booking_apply_setup` | `confirm:true` or `dryRun:true` | Bulk-apply setup in one call. Use `dryRun:true` first to preview, then `confirm:true` to write. |
+| `haszno_booking_apply_setup` | `confirm:true` or `dryRun:true` | Bulk-apply page, services, resources, hours and theme in one call. A new page needs `page.name`. Use `dryRun:true` first to preview, then `confirm:true` to write. |
 | `haszno_booking_set_theme` | — | Partial theme update: accent, background, radius, font, logoUrl, coverUrl, headline, buttonLabel. |
-| `haszno_booking_upsert_service` | — | Create or update a service (matched by name). Returns the service with its id. |
+| `haszno_booking_upsert_service` | — | Create or update a service (matched by id or name). Returns the service with its id. |
 | `haszno_booking_delete_service` | `confirm:true` | Soft-delete a service by id. History is preserved. |
-| `haszno_booking_upsert_resource` | — | Create or update a bookable resource (matched by name). |
+| `haszno_booking_upsert_resource` | — | Create or update a bookable resource (matched by id or name). |
 | `haszno_booking_delete_resource` | `confirm:true` | Soft-delete a resource by id. |
-| `haszno_booking_set_hours` | — | Replace the full weekly schedule (all days at once). |
-| `haszno_booking_add_closure` | — | Add a date exception / closure (full-day or partial). |
+| `haszno_booking_set_hours` | `confirm:true` | Replace the full weekly schedule. Without `confirm` it shows the present and the new hours. |
+| `haszno_booking_add_closure` | — | Close one or more days, or give a day other opening hours (`closed: false` with `opensMin` and `closesMin`). |
 | `haszno_booking_publish` | `confirm:true` | Publish or unpublish the booking page. Fails with 422 if checklist is incomplete. |
-| `haszno_booking_list_appointments` | — | List appointments for a date range (from+to required, max 31 days). Read-only. |
+| `haszno_booking_list_appointments` | — | List appointments for a date range (from+to required, max 62 days). Read-only. |
 
 #### Recommended setup workflow
 
@@ -425,6 +464,7 @@ haszno_booking_get_setup()
 // 2. Preview the full setup without writing
 haszno_booking_apply_setup({
   dryRun: true,
+  page: { name: "Minta Szalon", preset: "salon" },
   services: [{ name: "Hajvágás", durationMin: 30, priceHuf: 3000 }],
   resources: [{ name: "1-es szék" }],
   hours: { mon: [{ open: "09:00", close: "17:00" }], sat: null, sun: null },
@@ -435,7 +475,7 @@ haszno_booking_apply_setup({
 // 3. Show the preview to the user, get confirmation
 
 // 4. Apply
-haszno_booking_apply_setup({ confirm: true, services: [...], resources: [...], hours: {...}, theme: {...} })
+haszno_booking_apply_setup({ confirm: true, page: {...}, services: [...], resources: [...], hours: {...}, theme: {...} })
 
 // 5. Go live (only after checklist is complete)
 haszno_booking_publish({ published: true, confirm: true })
@@ -444,13 +484,11 @@ haszno_booking_publish({ published: true, confirm: true })
 #### Connecting to Claude Code
 
 ```bash
-claude mcp add haszno -- npx -y @haszno/mcp
-
-# Then set your shop token
-export HASZNO_API_TOKEN=haszno_xxxxxxxxxxxxxxxxxxxx
+claude mcp add haszno -e HASZNO_API_TOKEN=haszno_xxxxxxxxxxxxxxxxxxxx -- npx -y @haszno/mcp
 ```
 
-Or add to your project's `.mcp.json`:
+Or share it with your team in the project's `.mcp.json`. That file is usually committed, so it names the variable, not the
+token; everyone sets `HASZNO_API_TOKEN` in their own environment before starting Claude Code:
 
 ```json
 {
@@ -459,7 +497,7 @@ Or add to your project's `.mcp.json`:
       "command": "npx",
       "args": ["-y", "@haszno/mcp"],
       "env": {
-        "HASZNO_API_TOKEN": "haszno_xxxxxxxxxxxxxxxxxxxx"
+        "HASZNO_API_TOKEN": "${HASZNO_API_TOKEN}"
       }
     }
   }
