@@ -68,6 +68,17 @@ describe('haszno_booking_apply_setup', () => {
     expect(sent).toHaveLength(0)
   })
 
+  it('keeps a service that is not bookable online so, and refuses unknown fields instead of losing them', async () => {
+    const { sent, call } = await connect()
+    await call('apply_setup', { confirm: true, services: [{ name: 'Belső', isOnlineBookable: false }] })
+    expect(sent[0]!.body.services).toEqual([{ name: 'Belső', isOnlineBookable: false }])
+    for (const wrong of [
+      { services: [{ name: 'A', price: 5000 }] }, { resources: [{ name: 'A', description: 'x' }] },
+      { theme: { color: '#000000' } }, { hours: [{ weekday: 0, opensMin: 540, closesMin: 600, closed: true }] },
+    ]) expect((await call('apply_setup', { confirm: true, ...wrong })).isError).toBe(true)
+    expect(sent).toHaveLength(1)
+  })
+
   it.each([
     [{ monday: [{ open: '09:00', close: '17:00' }] }, /monday/],
     [{ mon: [{ open: '9 óra', close: '17:00' }] }, /9 óra/],
@@ -153,6 +164,6 @@ it('marks what replaces, deletes or goes public as destructive', async () => {
   const { client } = await connect()
   const { tools } = await client.listTools()
   const destructive = tools.filter((t) => t.annotations?.destructiveHint === true).map((t) => t.name.replace('haszno_booking_', ''))
-  expect(destructive.sort()).toEqual(['delete_resource', 'delete_service', 'publish', 'set_hours'])
+  expect(destructive.sort()).toEqual(['apply_setup', 'delete_resource', 'delete_service', 'publish', 'set_hours'])
   expect(tools.every((t) => t.annotations?.destructiveHint !== undefined)).toBe(true)
 })

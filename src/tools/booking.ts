@@ -46,7 +46,7 @@ const HoursRowsSchema = z.array(z.object({
   opensMin: minute.describe('Opening time in minutes from midnight (540 = 09:00).'),
   closesMin: minute.describe('Closing time in minutes from midnight (1080 = 18:00).'),
   resourceId: z.number().int().positive().nullable().optional().describe('null = the whole location.'),
-})).max(500)
+}).strict()).max(500)
 
 const HoursMapSchema = z.record(
   z.string(),
@@ -160,7 +160,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
         'Either dryRun:true OR confirm:true is required (not both). ' +
         'Omitting both returns guidance without making any change. ' +
         'Requires write scope.',
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         dryRun: z
           .boolean()
@@ -181,13 +181,13 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
           .strict()
           .optional()
           .describe('The booking page to create or update. Going live is haszno_booking_publish.'),
-        services: z.array(ServiceBodySchema.omit({ isOnlineBookable: true })).max(100).optional()
+        services: z.array(ServiceBodySchema.strict()).max(100).optional()
           .describe('Services to create or update (matched by name). Others are left untouched.'),
-        resources: z.array(ResourceBodySchema).max(100).optional()
+        resources: z.array(ResourceBodySchema.strict()).max(100).optional()
           .describe('Staff, rooms or equipment to create or update (matched by name). Others are left untouched.'),
         hours: z.union([HoursRowsSchema, HoursMapSchema]).optional()
           .describe('Opening hours; REPLACES all existing hours when given. Rows, or ' + HOURS_MAP_HINT),
-        theme: ThemeBodySchema.optional().describe('Look of the page; only the given fields change.'),
+        theme: ThemeBodySchema.strict().optional().describe('Look of the page; only the given fields change.'),
       },
     },
     async (args) => {
