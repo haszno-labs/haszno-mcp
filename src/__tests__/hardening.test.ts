@@ -3,7 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { getBinary, MAX_BINARY_BYTES, request, sendBinary } from '../client/http.js'
 import { resolveConnection } from '../client/config.js'
 import { createClient } from '../client/index.js'
-import { hideTools, SHOP_TOKEN_UNSUPPORTED } from '../client/tool-filter.js'
+import { CORE_TOOLS, hideTools, SHOP_TOKEN_UNSUPPORTED } from '../client/tool-filter.js'
 import { registerCatalogTools } from '../tools/catalog.js'
 import { registerProductsTools } from '../tools/products.js'
 import { registerProposalsTools } from '../tools/proposals.js'
@@ -24,6 +24,8 @@ import { registerBookingTools } from '../tools/booking.js'
 import { registerRepoTools } from '../tools/repos.js'
 import { registerDocsTools } from '../tools/docs.js'
 import { registerMarketTools } from '../tools/market.js'
+import { registerGoogleTools } from '../tools/google.js'
+import { registerHostedTools } from '../tools/hosted.js'
 
 const okFetch = () => vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ ok: true }))
 
@@ -135,6 +137,8 @@ function toolNames(hidden: readonly string[] = []): string[] {
   registerCapabilityTools(s, opts)
   registerDocsTools(s)
   registerMarketTools(s, opts)
+  registerGoogleTools(s, opts)
+  registerHostedTools(s, opts)
   return names
 }
 
@@ -143,9 +147,11 @@ describe('tool list for a shop token', () => {
     const all = toolNames()
     const shop = toolNames(SHOP_TOKEN_UNSUPPORTED)
     expect(all).toEqual(expect.arrayContaining([...SHOP_TOKEN_UNSUPPORTED]))
-    // These two numbers are the ones in the READMEs.
-    expect(all).toHaveLength(184)
-    expect(shop).toHaveLength(136)
+    // The numbers of the READMEs: 148 with a shop token, 186 with other credentials (those go without the nine hosted tools).
+    expect(all).toHaveLength(186 + 9)
+    expect(shop).toHaveLength(148)
+    // A misspelled name would silently leave a tool out of HASZNO_TOOLS=core.
+    expect(all).toEqual(expect.arrayContaining([...CORE_TOOLS]))
     expect(shop).toContain('haszno_feeds_outbound_info')
     expect(shop).toContain('haszno_proposals_market')
   })

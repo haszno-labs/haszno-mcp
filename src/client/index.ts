@@ -19,6 +19,7 @@
  *   const client = createClient()   // reads HASZNO_API_URL + HASZNO_API_KEY from env
  *   const products = await client.products.list()
  */
+import { readThroughHosted } from './hosted.js'
 import { type HttpOptions, get, post, put, patch, del, isShopToken, SHOP_TOKEN_PREFIX } from './http.js'
 import type {
   Settings,
@@ -189,6 +190,8 @@ export interface WhoAmI {
   tokenScope: string | null
 }
 
+export type ProposalList = Proposal[] & { total?: number }
+
 export interface HasznoClient {
   health: {
     check(): Promise<{ ok: boolean }>
@@ -267,8 +270,10 @@ export interface HasznoClient {
   }
 
   proposals: {
-    list(params?: { status?: ProposalStatus }): Promise<Proposal[]>
-    approve(body?: { ids?: number[] }): Promise<ApproveResult>
+    /** `total` is set only when fewer rows were given than there are. */
+    list(params?: { status?: ProposalStatus }): Promise<ProposalList>
+    /** Everything pending needs approveAll and confirm; an empty body is refused. */
+    approve(body?: { ids?: number[]; approveAll?: true; confirm?: true }): Promise<ApproveResult>
     reject(body: { ids: number[] }): Promise<{ rejected: number }>
     rollback(body: { batchId: string }): Promise<RollbackResult>
     /**
@@ -475,6 +480,15 @@ function segment(value: string): string {
   return encodeURIComponent(value)
 }
 
+/** Public route: works with every credential. */
+function listBlog(params: Parameters<HasznoClient['blog']['list']>[0], opts: HttpOptions): ReturnType<HasznoClient['blog']['list']> {
+  const qs = new URLSearchParams()
+  if (params?.period) qs.set('period', params.period)
+  if (params?.page != null) qs.set('page', String(params.page))
+  if (params?.perPage != null) qs.set('perPage', String(params.perPage))
+  return get(`/api/blog${qs.size ? `?${qs}` : ''}`, opts)
+}
+
 // ── Factory ───────────────────────────────────────────────────────────────────
 
 export function createClient(opts: HttpOptions = {}): HasznoClient {
@@ -565,8 +579,12 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
     },
 
     proposals: {
-      // /api/agent/proposals — returns pending proposals for this shop
-      list: (_params?: { status?: ProposalStatus }) => get('/api/agent/proposals', o),
+      // /api/agent/proposals knows only the pending ones and ignores a status: the others come from /api/proposals.
+      list: async (params?: { status?: ProposalStatus }) => {
+        if (!params?.status || params.status === 'pending') return get<ProposalList>('/api/agent/proposals', o)
+        const { data, truncated, total } = await readThroughHosted<ProposalList>('/api/proposals', { status: params.status }, o)
+        return truncated ? Object.assign(data, { total: total ?? data.length + 1 }) : data
+      },
       // approve/reject/rollback are human-only — blocked for agent tokens
       approve: notSupported('proposals.approve'),
       reject: notSupported('proposals.reject'),
@@ -615,12 +633,13 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
     },
 
     blog: {
-      list: notSupported('blog.list'),
-      get: notSupported('blog.get'),
+      list: (params) => listBlog(params, o),
+      get: (slug) => get(`/api/blog/${segment(slug)}`, o),
     },
 
     manager: {
-      listReports: () => get('/api/daily-reports', o),
+      // The REST route refuses a shop token.
+      listReports: async () => (await readThroughHosted<Awaited<ReturnType<HasznoClient['manager']['listReports']>>>('/api/daily-reports', undefined, o)).data,
       getReport: (day) =>
         day === 'latest'
           ? get('/api/agent/daily-report', o)
@@ -786,7 +805,7 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
       reject: (body) => post('/api/proposals/reject', body, o),
       rollback: (body) => post('/api/proposals/rollback', body, o),
       // Legacy mode: no agent propose endpoint; not applicable outside shop-token mode
-      propose: notSupported('proposals.propose (requires a shop API token)'),
+      propose: notSupportedLegacy('proposals.propose'),
     },
 
     automation: {
@@ -862,14 +881,7 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
     },
 
     blog: {
-      list: (params) => {
-        const qs = new URLSearchParams()
-        if (params?.period) qs.set('period', params.period)
-        if (params?.page != null) qs.set('page', String(params.page))
-        if (params?.perPage != null) qs.set('perPage', String(params.perPage))
-        const suffix = qs.toString() ? `?${qs.toString()}` : ''
-        return get(`/api/blog${suffix}`, o)
-      },
+      list: (params) => listBlog(params, o),
       get: (slug) => get(`/api/blog/${segment(slug)}`, o),
     },
 

@@ -134,7 +134,7 @@ export interface RuleRun {
   at: string
 }
 
-export type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'rolled_back'
+export type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'rolled_back' | 'stale'
 
 export interface Proposal {
   id: number

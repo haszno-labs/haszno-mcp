@@ -10,38 +10,43 @@
  * (src/lib.ts) because the patch happens at the McpServer instance level.
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { NEXT_STEP, nextStep, type CallFailure } from './next-step.js'
 
 /** Holds the MCP tool name for the duration of a tool invocation. */
 export const toolNameStorage = new AsyncLocalStorage<string>()
 
-/** Docs link of the latest API error raised during the current tool call. */
-const apiErrorStorage = new AsyncLocalStorage<{ docs?: string }>()
+/** The latest failed request of the current tool call, with its docs link. */
+const apiErrorStorage = new AsyncLocalStorage<{ docs?: string; failure?: CallFailure }>()
 
-/** Called by HasznoApiError, so no tool has to copy the link into its own error text. */
-export function recordApiDocs(docs: string | undefined): void {
+/** Called where a request fails, so no tool has to copy the link or the advice into its own error text. */
+export function recordFailure(failure: CallFailure, docs?: string): void {
   const call = apiErrorStorage.getStore()
-  if (call) call.docs = docs
+  if (call) Object.assign(call, { failure, docs })
 }
 
 type ErrorResult = { isError?: boolean; content?: Array<{ type: string; text?: string }> }
 
 /**
  * The one place that shows the docs link: a failed tool call (error result or thrown error) gets
- * "Docs: <url>" as a separate content block, so JSON error texts stay parseable.
+ * "Docs: <url>" as a separate content block, so JSON error texts stay parseable. With `steps` it also says what to
+ * do next (next-step.ts).
  */
-async function withApiDocs(run: () => unknown): Promise<unknown> {
-  const call: { docs?: string } = {}
+async function withApiDocs(run: () => unknown, steps: boolean): Promise<unknown> {
+  const call: { docs?: string; failure?: CallFailure } = {}
   return apiErrorStorage.run(call, async () => {
     let result: ErrorResult
     try {
       result = (await run()) as ErrorResult
     } catch (error) {
-      if (!call.docs) throw error
+      if (!call.docs && !(steps && call.failure)) throw error
       result = { isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] }
     }
-    const { docs } = call
-    if (!docs || !result?.isError || result.content?.some((c) => c.text?.includes(docs))) return result
-    return { ...result, content: [...(result.content ?? []), { type: 'text', text: `Docs: ${docs}` }] }
+    if (!result?.isError) return result
+    const { docs, failure } = call
+    const has = (part: string) => result.content?.some((c) => c.text?.includes(part))
+    const step = steps && failure && !has(NEXT_STEP) ? nextStep(failure) : undefined
+    const extra = [docs && !has(docs) ? `Docs: ${docs}` : undefined, step].filter((text) => text !== undefined)
+    return extra.length ? { ...result, content: [...(result.content ?? []), ...extra.map((text) => ({ type: 'text', text }))] } : result
   })
 }
 
@@ -73,8 +78,10 @@ interface ServerWithRegisterTool {
  * Call once right after `new McpServer(...)`, before registering any tools.
  * Safe to call multiple times — the patch is idempotent because it checks
  * for the __toolContextPatched marker.
+ *
+ * nextSteps: failed calls also say what to do next. Left off by the hosted server, which adds its own advice.
  */
-export function patchForToolContext(server: ServerWithRegisterTool): void {
+export function patchForToolContext(server: ServerWithRegisterTool, { nextSteps = false } = {}): void {
   if ((server as { __toolContextPatched?: boolean }).__toolContextPatched) return
 
   const original = server.registerTool.bind(server)
@@ -89,7 +96,7 @@ export function patchForToolContext(server: ServerWithRegisterTool): void {
   ): unknown {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const wrapped = (...args: any[]) =>
-      toolNameStorage.run(name, () => withApiDocs(() => handler(...args)))
+      toolNameStorage.run(name, () => withApiDocs(() => handler(...args), nextSteps))
     return original(name, schema, wrapped, ...rest)
   }
   // server.tool(name, ...variants, handler): the handler is always the last argument.
@@ -101,7 +108,7 @@ export function patchForToolContext(server: ServerWithRegisterTool): void {
       const handler = args[args.length - 1]
       if (typeof name === 'string' && typeof handler === 'function') {
         const fn = handler as (...a: unknown[]) => unknown
-        args[args.length - 1] = (...a: unknown[]) => toolNameStorage.run(name, () => withApiDocs(() => fn(...a)))
+        args[args.length - 1] = (...a: unknown[]) => toolNameStorage.run(name, () => withApiDocs(() => fn(...a), nextSteps))
       }
       return originalTool(...args)
     }
