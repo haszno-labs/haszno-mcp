@@ -46,7 +46,8 @@ export function resolveConnection(
   readConfig: () => HasznoConfig = readHasznoConfig,
 ): { apiKey?: string; basicAuth?: string; apiUrl?: string; withheld?: boolean } {
   // HASZNO_API_TOKEN (per-shop token) wins over the older key variables, as documented in the README.
-  const apiKey = env['HASZNO_API_TOKEN'] || env['HASZNO_API_KEY'] || env['ARFUTAR_API_KEY'] || undefined
+  // Trimmed: a value read from a file often ends with a line break.
+  const apiKey = [env['HASZNO_API_TOKEN'], env['HASZNO_API_KEY'], env['ARFUTAR_API_KEY']].map((key) => key?.trim()).find(Boolean)
   const basicAuth = env['HASZNO_BASIC'] || env['ARFUTAR_BASIC'] || undefined
   const envUrl = env['HASZNO_API_URL'] || env['ARFUTAR_API_URL'] || undefined
   if (apiKey || basicAuth) return { apiKey, basicAuth, apiUrl: envUrl }

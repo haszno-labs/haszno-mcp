@@ -6,11 +6,14 @@
  * and the hiding of customer contacts. So the general API tools run there instead of being rebuilt here.
  */
 import { HasznoApiError } from './error.js'
-import { request, type HttpOptions } from './http.js'
+import { lostWriteError, request, type HttpOptions } from './http.js'
 
 export type HostedResult = { content: Array<{ type: 'text'; text: string }>; isError?: boolean }
 
-type RpcAnswer = { result?: HostedResult; error?: { message?: string } } | undefined
+type RpcAnswer = { result?: HostedResult; error?: { code?: number; message?: string } } | undefined
+
+/** JSON-RPC: invalid request, unknown method, invalid params. The tool was not run. */
+const REFUSED = [-32600, -32601, -32602]
 
 const TIMEOUT_MS = 120_000
 
@@ -24,8 +27,9 @@ export async function callHostedTool(
     { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS },
     { read, accept: 'application/json, text/event-stream' },
   )
-  if (!answer?.result) throw new Error(answer?.error?.message ?? 'The hosted server gave no result.')
-  return answer.result
+  if (Array.isArray(answer?.result?.content)) return answer.result
+  const message = answer?.error?.message ?? 'The hosted server gave no result.'
+  throw read || REFUSED.includes(answer?.error?.code ?? 0) ? new Error(message) : lostWriteError(message)
 }
 
 export interface HostedRead<T> { data: T; truncated?: boolean; total?: number }

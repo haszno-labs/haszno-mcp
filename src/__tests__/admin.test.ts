@@ -481,13 +481,17 @@ describe('the admin token is masked when an error quotes it', () => {
     expect(JSON.stringify(res)).not.toContain('quoted_secret')
   })
 
-  it.each([token, 'haszno_adm_first\nquoted_secret'])('in a startup exception', async (adminToken) => {
+  it.each([
+    [token, 'invalid header value', 1],
+    ['haszno_adm_first\nquoted_secret', 'line break', 0], // refused before it reaches fetch
+  ])('in a startup exception', async (adminToken, reason, requests) => {
     const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
     try {
       const fn = vi.fn(async () => { throw new Error(`invalid header value: Bearer ${adminToken}`) }) as unknown as typeof fetch
       expect(await fetchAdminWhoami({ adminToken, baseUrl: 'https://api.test', fetch: fn })).toBeNull()
       const out = write.mock.calls.map((c) => String(c[0])).join('')
-      expect(out).toContain('invalid header value')
+      expect(out).toContain(reason)
+      expect(fn).toHaveBeenCalledTimes(requests)
       expect(out).not.toContain('quoted_secret')
     } finally {
       write.mockRestore()

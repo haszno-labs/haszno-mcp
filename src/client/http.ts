@@ -98,6 +98,13 @@ export async function readCapped(response: Response, maxBytes = MAX_BINARY_BYTES
   return Buffer.concat(chunks)
 }
 
+/** What is wrong with a credential, without quoting it; fetch would print it in its own error. */
+export function credentialProblem(key: string | undefined): string | undefined {
+  return key === undefined || /^[\t\x20-\x7e\x80-\xff]*$/.test(key)
+    ? undefined
+    : 'The API key has a line break or another character that cannot be sent, so nothing was sent. Copy it again on one line (HASZNO_API_TOKEN; for an admin token HASZNO_ADMIN_TOKEN).'
+}
+
 function buildAuthHeader(opts: HttpOptions): Record<string, string> {
   // Priority: explicit opts.apiKey > HASZNO_API_TOKEN (new, preferred for shop tokens) >
   //           HASZNO_API_KEY > ARFUTAR_API_KEY (legacy).
@@ -111,6 +118,8 @@ function buildAuthHeader(opts: HttpOptions): Record<string, string> {
        process.env['ARFUTAR_API_KEY'])
 
   if (key) {
+    const problem = credentialProblem(key)
+    if (problem) throw new Error(problem)
     // Shop API token → Bearer; any other key → x-api-key (legacy behaviour unchanged).
     if (isShopToken(key)) return { Authorization: `Bearer ${key}` }
     return { 'x-api-key': key }

@@ -103,7 +103,7 @@ const TOOLS: Array<{ name: string; title: string; description: string; input: z.
   },
   {
     name: 'haszno_api_call_status', title: 'API: call status',
-    description: "The state of a haszno_api_call that waits for the shop owner's approval: pending (approvalUrl is the page to decide on), executed (with the result), failed, rejected or expired. A rejected or expired call never runs.",
+    description: "The state of a haszno_api_call that waits for the shop owner's approval: pending (approvalUrl is the page to decide on), running (approved, not finished), executed (with the result), failed, rejected or expired. A rejected or expired call never runs. When `next` is there, follow it.",
     input: { actionId: z.number().int().positive().describe('actionId returned by haszno_api_call'), includeCustomer },
   },
 ]

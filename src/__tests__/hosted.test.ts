@@ -2,6 +2,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { describe, expect, it, vi } from 'vitest'
+import { resolveConnection } from '../client/config.js'
+import { credentialProblem, sendBinary } from '../client/http.js'
 import { createClient } from '../client/index.js'
 import { patchForToolContext } from '../client/tool-context.js'
 import { CORE_TOOLS, filterReadOnly, filterTools, parseToolGroups } from '../client/tool-filter.js'
@@ -54,6 +56,23 @@ describe('tools that run on the hosted server', () => {
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(result.isError).toBe(true)
     expect(result.text).toContain('Next step: no answer arrived, so the change may have been made. Do not repeat it')
+  })
+
+  it('says a write may have run when the answer has no result, but not when the request was refused', async () => {
+    for (const body of ['', '{}', '{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"Internal error"}}']) {
+      const { call } = await connect(vi.fn(async () => new Response(body, { status: 200 })))
+      const result = await call('haszno_api_call', { method: 'POST', path: '/api/x' })
+      expect(result.isError).toBe(true)
+      expect(result.text).toContain('the change may have been made')
+    }
+    const { call } = await connect(vi.fn(async () => Response.json({ jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'Invalid params' } })))
+    expect((await call('haszno_api_call', { method: 'POST', path: '/api/x' })).text).toBe('Invalid params')
+  })
+
+  it('passes a status it does not know through, with its next step', async () => {
+    const text = JSON.stringify({ status: 'running', result: null, next: 'Check again in about 10 seconds.' })
+    const { call } = await connect(vi.fn(async () => answer(text)))
+    expect(await call('haszno_api_call_status', { actionId: 1 })).toEqual({ isError: false, text })
   })
 
   it('leaves the advice of the hosted server alone', async () => {
@@ -116,5 +135,29 @@ describe('HASZNO_TOOLS=core', () => {
     expect(kept).toEqual(['haszno_today', 'haszno_booking_publish', 'haszno_account_doctor'])
     expect(unmatched()).toEqual([])
     expect(new Set(CORE_TOOLS).size).toBe(CORE_TOOLS.length)
+  })
+})
+
+describe('a credential with characters that no header can carry', () => {
+  it.each(['haszno_secret\nvalue', 'legacy\rsecret', 'haszno_sőcret'])('is never sent and never shown', async (apiKey) => {
+    expect(credentialProblem(apiKey)).toBeTruthy()
+    const fetch = vi.fn<typeof globalThis.fetch>()
+    for (const run of [
+      () => createClient({ apiKey, fetch, noEnvFallback: true }).products.list(),
+      () => sendBinary('POST', '/x', Buffer.from('x'), 'image/png', {}, { apiKey, fetch, noEnvFallback: true }),
+    ]) {
+      const message = await run().then(() => '', String)
+      expect(message).toContain('HASZNO_API_TOKEN')
+      expect(message).not.toMatch(/s.cret/)
+      expect(message).not.toContain('value')
+    }
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('does not mind a line break at the end, as from a file', () => {
+    expect(resolveConnection({ HASZNO_API_TOKEN: ' haszno_abc\n' }).apiKey).toBe('haszno_abc')
+    expect(credentialProblem('haszno_abc')).toBeUndefined()
+    expect(credentialProblem('a legacy key with spaces')).toBeUndefined()
+    expect(credentialProblem(undefined)).toBeUndefined()
   })
 })

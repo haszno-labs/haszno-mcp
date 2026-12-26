@@ -16,6 +16,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { createClient, isShopToken } from './client/index.js'
+import { credentialProblem } from './client/http.js'
 import { readHasznoConfig, resolveConnection } from './client/config.js'
 import { patchForToolContext } from './client/tool-context.js'
 import { filterTools, filterReadOnly, hideTools, parseReadOnly, parseToolGroups, SHOP_TOKEN_UNSUPPORTED } from './client/tool-filter.js'
@@ -64,6 +65,9 @@ async function main() {
   if (withheld) {
     process.stderr.write('haszno-mcp: the saved credentials belong to the apiUrl of the config file, so they are not sent to HASZNO_API_URL\n')
   }
+
+  const problem = credentialProblem(apiKey)
+  if (problem) process.stderr.write(`haszno-mcp: ${problem}\n`)
 
   // Admin token: env HASZNO_ADMIN_TOKEN takes priority; the config file is read even when user creds come from env.
   const { adminToken, baseUrl: adminBaseUrl } = resolveAdminConnection({
