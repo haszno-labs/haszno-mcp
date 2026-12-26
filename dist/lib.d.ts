@@ -789,7 +789,24 @@ interface WhoAmI {
     role: string;
     tokenScope: string | null;
 }
+interface ProposalQuery {
+    status?: ProposalStatus;
+    /** The three below count only for a decided status with a shop token, where the API gives 20 rows a request. */
+    productId?: number;
+    limit?: number;
+    offset?: number;
+}
+/** Without `page` these are all the proposals; with it, the asked page of them. */
 type ProposalList = Proposal[] & {
+    page?: {
+        hasMore: boolean;
+        total?: number;
+        note?: string;
+    };
+};
+/** `truncated` and `total` are set when the hosted server cut the list. */
+type ReportList = DailyReportSummary[] & {
+    truncated?: true;
     total?: number;
 };
 interface HasznoClient {
@@ -928,10 +945,7 @@ interface HasznoClient {
         }>;
     };
     proposals: {
-        /** `total` is set only when fewer rows were given than there are. */
-        list(params?: {
-            status?: ProposalStatus;
-        }): Promise<ProposalList>;
+        list(params?: ProposalQuery): Promise<ProposalList>;
         /** Everything pending needs approveAll and confirm; an empty body is refused. */
         approve(body?: {
             ids?: number[];
@@ -1045,7 +1059,7 @@ interface HasznoClient {
         get(slug: string): Promise<BlogPost>;
     };
     manager: {
-        listReports(): Promise<DailyReportSummary[]>;
+        listReports(): Promise<ReportList>;
         getReport(day: 'latest' | string): Promise<DailyReport | null>;
         getResearchBrief(): Promise<ResearchBrief>;
         postFindings(day: string, body: FindingsInput): Promise<DailyReport>;

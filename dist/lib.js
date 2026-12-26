@@ -238,9 +238,14 @@ async function readCapped(response, maxBytes = MAX_BINARY_BYTES) {
   }
   return Buffer.concat(chunks);
 }
+function credentialProblem(key) {
+  return key === void 0 || /^[\t\x20-\x7e\x80-\xff]*$/.test(key) ? void 0 : "The API key has a line break or another character that cannot be sent, so nothing was sent. Copy it again on one line (HASZNO_API_TOKEN; for an admin token HASZNO_ADMIN_TOKEN).";
+}
 function buildAuthHeader(opts) {
   const key = opts.noEnvFallback ? opts.apiKey : opts.apiKey ?? process.env["HASZNO_API_TOKEN"] ?? process.env["HASZNO_API_KEY"] ?? process.env["ARFUTAR_API_KEY"];
   if (key) {
+    const problem = credentialProblem(key);
+    if (problem) throw new Error(problem);
     if (isShopToken(key)) return { Authorization: `Bearer ${key}` };
     return { "x-api-key": key };
   }
@@ -1570,7 +1575,7 @@ function registerShopTools(server, opts, flags = {}) {
         priceGross: z3.number().int().min(1).max(2e9).nullable().optional().describe('New asking price in HUF gross, or null for "price on request"'),
         negotiable: z3.boolean().optional(),
         condition: z3.enum(CONDITIONS).optional(),
-        defects: z3.string().min(10).max(2e3).optional().describe('Defects or damage (at least 10 characters); required for "hasznalt" and "serult".'),
+        defects: z3.string().min(10).max(2e3).nullable().optional().describe('Defects or damage (at least 10 characters); required for "hasznalt" and "serult". null removes the text, for the other conditions.'),
         ...papers,
         county: z3.string().optional(),
         city: z3.string().min(1).max(80).optional(),
@@ -1583,7 +1588,7 @@ function registerShopTools(server, opts, flags = {}) {
         resellable: z3.boolean().optional(),
         partnerCommissionPct: z3.number().min(0).max(30).optional()
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false }
     },
     async (args) => {
       const { id, ...updates } = args;
@@ -1612,7 +1617,7 @@ function registerShopTools(server, opts, flags = {}) {
         resellable: updates.resellable ?? current["resellable"],
         partnerCommissionPct: updates.partnerCommissionPct ?? current["partnerCommissionPct"]
       };
-      for (const key of DEFECTS_AND_PAPERS) body[key] = updates[key] ?? current[key] ?? null;
+      for (const key of DEFECTS_AND_PAPERS) body[key] = updates[key] !== void 0 ? updates[key] : current[key] ?? null;
       try {
         const result = await put(`/api/v1/shop/ads/${id}`, body, opts);
         return json3(result);
@@ -2562,7 +2567,7 @@ var HoursRowsSchema = z5.array(z5.object({
   opensMin: minute.describe("Opening time in minutes from midnight (540 = 09:00)."),
   closesMin: minute.describe("Closing time in minutes from midnight (1080 = 18:00)."),
   resourceId: z5.number().int().positive().nullable().optional().describe("null = the whole location.")
-})).max(500);
+}).strict()).max(500);
 var HoursMapSchema = z5.record(
   z5.string(),
   z5.union([
@@ -2643,7 +2648,7 @@ function registerBookingTools(server, client) {
     {
       title: "Apply booking setup",
       description: "Bulk-apply a booking setup in one call. RECOMMENDED WORKFLOW: (1) call haszno_booking_get_setup to see current state, (2) call this tool with dryRun:true to see what would change, (3) show the diff to the user and ask for confirmation, (4) call again with confirm:true to write. Either dryRun:true OR confirm:true is required (not both). Omitting both returns guidance without making any change. Requires write scope.",
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         dryRun: z5.boolean().optional().describe("true = return a list of changes without writing (no confirm needed)."),
         confirm: z5.literal(true).optional().describe("Must be exactly true to apply changes (required unless dryRun is true)."),
@@ -2654,10 +2659,10 @@ function registerBookingTools(server, client) {
           headline: z5.string().max(80).optional().describe("Page headline (max 80 chars); same as theme.headline."),
           settings: z5.record(z5.string(), z5.unknown()).optional().describe("Other page settings to change: tagline, address, phone, contactEmail, stepMin, leadTimeMin, \u2026")
         }).strict().optional().describe("The booking page to create or update. Going live is haszno_booking_publish."),
-        services: z5.array(ServiceBodySchema.omit({ isOnlineBookable: true })).max(100).optional().describe("Services to create or update (matched by name). Others are left untouched."),
-        resources: z5.array(ResourceBodySchema).max(100).optional().describe("Staff, rooms or equipment to create or update (matched by name). Others are left untouched."),
+        services: z5.array(ServiceBodySchema.strict()).max(100).optional().describe("Services to create or update (matched by name). Others are left untouched."),
+        resources: z5.array(ResourceBodySchema.strict()).max(100).optional().describe("Staff, rooms or equipment to create or update (matched by name). Others are left untouched."),
         hours: z5.union([HoursRowsSchema, HoursMapSchema]).optional().describe("Opening hours; REPLACES all existing hours when given. Rows, or " + HOURS_MAP_HINT),
-        theme: ThemeBodySchema.optional().describe("Look of the page; only the given fields change.")
+        theme: ThemeBodySchema.strict().optional().describe("Look of the page; only the given fields change.")
       }
     },
     async (args) => {
@@ -3033,6 +3038,7 @@ function registerRepoTools(server, client) {
 }
 
 // src/client/hosted.ts
+var REFUSED = [-32600, -32601, -32602];
 var TIMEOUT_MS = 12e4;
 async function callHostedTool(name, args, opts, { read }) {
   const answer = await request(
@@ -3042,8 +3048,9 @@ async function callHostedTool(name, args, opts, { read }) {
     { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS },
     { read, accept: "application/json, text/event-stream" }
   );
-  if (!answer?.result) throw new Error(answer?.error?.message ?? "The hosted server gave no result.");
-  return answer.result;
+  if (Array.isArray(answer?.result?.content)) return answer.result;
+  const message2 = answer?.error?.message ?? "The hosted server gave no result.";
+  throw read || REFUSED.includes(answer?.error?.code ?? 0) ? new Error(message2) : lostWriteError(message2);
 }
 async function readThroughHosted(path3, query, opts) {
   const result = await callHostedTool("haszno_api_read", { path: path3, ...query && { query } }, opts, { read: true });
@@ -3105,6 +3112,33 @@ function notSupportedLegacy(op) {
 function segment(value) {
   if (value === "." || value === "..") throw new Error(`Invalid value in a URL path: "${value}"`);
   return encodeURIComponent(value);
+}
+var RELAY_ROWS = 20;
+var MAX_PRODUCT_SCAN = 400;
+async function listDecided({ status, productId, limit = 25, offset = 0 }, opts) {
+  const skip = productId === void 0 ? 0 : offset;
+  const found = [];
+  let position = productId === void 0 ? offset : 0;
+  let end = false;
+  while (!end && found.length <= skip + limit && (productId === void 0 || position < MAX_PRODUCT_SCAN)) {
+    const { data, truncated } = await readThroughHosted(
+      "/api/proposals",
+      { status, limit: String(RELAY_ROWS), offset: String(position) },
+      opts
+    );
+    if (!Array.isArray(data)) throw new Error("The hosted server gave no list of proposals.");
+    found.push(...data.filter((row) => productId === void 0 || row.productId === productId));
+    position += data.length;
+    end = data.length === 0 || !truncated && data.length < RELAY_ROWS;
+  }
+  const rows = found.slice(skip, skip + limit);
+  rows.page = {
+    hasMore: found.length > skip + limit,
+    // Past the end nothing tells how many there are.
+    ...end && (productId !== void 0 || offset === 0 || found.length > 0) && { total: productId === void 0 ? offset + found.length : found.length },
+    ...!end && productId !== void 0 && found.length <= skip + limit && { note: `Only the newest ${position} proposals with this status were searched for the product; older ones are on https://haszno.com/app/jovahagyas.` }
+  };
+  return rows;
 }
 function listBlog(params, opts) {
   const qs = new URLSearchParams();
@@ -3184,11 +3218,7 @@ function createShopTokenClient(opts) {
     },
     proposals: {
       // /api/agent/proposals knows only the pending ones and ignores a status: the others come from /api/proposals.
-      list: async (params) => {
-        if (!params?.status || params.status === "pending") return get("/api/agent/proposals", o);
-        const { data, truncated, total } = await readThroughHosted("/api/proposals", { status: params.status }, o);
-        return truncated ? Object.assign(data, { total: total ?? data.length + 1 }) : data;
-      },
+      list: async (params = {}) => !params.status || params.status === "pending" ? get("/api/agent/proposals", o) : listDecided(params, o),
       // approve/reject/rollback are human-only — blocked for agent tokens
       approve: notSupported("proposals.approve"),
       reject: notSupported("proposals.reject"),
@@ -3235,7 +3265,10 @@ function createShopTokenClient(opts) {
     },
     manager: {
       // The REST route refuses a shop token.
-      listReports: async () => (await readThroughHosted("/api/daily-reports", void 0, o)).data,
+      listReports: async () => {
+        const { data, truncated, total } = await readThroughHosted("/api/daily-reports", void 0, o);
+        return truncated ? Object.assign(data, { truncated, total }) : data;
+      },
       getReport: (day) => day === "latest" ? get("/api/agent/daily-report", o) : get(`/api/agent/daily-report/${segment(day)}`, o),
       getResearchBrief: () => get("/api/agent/research-brief", o),
       postFindings: (day, body) => post(`/api/agent/daily-report/${segment(day)}/findings`, body, o),
@@ -3370,9 +3403,17 @@ function createLegacyClient(opts) {
       undoUnlists: (body) => post("/api/rule-runs/undo", body, o)
     },
     proposals: {
-      list: (params) => {
-        const qs = params?.status ? `?status=${params.status}` : "";
-        return get(`/api/proposals${qs}`, o);
+      // The API gives 50 rows unless asked for more, 200 at most.
+      list: async (params) => {
+        const all = [];
+        for (const seen = /* @__PURE__ */ new Set(); ; ) {
+          const query = new URLSearchParams({ ...params?.status && { status: params.status }, limit: "200", offset: String(all.length) });
+          const rows = await get(`/api/proposals?${query}`, o);
+          const fresh = rows.filter((row) => !seen.has(row.id));
+          fresh.forEach((row) => seen.add(row.id));
+          all.push(...fresh);
+          if (rows.length < 200 || !fresh.length) return all;
+        }
       },
       approve: (body) => post("/api/proposals/approve", body ?? {}, o),
       reject: (body) => post("/api/proposals/reject", body, o),

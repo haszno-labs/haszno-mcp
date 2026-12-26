@@ -240,9 +240,14 @@ async function readCapped(response, maxBytes = MAX_BINARY_BYTES) {
   }
   return Buffer.concat(chunks);
 }
+function credentialProblem(key) {
+  return key === void 0 || /^[\t\x20-\x7e\x80-\xff]*$/.test(key) ? void 0 : "The API key has a line break or another character that cannot be sent, so nothing was sent. Copy it again on one line (HASZNO_API_TOKEN; for an admin token HASZNO_ADMIN_TOKEN).";
+}
 function buildAuthHeader(opts) {
   const key = opts.noEnvFallback ? opts.apiKey : opts.apiKey ?? process.env["HASZNO_API_TOKEN"] ?? process.env["HASZNO_API_KEY"] ?? process.env["ARFUTAR_API_KEY"];
   if (key) {
+    const problem = credentialProblem(key);
+    if (problem) throw new Error(problem);
     if (isShopToken(key)) return { Authorization: `Bearer ${key}` };
     return { "x-api-key": key };
   }
@@ -398,6 +403,7 @@ async function getBinary(path5, opts) {
 }
 
 // src/client/hosted.ts
+var REFUSED = [-32600, -32601, -32602];
 var TIMEOUT_MS = 12e4;
 async function callHostedTool(name, args, opts, { read: read2 }) {
   const answer2 = await request(
@@ -407,8 +413,9 @@ async function callHostedTool(name, args, opts, { read: read2 }) {
     { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS },
     { read: read2, accept: "application/json, text/event-stream" }
   );
-  if (!answer2?.result) throw new Error(answer2?.error?.message ?? "The hosted server gave no result.");
-  return answer2.result;
+  if (Array.isArray(answer2?.result?.content)) return answer2.result;
+  const message2 = answer2?.error?.message ?? "The hosted server gave no result.";
+  throw read2 || REFUSED.includes(answer2?.error?.code ?? 0) ? new Error(message2) : lostWriteError(message2);
 }
 async function readThroughHosted(path5, query2, opts) {
   const result = await callHostedTool("haszno_api_read", { path: path5, ...query2 && { query: query2 } }, opts, { read: true });
@@ -470,6 +477,33 @@ function notSupportedLegacy(op) {
 function segment(value) {
   if (value === "." || value === "..") throw new Error(`Invalid value in a URL path: "${value}"`);
   return encodeURIComponent(value);
+}
+var RELAY_ROWS = 20;
+var MAX_PRODUCT_SCAN = 400;
+async function listDecided({ status, productId, limit: limit2 = 25, offset = 0 }, opts) {
+  const skip = productId === void 0 ? 0 : offset;
+  const found = [];
+  let position = productId === void 0 ? offset : 0;
+  let end = false;
+  while (!end && found.length <= skip + limit2 && (productId === void 0 || position < MAX_PRODUCT_SCAN)) {
+    const { data, truncated } = await readThroughHosted(
+      "/api/proposals",
+      { status, limit: String(RELAY_ROWS), offset: String(position) },
+      opts
+    );
+    if (!Array.isArray(data)) throw new Error("The hosted server gave no list of proposals.");
+    found.push(...data.filter((row) => productId === void 0 || row.productId === productId));
+    position += data.length;
+    end = data.length === 0 || !truncated && data.length < RELAY_ROWS;
+  }
+  const rows = found.slice(skip, skip + limit2);
+  rows.page = {
+    hasMore: found.length > skip + limit2,
+    // Past the end nothing tells how many there are.
+    ...end && (productId !== void 0 || offset === 0 || found.length > 0) && { total: productId === void 0 ? offset + found.length : found.length },
+    ...!end && productId !== void 0 && found.length <= skip + limit2 && { note: `Only the newest ${position} proposals with this status were searched for the product; older ones are on https://haszno.com/app/jovahagyas.` }
+  };
+  return rows;
 }
 function listBlog(params, opts) {
   const qs2 = new URLSearchParams();
@@ -549,11 +583,7 @@ function createShopTokenClient(opts) {
     },
     proposals: {
       // /api/agent/proposals knows only the pending ones and ignores a status: the others come from /api/proposals.
-      list: async (params) => {
-        if (!params?.status || params.status === "pending") return get("/api/agent/proposals", o);
-        const { data, truncated, total } = await readThroughHosted("/api/proposals", { status: params.status }, o);
-        return truncated ? Object.assign(data, { total: total ?? data.length + 1 }) : data;
-      },
+      list: async (params = {}) => !params.status || params.status === "pending" ? get("/api/agent/proposals", o) : listDecided(params, o),
       // approve/reject/rollback are human-only — blocked for agent tokens
       approve: notSupported("proposals.approve"),
       reject: notSupported("proposals.reject"),
@@ -600,7 +630,10 @@ function createShopTokenClient(opts) {
     },
     manager: {
       // The REST route refuses a shop token.
-      listReports: async () => (await readThroughHosted("/api/daily-reports", void 0, o)).data,
+      listReports: async () => {
+        const { data, truncated, total } = await readThroughHosted("/api/daily-reports", void 0, o);
+        return truncated ? Object.assign(data, { truncated, total }) : data;
+      },
       getReport: (day) => day === "latest" ? get("/api/agent/daily-report", o) : get(`/api/agent/daily-report/${segment(day)}`, o),
       getResearchBrief: () => get("/api/agent/research-brief", o),
       postFindings: (day, body) => post(`/api/agent/daily-report/${segment(day)}/findings`, body, o),
@@ -735,9 +768,17 @@ function createLegacyClient(opts) {
       undoUnlists: (body) => post("/api/rule-runs/undo", body, o)
     },
     proposals: {
-      list: (params) => {
-        const qs2 = params?.status ? `?status=${params.status}` : "";
-        return get(`/api/proposals${qs2}`, o);
+      // The API gives 50 rows unless asked for more, 200 at most.
+      list: async (params) => {
+        const all = [];
+        for (const seen = /* @__PURE__ */ new Set(); ; ) {
+          const query2 = new URLSearchParams({ ...params?.status && { status: params.status }, limit: "200", offset: String(all.length) });
+          const rows = await get(`/api/proposals?${query2}`, o);
+          const fresh = rows.filter((row) => !seen.has(row.id));
+          fresh.forEach((row) => seen.add(row.id));
+          all.push(...fresh);
+          if (rows.length < 200 || !fresh.length) return all;
+        }
       },
       approve: (body) => post("/api/proposals/approve", body ?? {}, o),
       reject: (body) => post("/api/proposals/reject", body, o),
@@ -899,7 +940,7 @@ function sameApiUrl(a, b) {
   return normalize(a) === normalize(b);
 }
 function resolveConnection(env, readConfig = readHasznoConfig) {
-  const apiKey = env["HASZNO_API_TOKEN"] || env["HASZNO_API_KEY"] || env["ARFUTAR_API_KEY"] || void 0;
+  const apiKey = [env["HASZNO_API_TOKEN"], env["HASZNO_API_KEY"], env["ARFUTAR_API_KEY"]].map((key) => key?.trim()).find(Boolean);
   const basicAuth = env["HASZNO_BASIC"] || env["ARFUTAR_BASIC"] || void 0;
   const envUrl = env["HASZNO_API_URL"] || env["ARFUTAR_API_URL"] || void 0;
   if (apiKey || basicAuth) return { apiKey, basicAuth, apiUrl: envUrl };
@@ -1444,13 +1485,13 @@ before it takes effect.  Each proposal has:
   \u2022 batchId \u2014 groups proposals applied together (use for rollback)
 
 Use this tool to review pending proposals before calling approve/reject,
-or to audit previously approved/rejected ones.
+or, with \`status\`, to audit decided ones.
 
 Returns up to \`limit\` proposals (default 25, max 100) starting at \`offset\`.
-Includes a \`_meta\` field with total count hint and pagination cursor.`,
+\`_meta.hasMore\` tells whether a next page exists. \`_meta.total\` is left out when it is not known.`,
       inputSchema: {
         status: z3.enum(["pending", "approved", "rejected", "rolled_back", "stale"]).optional().describe(
-          'Filter by status. Omitted: a shop token (haszno_\u2026) gets the pending ones, other credentials every status. "pending" is the most useful \u2014 these need a decision.'
+          "Only proposals with this status. Default: pending, the ones that need a decision."
         ),
         productId: z3.number().int().positive().optional().describe("Narrow to a single product ID."),
         limit: z3.number().int().min(1).max(100).default(25).describe("Maximum number of proposals to return (1\u2013100, default 25)."),
@@ -1463,21 +1504,14 @@ Includes a \`_meta\` field with total count hint and pagination cursor.`,
     },
     async (args) => {
       try {
+        const { status, productId, limit: limit2, offset } = args;
         const all = await client.proposals.list(
-          args.status ? { status: args.status } : void 0
+          !status ? void 0 : status === "pending" ? { status } : { status, productId, limit: limit2, offset }
         );
-        const filtered = args.productId != null ? all.filter((p) => p.productId === args.productId) : all;
-        const page = filtered.slice(args.offset, args.offset + args.limit);
-        const cut = all.total;
-        const total = cut !== void 0 && args.productId == null ? cut : filtered.length;
+        const filtered = all.page || productId == null ? all : all.filter((p) => p.productId === productId);
+        const page = all.page ? all : filtered.slice(offset, offset + limit2);
         return ok({
-          _meta: {
-            total,
-            offset: args.offset,
-            limit: args.limit,
-            hasMore: args.offset + args.limit < filtered.length || cut !== void 0,
-            ...cut !== void 0 && { note: `Only the newest ${all.length} of ${cut} could be read with a shop token; the rest is on https://haszno.com/app/jovahagyas.` }
-          },
+          _meta: { offset, limit: limit2, ...all.page ?? { total: filtered.length, hasMore: offset + limit2 < filtered.length } },
           proposals: page.map((p) => ({
             id: p.id,
             productId: p.productId,
@@ -1586,7 +1620,7 @@ session. Use the Haszno web app at https://haszno.com/app/jovahagyas instead.
 This tool works with legacy key (x-api-key) and HTTP Basic credentials.
 
 If \`ids\` is provided: approve only those proposal IDs.
-If \`ids\` is omitted: approve ALL pending proposals (batch-approve).
+If \`approveAll: true\` is provided instead: approve ALL pending proposals. One of the two is required.
 
 On success returns:
   \u2022 batchId \u2014 ID of the approval batch (save this \u2014 you can roll it back with
@@ -1596,12 +1630,13 @@ On success returns:
 Workflow:
   1. Call haszno_proposals_list with status:"pending" to see what is pending.
   2. Optionally call haszno_proposals_market per product to check context.
-  3. Call this tool with the IDs you want to approve (or no IDs for all).
+  3. Call this tool with the IDs you want to approve (or approveAll: true when the user asked for all).
   4. Save the returned batchId in case you need to roll back.`,
       inputSchema: {
         ids: z3.array(z3.number().int().positive()).optional().describe(
-          "Proposal IDs to approve. Omit to approve all pending proposals (use with care)."
+          "Proposal IDs to approve."
         ),
+        approveAll: z3.boolean().optional().describe("true = approve every pending proposal, instead of ids. Only when the user asked for all of them."),
         confirm: z3.boolean().describe("Must be true to proceed. Safety gate \u2014 prevents accidental writes.")
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
@@ -1612,9 +1647,12 @@ Workflow:
     async (args) => {
       const gate = requireConfirm(args.confirm);
       if (gate) return gate;
+      if (!args.ids?.length === !args.approveAll) {
+        return err("Nothing was approved. Pass either ids (from haszno_proposals_list), or approveAll: true for every pending proposal.");
+      }
       try {
         const result = await client.proposals.approve(
-          args.ids ? { ids: args.ids } : { approveAll: true, confirm: true }
+          args.approveAll ? { approveAll: true, confirm: true } : { ids: args.ids }
         );
         return ok({
           batchId: result.batchId,
@@ -2430,7 +2468,7 @@ var TOOLS = [
   {
     name: "haszno_api_call_status",
     title: "API: call status",
-    description: "The state of a haszno_api_call that waits for the shop owner's approval: pending (approvalUrl is the page to decide on), executed (with the result), failed, rejected or expired. A rejected or expired call never runs.",
+    description: "The state of a haszno_api_call that waits for the shop owner's approval: pending (approvalUrl is the page to decide on), running (approved, not finished), executed (with the result), failed, rejected or expired. A rejected or expired call never runs. When `next` is there, follow it.",
     input: { actionId: z8.number().int().positive().describe("actionId returned by haszno_api_call"), includeCustomer }
   }
 ];
@@ -2671,7 +2709,7 @@ useful for verifying the feeds are populated after a supplier import.`,
         googleUrl = urls?.["google"];
       } catch (err2) {
         if (err2 instanceof HasznoApiError && (err2.status === 401 || err2.status === 403)) {
-          return reply({ available: false, open: "https://haszno.com/app/feedek", note: "A shop token does not get the feed links here. Ask the owner to open this page and copy them into the partner dashboard. Only if the user asks for the links in this conversation: haszno_api_call with GET /api/feeds/token (its first call creates them)." });
+          return reply({ available: false, open: "https://haszno.com/app/feedek", note: "A shop token does not get the feed links here. Ask the owner to open this page and copy them into the partner dashboard." });
         }
         return { ...reply({ error: err2.message }), isError: true };
       }
@@ -3943,13 +3981,13 @@ function registerManagerTools(server, client) {
     "haszno_daily_report",
     {
       title: "Napi piaci jelent\xE9s lek\xE9r\xE9se",
-      description: 'Visszaadja a bolt napi piaci jelent\xE9s\xE9t. Ha `day` nincs megadva (vagy "latest"), a legut\xF3bbi el\xE9rhet\u0151 nap jelent\xE9se j\xF6n. Ha a list\xE1t k\xE9red (list: true), az utols\xF3 30 nap \xF6sszefoglal\xF3it adja vissza. A jelent\xE9s tartalmaz rendszerb\u0151l gener\xE1lt elemeket (\xE1rv\xE1ltoz\xE1sok, trendel\u0151k, k\xE9szlethi\xE1nyok, top elad\xE1sok, lehet\u0151s\xE9gek) \xE9s agent \xE1ltal bek\xFCld\xF6tt kutat\xE1si eredm\xE9nyeket. Visszat\xE9r: DailyReport (vagy DailyReportSummary[], ha list=true).\n\nMez\u0151k \u2014 DailyReport: { id, day, headline, summary, items[] }.\nMez\u0151k \u2014 ReportItem: { id, origin ("rendszer"|"agent"), kind, title, body, changePct, keyword, productId, productName, sourceName, sourceUrl, suggestedAction, action }.\n\nAz \u201Eaction" mez\u0151 mutatja, ha az elemb\u0151l m\xE1r javaslat keletkezett.\nA j\xF3v\xE1hagy\xE1s \xE9s a visszavon\xE1s a bolt tulajdonos\xE1\xE9 a Haszno fel\xFClet\xE9n.',
+      description: 'Visszaadja a bolt napi piaci jelent\xE9s\xE9t. Ha `day` nincs megadva (vagy "latest"), a legut\xF3bbi el\xE9rhet\u0151 nap jelent\xE9se j\xF6n. Ha a list\xE1t k\xE9red (list: true), a legut\xF3bbi napok \xF6sszefoglal\xF3it adja vissza, a leg\xFAjabbal kezdve. Ha ilyenkor truncated: true j\xF6n, a `total` napb\xF3l csak a legfrissebbek l\xE1tszanak; egy r\xE9gebbi napot a `day` mez\u0151vel k\xE9rj le. A jelent\xE9s tartalmaz rendszerb\u0151l gener\xE1lt elemeket (\xE1rv\xE1ltoz\xE1sok, trendel\u0151k, k\xE9szlethi\xE1nyok, top elad\xE1sok, lehet\u0151s\xE9gek) \xE9s agent \xE1ltal bek\xFCld\xF6tt kutat\xE1si eredm\xE9nyeket. Visszat\xE9r: DailyReport (vagy DailyReportSummary[], ha list=true).\n\nMez\u0151k \u2014 DailyReport: { id, day, headline, summary, items[] }.\nMez\u0151k \u2014 ReportItem: { id, origin ("rendszer"|"agent"), kind, title, body, changePct, keyword, productId, productName, sourceName, sourceUrl, suggestedAction, action }.\n\nAz \u201Eaction" mez\u0151 mutatja, ha az elemb\u0151l m\xE1r javaslat keletkezett.\nA j\xF3v\xE1hagy\xE1s \xE9s a visszavon\xE1s a bolt tulajdonos\xE1\xE9 a Haszno fel\xFClet\xE9n.',
       inputSchema: {
         day: z15.string().optional().describe(
           'YYYY-MM-DD form\xE1tum\xFA d\xE1tum, "latest", vagy \xFCresen hagyva = legut\xF3bbi. Ha list=true, ez a param\xE9ter nem \xE9rv\xE9nyes.'
         ),
         list: z15.boolean().optional().describe(
-          "true \u2192 az utols\xF3 30 nap r\xF6vid \xF6sszefoglal\xF3it adja vissza (DailyReportSummary[]); false/\xFCresen = teljes napi jelent\xE9s."
+          "true \u2192 a legut\xF3bbi napok r\xF6vid \xF6sszefoglal\xF3it adja vissza (\xE1ltal\xE1ban 20 nap, DailyReportSummary[]); false/\xFCresen = teljes napi jelent\xE9s."
         )
       },
       annotations: { readOnlyHint: true }
@@ -3957,7 +3995,7 @@ function registerManagerTools(server, client) {
     async (args) => {
       if (args.list) {
         const reports = await client.manager.listReports();
-        return { content: [{ type: "text", text: JSON.stringify({ reports }) }] };
+        return { content: [{ type: "text", text: JSON.stringify({ reports, ...reports.truncated && { truncated: true, total: reports.total } }) }] };
       }
       const day = args.day ?? "latest";
       if (day !== "latest" && !isValidDay(day)) {
@@ -5329,7 +5367,7 @@ function registerShopTools(server, opts, flags = {}) {
         priceGross: z18.number().int().min(1).max(2e9).nullable().optional().describe('New asking price in HUF gross, or null for "price on request"'),
         negotiable: z18.boolean().optional(),
         condition: z18.enum(CONDITIONS).optional(),
-        defects: z18.string().min(10).max(2e3).optional().describe('Defects or damage (at least 10 characters); required for "hasznalt" and "serult".'),
+        defects: z18.string().min(10).max(2e3).nullable().optional().describe('Defects or damage (at least 10 characters); required for "hasznalt" and "serult". null removes the text, for the other conditions.'),
         ...papers,
         county: z18.string().optional(),
         city: z18.string().min(1).max(80).optional(),
@@ -5342,7 +5380,7 @@ function registerShopTools(server, opts, flags = {}) {
         resellable: z18.boolean().optional(),
         partnerCommissionPct: z18.number().min(0).max(30).optional()
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false }
     },
     async (args) => {
       const { id, ...updates } = args;
@@ -5371,7 +5409,7 @@ function registerShopTools(server, opts, flags = {}) {
         resellable: updates.resellable ?? current["resellable"],
         partnerCommissionPct: updates.partnerCommissionPct ?? current["partnerCommissionPct"]
       };
-      for (const key of DEFECTS_AND_PAPERS) body[key] = updates[key] ?? current[key] ?? null;
+      for (const key of DEFECTS_AND_PAPERS) body[key] = updates[key] !== void 0 ? updates[key] : current[key] ?? null;
       try {
         const result = await put(`/api/v1/shop/ads/${id}`, body, opts);
         return json5(result);
@@ -6321,7 +6359,7 @@ var HoursRowsSchema = z20.array(z20.object({
   opensMin: minute.describe("Opening time in minutes from midnight (540 = 09:00)."),
   closesMin: minute.describe("Closing time in minutes from midnight (1080 = 18:00)."),
   resourceId: z20.number().int().positive().nullable().optional().describe("null = the whole location.")
-})).max(500);
+}).strict()).max(500);
 var HoursMapSchema = z20.record(
   z20.string(),
   z20.union([
@@ -6402,7 +6440,7 @@ function registerBookingTools(server, client) {
     {
       title: "Apply booking setup",
       description: "Bulk-apply a booking setup in one call. RECOMMENDED WORKFLOW: (1) call haszno_booking_get_setup to see current state, (2) call this tool with dryRun:true to see what would change, (3) show the diff to the user and ask for confirmation, (4) call again with confirm:true to write. Either dryRun:true OR confirm:true is required (not both). Omitting both returns guidance without making any change. Requires write scope.",
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         dryRun: z20.boolean().optional().describe("true = return a list of changes without writing (no confirm needed)."),
         confirm: z20.literal(true).optional().describe("Must be exactly true to apply changes (required unless dryRun is true)."),
@@ -6413,10 +6451,10 @@ function registerBookingTools(server, client) {
           headline: z20.string().max(80).optional().describe("Page headline (max 80 chars); same as theme.headline."),
           settings: z20.record(z20.string(), z20.unknown()).optional().describe("Other page settings to change: tagline, address, phone, contactEmail, stepMin, leadTimeMin, \u2026")
         }).strict().optional().describe("The booking page to create or update. Going live is haszno_booking_publish."),
-        services: z20.array(ServiceBodySchema.omit({ isOnlineBookable: true })).max(100).optional().describe("Services to create or update (matched by name). Others are left untouched."),
-        resources: z20.array(ResourceBodySchema).max(100).optional().describe("Staff, rooms or equipment to create or update (matched by name). Others are left untouched."),
+        services: z20.array(ServiceBodySchema.strict()).max(100).optional().describe("Services to create or update (matched by name). Others are left untouched."),
+        resources: z20.array(ResourceBodySchema.strict()).max(100).optional().describe("Staff, rooms or equipment to create or update (matched by name). Others are left untouched."),
         hours: z20.union([HoursRowsSchema, HoursMapSchema]).optional().describe("Opening hours; REPLACES all existing hours when given. Rows, or " + HOURS_MAP_HINT),
-        theme: ThemeBodySchema.optional().describe("Look of the page; only the given fields change.")
+        theme: ThemeBodySchema.strict().optional().describe("Look of the page; only the given fields change.")
       }
     },
     async (args) => {
@@ -6663,7 +6701,8 @@ function isAdminToken(key) {
   return !!key?.startsWith(ADMIN_TOKEN_PREFIX);
 }
 function resolveAdminConnection(env, config) {
-  if (env.adminToken) return { adminToken: env.adminToken, baseUrl: env.apiUrl ?? config.apiUrl };
+  const adminToken = env.adminToken?.trim();
+  if (adminToken) return { adminToken, baseUrl: env.apiUrl ?? config.apiUrl };
   if (env.apiUrl && !sameApiUrl(env.apiUrl, config.apiUrl)) return { baseUrl: env.apiUrl };
   return { adminToken: config.adminToken, baseUrl: config.apiUrl };
 }
@@ -7669,6 +7708,9 @@ async function main() {
   if (withheld) {
     process.stderr.write("haszno-mcp: the saved credentials belong to the apiUrl of the config file, so they are not sent to HASZNO_API_URL\n");
   }
+  const problem = credentialProblem(apiKey);
+  if (problem) process.stderr.write(`haszno-mcp: ${problem}
+`);
   const { adminToken, baseUrl: adminBaseUrl } = resolveAdminConnection({
     adminToken: process.env["HASZNO_ADMIN_TOKEN"],
     apiUrl: process.env["HASZNO_API_URL"] || process.env["ARFUTAR_API_URL"] || void 0
