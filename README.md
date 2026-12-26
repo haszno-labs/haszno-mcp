@@ -10,7 +10,7 @@
 
 **Haszno MCP Server** — for Claude and other MCP-compatible AI agents.
 
-For webshops worldwide: SEO and market data (keywords, backlinks, competitors, site audits, prices), plus the products, pricing, orders and supplier catalog of your own Haszno shop. This package runs on stdio; Haszno also hosts a server at `https://haszno.com/api/mcp`.
+Tools for webshops worldwide: the products, pricing, orders and supplier catalog of your own Haszno shop, plus SEO and market data (keywords, backlinks, competitors, site audits, prices). This package runs on stdio; Haszno also hosts a server at `https://haszno.com/api/mcp`.
 
 [**Haszno Intelligence**](https://haszno.com/en/adat-api) · Explore market prices, price history, search trends and domain data in the Haszno Data API catalogue.
 
@@ -84,7 +84,7 @@ claude mcp add haszno -e HASZNO_API_TOKEN=haszno_xxxx -- npx -y @haszno/mcp
 
 With all tools loaded, `haszno_google_growth_skill` is a guide to a better Google ranking for your shop, and `haszno_google_page_check` shows what Google can read on one of its pages.
 
-**Good fit:** webshops and SEO work on the Hungarian market. During the beta it is free within a daily credit budget.
+**Good fit:** running your Haszno shop from an agent anywhere, and SEO work on the Hungarian market, where the data is fullest. During the beta it is free within a daily credit budget.
 
 **Not a fit:** Google ranking positions, and keyword data for other countries. Positions come from Haszno's own index of
 webshops, coverage outside Hungary is thin, and search volume is missing for many keywords. A 404 means "no data", not zero.

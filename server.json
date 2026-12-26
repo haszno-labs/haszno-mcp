@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.haszno-labs/haszno",
   "title": "Haszno – SEO, market data and webshop tools",
-  "description": "For webshops worldwide: keywords, backlinks, competitors, audits, prices and your Haszno shop.",
+  "description": "Tools for webshops worldwide: products, prices and orders, plus SEO and market data.",
   "version": "0.16.1",
   "websiteUrl": "https://haszno.com/en/adat-api",
   "repository": {
