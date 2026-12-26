@@ -1,9 +1,9 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.haszno-labs/haszno",
-  "title": "Haszno – SEO and market data for Hungary",
-  "description": "SEO data for Hungary: keywords, backlinks, competitors, audits, prices. Plus Haszno shop tools.",
-  "version": "0.16.0",
+  "title": "Haszno – SEO, market data and webshop tools",
+  "description": "Tools for webshops worldwide: products, prices and orders, plus SEO and market data.",
+  "version": "0.16.1",
   "websiteUrl": "https://haszno.com/en/adat-api",
   "repository": {
     "url": "https://github.com/haszno-labs/haszno-mcp",
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@haszno/mcp",
-      "version": "0.16.0",
+      "version": "0.16.1",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
