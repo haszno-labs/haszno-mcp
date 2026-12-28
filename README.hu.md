@@ -10,9 +10,33 @@
 
 **Haszno MCP szerver** — Claude-hoz és más MCP-kompatibilis AI ügynökhöz.
 
-A szerver stdio transzporton fut, és hozzáférést ad a Haszno árazási platformhoz: termékek, árajánlatok, automatikák, megrendelések, partnerkatakógus és termékötletek.
+A szerver stdio transzporton fut, és hozzáférést ad a Haszno árazási platformhoz: termékek, árajánlatok, automatikák, megrendelések, partnerkatalógus és termékötletek.
 
 [**Haszno Intelligence**](https://haszno.com/hu/adat-api) · A Haszno Adat-API katalógusában piaci árakat, ártörténetet, keresési trendeket és domainadatokat találsz.
+
+---
+
+## Mit tud?
+
+| Terület | E szerver eszköze | Útmutató |
+|---|---|---|
+| Bolt és rendelések | `haszno_today`, `haszno_orders_list` | [Webshop](https://docs.haszno.com/hu/webshop.html) |
+| Termékek és árazás | `haszno_products_list`, `haszno_proposals_propose` | [Automatizmusok](https://docs.haszno.com/hu/automations.html) |
+| Készlet és utánrendelés | `haszno_api_read`, útvonal: `/api/restock` | [Utánrendelés](https://docs.haszno.com/hu/restock.html) |
+| Webshop-szerkesztő | csak a hosztolt szerveren | [Webshop](https://docs.haszno.com/hu/webshop.html) |
+| Piaci és SEO-adatok | `haszno_market_keyword_metrics` | [Adat-API](https://docs.haszno.com/hu/data-api.html) |
+| Marketing és blog | `haszno_google_growth_skill`, `haszno_blog_latest` | [Marketing](https://docs.haszno.com/hu/marketing.html) |
+| Stúdió | csak a hosztolt szerveren | [Stúdió](https://docs.haszno.com/hu/studio.html) |
+| Figyelők és automatizmusok | `haszno_list_approvals`; szabály módosítása: hosztolt szerver | [Automatizmusok](https://docs.haszno.com/hu/automations.html) |
+| Időpontfoglalás | `haszno_booking_get_setup` | [Időpontfoglalás](https://docs.haszno.com/hu/booking.html) |
+| Étterem és edzőterem | modulok: `haszno_modules_manifest`; a többi: hosztolt szerver | [Étterem](https://docs.haszno.com/hu/restaurant.html) |
+| Számlák | csak a hosztolt szerveren | [Számlák](https://docs.haszno.com/hu/invoices.html) |
+| Telepítések | kód: `haszno_repo_list`; Vercel és Coolify: hosztolt szerver | [Telepítések](https://docs.haszno.com/hu/deployments.html) |
+| Piactér és állások | `haszno_shop_search_ads`, `haszno_jobs_search` | [Modulok](https://docs.haszno.com/hu/modules.html) |
+
+A hosztolt szerver a `https://haszno.com/api/mcp`, annak ezekre saját eszközei vannak ([hosztolt vagy helyi?](#hosztolt-vagy-helyi)). Innen a
+`haszno_api_list` bármi másnak megkeresi az API-útvonalát, bolt-tokennel. Ha nem tudod, melyik eszköz kell, kérdezd a `haszno_capabilities`
+eszközt. Minden, amit a Haszno tud: [Mit tud a Haszno?](https://docs.haszno.com/hu/capabilities.html).
 
 ---
 
@@ -135,15 +159,15 @@ A szerver automatikusan választja ki a módot a megadott credential alapján.
 
 ### 1. mód — Bolt-token (ügynök-hozzáférés, `haszno_` előtag)
 
-A bolt-tokenek `haszno_` előtaggal kezdődnek, és az **ügynök-végpontokhoz** adnak
-hozzáférést: termékek olvasása, megrendelések olvasása, javaslatok olvasása és
-**beküldése**. Az ilyen tokennel nem használható eszközök (beállítások, automatikák,
-feed-import, katalógus, …) nem is jelennek meg a listában.
+A bolt-tokenek `haszno_` előtaggal kezdődnek, és a bolt nagyjából 150 eszközét adják: áttekintés, termékek, rendelések, árjavaslatok,
+időpontfoglalás, modulok, piaci adatok, piactér, állások, kapcsolt repók, és bármely API-útvonal, amelyet a kulcs elér. Az ilyen
+tokennel nem használható eszközök (beállítások és szabályok módosítása, feed-import, beszállító bekötése, …) nem jelennek meg a
+listában; a legtöbbre a hosztolt szervernek van saját eszköze.
 
 Bolt-tokent a Haszno webalkalmazásban lehet igényelni: **API-kulcsok**:
-- Hatókörök: `read` (GET) és/vagy `write` (javaslat beküldése)
-- Lejárat: 90 nap; a megújítás emberi jóváhagyást igényel
-- Emberi jóváhagyás kötelező: a bolt tulajdonosának el kell fogadnia minden token-kérelmet
+- Hatókörök: `read`, módosításhoz `write`; a kulcs területekre is szűkíthető
+- Lejárat: 90 nap
+- Minden kulcsot ember hoz létre vagy hagy jóvá
 
 A tokent az **ajánlott** környezeti változóval adja meg:
 
@@ -161,7 +185,7 @@ megfelelően. Minden tool és művelet elérhető.
 
 1. `HASZNO_API_TOKEN` — bolt-tokenek preferált helye
 2. `HASZNO_API_KEY` / `ARFUTAR_API_KEY` — szintén elfogadott (bolt-token vagy hagyományos)
-3. `~/.config/haszno/config.json` — a CLI `haszno configure` parancsa írja
+3. `~/.config/haszno/config.json` — a CLI `haszno login` vagy `haszno configure` parancsa írja
 4. `~/.config/arfutar/config.json` (csendes visszafelé-kompatibilitás)
 
 A konfigurációs fájl csak akkor számít, ha a környezetben nincs hitelesítési adat, és csak a saját `apiUrl` címére.
@@ -203,8 +227,8 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 | `HASZNO_TOOLS` | Csak a megadott eszközök betöltése: `core`, vagy csoportok, például `products,orders,shop_job` (alapból minden eszköz) |
 | `HASZNO_READ_ONLY` | `1`, `true`, `yes` vagy `on` értékre állítva csak az olvasó eszközöket regisztrálja (alapból ki) |
 
-Összesen 186 eszköz van (bolt-tokennel 148). Annál az ügynöknél, amelyik induláskor mindet betölti, a bolt-tokenes lista nagyjából
-37 000 token. A `HASZNO_TOOLS=core` ezt 23 eszközre és nagyjából 6000 tokenre csökkenti: áttekintés, termékek, árak, rendelések és
+Összesen közel 200 eszköz van (bolt-tokennel nagyjából 150). Annál az ügynöknél, amelyik induláskor mindet betölti, a bolt-tokenes lista nagyjából
+37 000 token. A `HASZNO_TOOLS=core` ezt valamivel több mint 20 eszközre és nagyjából 6000 tokenre csökkenti: áttekintés, termékek, árak, rendelések és
 a `haszno_api_*` eszközök, amelyekkel a többi is elérhető. A csoport az eszköznév `haszno_` utáni része, és a kettő együtt is
 megadható: `core,booking`. A `haszno_account_whoami`, a `haszno_account_doctor`, a `haszno_capabilities` és a `haszno_docs_*`
 mindig megmarad. A szűrő nem jogosultság: az írás ellen csak olvasó
@@ -261,7 +285,7 @@ A Haszno app menüje a bekapcsolt modulokat követi: amit az agent bekapcsol, an
 | `haszno_modules_disable` | Kikapcsolás (`confirm: true`); kifizetett időszak a végéig fut |
 | `haszno_modules_list_prices` / `_list_my` / `_activate` / `_cancel` / `_resume` | Árlista és előfizetés-kezelés |
 
-### Partnerkatakógus (`haszno_catalog_*`)
+### Partnerkatalógus (`haszno_catalog_*`)
 - `haszno_catalog_list_categories` — kategóriák
 - `haszno_catalog_list_suppliers` — partner beszállítók böngészése
 - `haszno_catalog_supplier_products` — egy partner termékeit listázza
@@ -299,7 +323,7 @@ A Haszno app menüje a bekapcsolt modulokat követi: amit az agent bekapcsol, an
 ### Feedek (`haszno_feeds_*`)
 - `haszno_feeds_import_supplier` — beszállítói feed importálása
 - `haszno_feeds_import_market` — piaci árak importálása
-- `haszno_feeds_outbound_info` — a bolt saját feed URL-jei (titkosak; ne tedd közzé őket)
+- `haszno_feeds_outbound_info` — a bolt saját feed URL-jei (titkosak; ne tedd közzé őket). Bolt-tokennel azt az oldalt adja, ahonnan a tulajdonos kimásolja őket
 
 ### Termékötletek (`haszno_ideas_*`)
 - `haszno_ideas_list` — trend-pontozású termékötletek
