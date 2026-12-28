@@ -16,6 +16,30 @@ Tools for webshops worldwide: the products, pricing, orders and supplier catalog
 
 ---
 
+## What can it do?
+
+| Area | Tool of this server | Guide |
+|---|---|---|
+| Shop and orders | `haszno_today`, `haszno_orders_list` | [Webshop](https://docs.haszno.com/en/webshop.html) |
+| Products and pricing | `haszno_products_list`, `haszno_proposals_propose` | [Automations](https://docs.haszno.com/en/automations.html) |
+| Stock and restock | `haszno_api_read` with `/api/restock` | [Restocking](https://docs.haszno.com/en/restock.html) |
+| Webshop editor | hosted server only | [Webshop](https://docs.haszno.com/en/webshop.html) |
+| Market and SEO data | `haszno_market_keyword_metrics` | [Data API](https://docs.haszno.com/en/data-api.html) |
+| Marketing and blog | `haszno_google_growth_skill`, `haszno_blog_latest` | [Marketing](https://docs.haszno.com/en/marketing.html) |
+| Studio | hosted server only | [Studio](https://docs.haszno.com/en/studio.html) |
+| Watchers and automations | `haszno_list_approvals`; changing rules: hosted server | [Automations](https://docs.haszno.com/en/automations.html) |
+| Booking | `haszno_booking_get_setup` | [Booking](https://docs.haszno.com/en/booking.html) |
+| Restaurant and gym | modules: `haszno_modules_manifest`; the rest: hosted server | [Restaurant](https://docs.haszno.com/en/restaurant.html) |
+| Invoices | hosted server only | [Invoices](https://docs.haszno.com/en/invoices.html) |
+| Deployments | code: `haszno_repo_list`; Vercel and Coolify: hosted server | [Deployments](https://docs.haszno.com/en/deployments.html) |
+| Marketplace and jobs | `haszno_shop_search_ads`, `haszno_jobs_search` | [Modules](https://docs.haszno.com/en/modules.html) |
+
+"Hosted server" means `https://haszno.com/api/mcp`, which has tools of its own for these ([hosted or local?](#hosted-or-local)). From here
+`haszno_api_list` finds the API route of anything else, with a shop token. Ask `haszno_capabilities` when you do not know the tool.
+Everything Haszno does: [What Haszno can do](https://docs.haszno.com/en/capabilities.html).
+
+---
+
 ## Try it before installing
 
 The [Glama listing](https://glama.ai/mcp/servers/haszno-labs/haszno-mcp) shows its tools and quality score, and lets you try the server in the browser. The [mcprush listing](https://mcprush.com/to/haszno-seo-and-market-data-for-hungary-mcp) has its security grade.
@@ -130,14 +154,14 @@ the credential you provide.
 
 ### Mode 1 — Shop token (agent access, `haszno_` prefix)
 
-Shop tokens start with `haszno_` and grant access to the **agent endpoints**:
-read products, read orders, read and **submit** proposals. Tools that such a token
-cannot use (settings, automation rules, feed imports, catalog management, …) are not listed.
+Shop tokens start with `haszno_` and give the roughly 150 tools of the shop: overview, products, orders, price proposals, booking,
+modules, market data, marketplace, jobs, linked repositories and any API route the key may reach. Tools that such a token
+cannot use (changing settings and rules, feed imports, connecting suppliers, …) are not listed; the hosted server has its own for most of them.
 
 Shop tokens are issued in the Haszno web app → **API-kulcsok**:
-- Scopes: `read` (GET) and/or `write` (submit proposals)
-- Expiry: 90 days; renewal requires human approval
-- Human-only approval: the shop owner must accept each token request in the web app
+- Scopes: `read`, or `write` for changes; a key can also be limited to areas
+- Expiry: 90 days
+- A person creates or approves every key
 
 Set the token with the **preferred** env var:
 
@@ -155,7 +179,7 @@ All tools and operations are available.
 
 1. `HASZNO_API_TOKEN` — preferred for shop tokens
 2. `HASZNO_API_KEY` / `ARFUTAR_API_KEY` — also accepted (shop token or legacy key)
-3. `~/.config/haszno/config.json` — written by `haszno configure` in the CLI
+3. `~/.config/haszno/config.json` — written by `haszno login` or `haszno configure` in the CLI
 4. `~/.config/arfutar/config.json` (silent backwards-compatibility)
 
 The config file is used only when the environment has no credential, and only for its own `apiUrl`.
@@ -197,8 +221,8 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 | `HASZNO_TOOLS` | Load only some tools: `core`, or groups such as `products,orders,shop_job` (default: every tool) |
 | `HASZNO_READ_ONLY` | Set to `1`, `true`, `yes`, or `on` to register only read-only tools (default: off) |
 
-There are 186 tools (148 with a shop token). Agents that load every tool at the start spend about 37,000 tokens on the list of a
-shop token. `HASZNO_TOOLS=core` cuts it to 23 tools and about 6,000 tokens: overview, products, prices, orders, and the
+There are almost 200 tools (about 150 with a shop token). Agents that load every tool at the start spend about 37,000 tokens on the list of a
+shop token. `HASZNO_TOOLS=core` cuts it to just over 20 tools and about 6,000 tokens: overview, products, prices, orders, and the
 `haszno_api_*` tools, which reach the rest. A group is the part of the tool name after `haszno_`, and the two can be combined:
 `core,booking`. `haszno_account_whoami`, `haszno_account_doctor`, `haszno_capabilities` and `haszno_docs_*` always stay. The filter is not a permission: use a read-only token to prevent writes.
 
@@ -285,7 +309,7 @@ These nine tools run on the hosted server with your token, so they follow the sa
 ### Feeds (`haszno_feeds_*`)
 - `haszno_feeds_import_supplier` — import a supplier feed
 - `haszno_feeds_import_market` — import market prices
-- `haszno_feeds_outbound_info` — your shop's own feed URLs (secret; do not publish them)
+- `haszno_feeds_outbound_info` — your shop's own feed URLs (secret; do not publish them). With a shop token you get the page where the owner copies them
 
 ### Product ideas (`haszno_ideas_*`)
 - `haszno_ideas_list` — trend-scored product ideas
@@ -304,6 +328,7 @@ These nine tools run on the hosted server with your token, so they follow the sa
 | `haszno_post_findings` | Post research findings for today (or yesterday). Items are added to the report as `origin: 'agent'`. Max 20 items per call, 60 per day. |
 | `haszno_list_actions` | List proposed and executed agent actions. Filter by status. Read-only. |
 | `haszno_propose_action` | Propose an action (felvetel/levetel/ar/import) for the shop owner to review. The price floor is enforced by the server; approve/undo are always the shop owner's decision in the Haszno UI. |
+| `haszno_withdraw_action` | Withdraw an action that the agent itself proposed and nobody has decided yet |
 
 > **Approve and undo are intentionally NOT tools** — they require human decision-making and are handled by the shop owner in the Haszno interface.
 
