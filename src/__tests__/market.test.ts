@@ -66,4 +66,6 @@ it('the MCP Registry entry matches the npm package', () => {
   expect([server.version, server.packages[0].version]).toEqual([pkg.version, pkg.version])
   expect(server.packages[0].identifier).toBe(pkg.name)
   expect(server.description.length).toBeLessThanOrEqual(100)
+  // MCP directories show it, and trust only one from the server's own domain.
+  expect(server.icons[0].src).toMatch(/^https:\/\/haszno\.com\/.+\.png$/)
 })
