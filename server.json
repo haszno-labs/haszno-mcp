@@ -3,8 +3,17 @@
   "name": "io.github.haszno-labs/haszno",
   "title": "Haszno – SEO, market data and webshop tools",
   "description": "Tools for webshops worldwide: products, prices and orders, plus SEO and market data.",
-  "version": "0.16.1",
+  "version": "0.16.2",
   "websiteUrl": "https://haszno.com/en/adat-api",
+  "icons": [
+    {
+      "src": "https://haszno.com/icon-maskable-512.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
+      ]
+    }
+  ],
   "repository": {
     "url": "https://github.com/haszno-labs/haszno-mcp",
     "source": "github"
@@ -14,7 +23,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@haszno/mcp",
-      "version": "0.16.1",
+      "version": "0.16.2",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
