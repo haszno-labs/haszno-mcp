@@ -236,9 +236,11 @@ tokent használj.
 
 A `HASZNO_READ_ONLY=1` csak **ennek az MCP-kiszolgálónak** az írásra alkalmas eszközeit rejti el — az ügynök nem látja
 őket. Ez nem jogosultság-kezelés: más HTTP-kliensen keresztül az API írásra alkalmas végpontjai továbbra is elérhetők.
-A valódi védelemhez olvasó API-tokent (tokenScope: `read` vagy `mcp:read`) használj. A `haszno_market_*` eszközök megmaradnak, és a hívásaik
-Data API-kreditet fogyasztanak. A `HASZNO_TOOLS` és a
+A valódi védelemhez olvasó API-tokent (tokenScope: `read` vagy `mcp:read`) használj. Az olvasási mód elrejti a Data API-kreditet fogyasztó eszközöket.
+A `HASZNO_TOOLS` és a
 `HASZNO_READ_ONLY` egyszerre is alkalmazható.
+
+Foglalásnál a névegyezés csak előnézetet ad. Meglévő szolgáltatás vagy erőforrás módosításához az azonosító és a `confirm:true` tulajdonosi jóváhagyást kér. A végrehajtást a `haszno_api_call_status` eszközzel ellenőrizd.
 
 ---
 

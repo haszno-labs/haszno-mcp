@@ -1135,6 +1135,12 @@ interface HasznoClient {
         setTheme(body: Record<string, unknown>): Promise<unknown>;
         /** GET /api/agent/booking/services — list active services */
         listServices(): Promise<BookingServiceItem[]>;
+        requestApproval(method: 'PUT' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: Record<string, unknown>): Promise<{
+            id: number;
+            status?: string;
+            approvalUrl?: string;
+            expiresAt?: string;
+        }>;
         /** POST /api/agent/booking/services — create a service */
         createService(body: Record<string, unknown>): Promise<BookingServiceItem>;
         /** PATCH /api/agent/booking/services/:id — update a service */
@@ -1230,11 +1236,11 @@ declare function registerModulesTools(server: McpServer, client: HasznoClient): 
  * Domain: booking
  * Tools:
  *   haszno_booking_get_setup        — read current booking config (page, services, resources, hours, checklist)
- *   haszno_booking_apply_setup      — bulk-apply setup; dryRun returns a change-list; confirm:true writes
+ *   haszno_booking_apply_setup      — bulk-apply setup; dryRun returns a change-list; confirm:true requests approval
  *   haszno_booking_set_theme        — partial theme update (accent, background, radius, font, logo, cover, headline, button)
- *   haszno_booking_upsert_service   — create or update a service (matched by id or name)
+ *   haszno_booking_upsert_service   — create a service; preview by name, request updates by id
  *   haszno_booking_delete_service   — soft-delete a service by id (confirm required)
- *   haszno_booking_upsert_resource  — create or update a resource (matched by id or name)
+ *   haszno_booking_upsert_resource  — create a resource; preview by name, request updates by id
  *   haszno_booking_delete_resource  — soft-delete a resource by id (confirm required)
  *   haszno_booking_set_hours        — replace the full weekly schedule (confirm required)
  *   haszno_booking_add_closure      — add a date exception / closure
@@ -1250,8 +1256,8 @@ declare function registerModulesTools(server: McpServer, client: HasznoClient): 
  *   1. haszno_booking_get_setup              — inspect current state + checklist
  *   2. haszno_booking_apply_setup dryRun:true — preview what changes will be made
  *   3. Show the preview to the user and confirm
- *   4. haszno_booking_apply_setup confirm:true — apply the changes
- *   5. haszno_booking_publish confirm:true     — go live (only after services+resources+hours are set)
+ *   4. haszno_booking_apply_setup confirm:true — request owner approval
+ *   5. haszno_booking_publish confirm:true     — request publication (only after services+resources+hours are set)
  */
 
 declare function registerBookingTools(server: McpServer, client: HasznoClient): void;

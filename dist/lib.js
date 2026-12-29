@@ -205,12 +205,6 @@ var USER_AGENT = `haszno-mcp/${VERSION}`;
 
 // src/client/http.ts
 var SHOP_TOKEN_PREFIX = "haszno_";
-var NetworkFailure = class extends Error {
-};
-var EmptyGatewayFailure = class extends HasznoApiError {
-};
-var InvalidResponse = class extends Error {
-};
 function isShopToken(key) {
   return !!key?.startsWith(SHOP_TOKEN_PREFIX);
 }
@@ -238,7 +232,7 @@ async function readCapped(response, maxBytes = MAX_BINARY_BYTES) {
   let size = 0;
   for await (const chunk of response.body ?? []) {
     size += chunk.byteLength;
-    if (size > maxBytes) throw new InvalidResponse(`The answer is larger than ${maxBytes} bytes`);
+    if (size > maxBytes) throw new Error(`The answer is larger than ${maxBytes} bytes`);
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -296,43 +290,7 @@ function retryAfterMs(response) {
   const ms = /^\d+$/.test(value) ? Number(value) * 1e3 : Math.max(0, Date.parse(value) - Date.now());
   return ms <= MAX_RETRY_AFTER_MS ? ms : void 0;
 }
-async function rpcEvent(response, id) {
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let pending = "";
-  let bytes = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) throw new InvalidResponse("MCP stream ended before its response");
-      if ((bytes += value.byteLength) > MAX_BINARY_BYTES) throw new InvalidResponse("MCP stream exceeded the size limit");
-      const boundary = /(?:\r\n|\n|\r(?!\n)){2}/g;
-      boundary.lastIndex = Math.max(0, pending.length - 3);
-      pending += decoder.decode(value, { stream: true });
-      let start = 0;
-      let match;
-      while (match = boundary.exec(pending)) {
-        const event = pending.slice(start, match.index);
-        start = boundary.lastIndex;
-        const data = event.split(/\r\n|\r|\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
-        if (data) {
-          let rpc;
-          try {
-            rpc = JSON.parse(data);
-          } catch {
-            continue;
-          }
-          if (rpc?.jsonrpc === "2.0" && rpc.id === id && !rpc.method && ("result" in rpc || "error" in rpc)) return data;
-        }
-      }
-      pending = pending.slice(start);
-    }
-  } finally {
-    void reader.cancel().catch(() => {
-    });
-  }
-}
-async function request(method, path3, body, opts, { read = isRead(method), accept = "application/json", rpcId } = {}) {
+async function request(method, path3, body, opts, { read = isRead(method), accept = "application/json" } = {}) {
   const url = `${resolveBaseUrl(opts)}${path3}`;
   assertSafeUrl(url, opts.fetch);
   const maxRetries = opts.maxRetries ?? 3;
@@ -347,7 +305,6 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
     ...toolName ? { "X-Haszno-Tool": toolName } : {}
   };
   let lastError;
-  let canRecover = read && path3 === "/api/mcp";
   let retryAfter;
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     if (attempt > 0) await sleep(retryAfter ?? retryDelayMs * Math.pow(2, attempt - 1));
@@ -364,59 +321,20 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
         body: body !== void 0 ? JSON.stringify(body) : void 0,
         signal: controller.signal
       }, opts.fetch);
-      if (rpcId !== void 0) {
-        text2 = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "text/event-stream" ? await rpcEvent(response, rpcId) : new TextDecoder().decode(await readCapped(response));
-      } else text2 = await response.text();
+      text2 = await response.text();
     } catch (err) {
       failure = err;
     } finally {
       clearTimeout(timer);
-    }
-    if (failure instanceof InvalidResponse && response?.status !== 401 && response?.status !== 403) {
-      throw read ? failure : lostWriteError(failure);
     }
     if (!response || failure !== void 0 && response.ok) {
       if (!read) throw lostWriteError(failure);
       lastError = failure;
       continue;
     }
-    if (!response.ok && (failure || text2.trim() || ![502, 503, 504].includes(response.status))) {
-      canRecover = false;
-      if (path3 === "/api/mcp" && response.status >= 500 && text2.trimStart().startsWith("{")) {
-        let rpc;
-        try {
-          rpc = JSON.parse(text2);
-        } catch {
-        }
-        const refused = [
-          "-32600",
-          "-32601",
-          "-32602",
-          "401",
-          "403",
-          "unauthenticated",
-          "unauthorized",
-          "forbidden",
-          "token_area_forbidden",
-          "token_store_forbidden",
-          "write_scope_required",
-          "key_not_accepted_here",
-          "token_daily_cap"
-        ];
-        const denial = [rpc?.code, rpc?.error?.code].find((code2) => refused.includes(String(code2)));
-        const code = denial ?? rpc?.error?.code ?? rpc?.code;
-        if (rpc?.error && typeof rpc.error === "object") {
-          text2 = JSON.stringify({ code: code == null ? void 0 : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs });
-        }
-        if (denial !== void 0) throw apiError(read ? "GET" : method, response, text2);
-      }
-    }
     if ((response.status === 429 || read && response.status >= 500) && attempt < maxRetries - 1) {
       retryAfter = retryAfterMs(response);
       continue;
-    }
-    if (!response.ok && canRecover) {
-      throw new EmptyGatewayFailure(response.status, `HTTP ${response.status}`, void 0, response.headers.get("x-request-id") ?? void 0);
     }
     if (!response.ok) throw apiError(read ? "GET" : method, response, text2);
     if (!text2) return void 0;
@@ -428,7 +346,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
   }
   const message2 = `Network error after ${maxRetries} attempts: ${String(lastError)}`;
   recordFailure({ message: message2 });
-  throw canRecover ? new NetworkFailure(message2) : new Error(message2);
+  throw new Error(message2);
 }
 function get(path3, opts) {
   return request("GET", path3, void 0, opts);
@@ -813,7 +731,7 @@ function registerJobTools(server, opts, flags = {}) {
         skills: z2.array(z2.string().min(1).max(40)).max(30).optional().describe("Skills, replaces the list (\u226430, each \u226440 characters)"),
         desiredSectors: z2.array(z2.string().min(1).max(40)).max(30).optional().describe(SECTOR_HINT + " Replaces the list.")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       try {
@@ -899,7 +817,7 @@ function registerJobTools(server, opts, flags = {}) {
           base64: z2.string().describe("Base64-encoded PDF data (without the data: URI prefix)."),
           fileName: z2.string().min(1).max(255).describe('File name for the CV (e.g. "cv.pdf").')
         },
-        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
       },
       async (args) => {
         let buffer;
@@ -940,7 +858,7 @@ function registerJobTools(server, opts, flags = {}) {
           base64: z2.string().optional().describe("Base64-encoded PDF data (without the data: URI prefix). Provide together with fileName."),
           fileName: z2.string().min(1).max(255).optional().describe('File name for the CV when using base64 (e.g. "cv.pdf"). Also used as the display name when filePath is provided.')
         },
-        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
       },
       async (args) => {
         let buffer;
@@ -1765,7 +1683,7 @@ function registerShopTools(server, opts, flags = {}) {
       inputSchema: {
         id: z3.number().int().min(1).describe("Ad ID to renew")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false }
     },
     async (args) => {
       try {
@@ -1814,7 +1732,7 @@ function registerShopTools(server, opts, flags = {}) {
         adId: z3.number().int().min(1).describe("Ad ID"),
         save: z3.boolean().describe("true to save as favorite, false to remove")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       try {
@@ -2131,7 +2049,7 @@ function registerShopTools(server, opts, flags = {}) {
         adId: z3.number().int().min(1).describe("Ad ID to watch or unwatch"),
         watch: z3.boolean().describe("true to subscribe to price-drop alerts, false to unsubscribe")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       try {
@@ -2192,7 +2110,7 @@ function registerShopTools(server, opts, flags = {}) {
           "Partial ad fields to store in the draft. Any subset of haszno_shop_create_ad fields is accepted (e.g. { title, category, priceGross, description, images, attrs, \u2026 }). Image URLs must be in /api/shop/images/<id> format (from haszno_shop_upload_image)."
         )
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       try {
@@ -2242,7 +2160,7 @@ function registerShopTools(server, opts, flags = {}) {
         ),
         taxAddress: z3.string().min(5).max(200).optional().describe("Registered tax address. Default: companyAddress.")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       if (args.sellerType === "kereskedo") {
@@ -2311,7 +2229,7 @@ function registerShopTools(server, opts, flags = {}) {
         displayName: z3.string().min(2).max(60).describe("Display name shown on the partner feed (2\u201360 characters)."),
         confirm: z3.literal(true).describe("Must be exactly true (safety gate).")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       try {
@@ -2353,7 +2271,7 @@ function registerShopTools(server, opts, flags = {}) {
         ),
         confirm: z3.literal(true).describe("Must be exactly true (safety gate).")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       try {
@@ -2609,7 +2527,7 @@ function registerModulesTools(server, client) {
     {
       title: "Switch a module on",
       description: "Switches a module on (menu appears live). Free/trial modules turn on immediately. Paid modules without trial: result has on=false with a checkout link \u2014 give link to owner. Never report as on when on=false. Requires owner write-scope token.",
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       inputSchema: {
         moduleId: z4.enum(AGENT_MODULE_IDS).describe("The module to switch on.")
       }
@@ -2710,6 +2628,51 @@ var text = (value) => ({ content: [{ type: "text", text: typeof value === "strin
 var refuse = (message2) => ({ ...text(message2), isError: true });
 var sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 function registerBookingTools(server, client) {
+  async function upsert(list, args) {
+    const { id, confirm, dryRun, ...input } = args;
+    const rows = await (list === "services" ? client.booking.listServices() : client.booking.listResources());
+    const matches = rows.filter((row2) => id === void 0 ? sameName(row2.name, input.name) : row2.id === id);
+    if (matches.length > 1) return refuse("Ambiguous name. Choose an id from haszno_booking_get_setup.");
+    const row = matches[0];
+    if (!row) {
+      if (id !== void 0) return refuse("Unknown id. Nothing was created.");
+      const body = list === "services" ? { durationMin: 60, ...input } : input;
+      if (dryRun || confirm === false) return text({ preview: true, dryRun: true, action: "create", after: body });
+      return list === "services" ? text({ action: "created", service: await client.booking.createService(body) }) : text({ action: "created", resource: await client.booking.createResource(body) });
+    }
+    const changes = Object.entries(input).flatMap(([field, after]) => {
+      if (field === "name" && id === void 0) return [];
+      const before = Reflect.get(row, field) ?? null;
+      return before === after ? [] : [{ field, before, after }];
+    });
+    if (id === void 0 || !confirm || dryRun) {
+      return text({
+        preview: true,
+        dryRun: true,
+        id: row.id,
+        name: row.name,
+        changes,
+        message: "Nothing changed. Review the fields and send the id, the exact returned name unless renaming, and confirm:true to request owner approval."
+      });
+    }
+    if (!changes.length) return text({ changed: false, id, message: "Already up to date." });
+    return queue("PATCH", `${list}/${id}`, Object.fromEntries(changes.map(({ field, after }) => [field, after])), changes);
+  }
+  async function queue(method, path3, body, changes) {
+    const request2 = await client.booking.requestApproval(method, path3, body);
+    if (!Number.isSafeInteger(request2?.id)) return refuse("No approval id returned. Check pending requests before retrying.");
+    if (request2.status && request2.status !== "pending") {
+      return text({ pending: false, status: request2.status, next: { tool: "haszno_api_call_status", actionId: request2.id } });
+    }
+    return text({
+      pending: true,
+      approvalUrl: request2.approvalUrl,
+      expiresAt: request2.expiresAt,
+      changes,
+      message: "Nothing changed. The owner must approve this request.",
+      next: { tool: "haszno_api_call_status", actionId: request2.id }
+    });
+  }
   server.registerTool(
     "haszno_booking_get_setup",
     {
@@ -2729,7 +2692,7 @@ function registerBookingTools(server, client) {
     "haszno_booking_apply_setup",
     {
       title: "Apply booking setup",
-      description: "Bulk-apply a booking setup in one call. RECOMMENDED WORKFLOW: (1) call haszno_booking_get_setup to see current state, (2) call this tool with dryRun:true to see what would change, (3) show the diff to the user and ask for confirmation, (4) call again with confirm:true to write. Either dryRun:true OR confirm:true is required (not both). Omitting both returns guidance without making any change. Requires write scope.",
+      description: "Bulk-apply a booking setup in one call. RECOMMENDED WORKFLOW: (1) call haszno_booking_get_setup to see current state, (2) call this tool with dryRun:true to see what would change, (3) show the diff to the user and ask for confirmation, (4) call again with confirm:true to request owner approval. Either dryRun:true OR confirm:true is required (not both). Omitting both returns guidance without making any change. Requires write scope.",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         dryRun: z5.boolean().optional().describe("true = return a list of changes without writing (no confirm needed)."),
@@ -2755,7 +2718,7 @@ function registerBookingTools(server, client) {
               type: "text",
               text: JSON.stringify(
                 {
-                  guidance: "Pass dryRun:true to preview changes without writing, or confirm:true to apply. Recommended: preview first (dryRun), show the user, then confirm."
+                  guidance: "Pass dryRun:true to preview changes without writing, or confirm:true to request owner approval. Recommended: preview first (dryRun), show the user, then confirm."
                 },
                 null,
                 2
@@ -2773,13 +2736,14 @@ function registerBookingTools(server, client) {
       } catch (err) {
         return refuse(`Nothing was sent. ${err.message}`);
       }
-      return text(await client.booking.applySetup({
+      const body = {
         dryRun: dryRun ?? false,
         ...Object.keys(page).length && { page },
         ...services && { services },
         ...resources && { resources },
         ...rows && { hours: rows }
-      }));
+      };
+      return dryRun ? text(await client.booking.applySetup(body)) : queue("PUT", "setup", body);
     }
   );
   server.registerTool(
@@ -2787,7 +2751,7 @@ function registerBookingTools(server, client) {
     {
       title: "Set booking page theme",
       description: "Partially update the visual theme of the booking page. Only the fields you pass are changed; omitted fields keep their current values. Theme contract: accent (hex), background (light/soft/dark), radius (sharp/soft/round), font (inter/serif/rounded), logoUrl, coverUrl, headline (80 chars), buttonLabel (40 chars). Requires write scope.",
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: ThemeBodySchema.shape
     },
     async (args) => {
@@ -2801,24 +2765,22 @@ function registerBookingTools(server, client) {
     "haszno_booking_upsert_service",
     {
       title: "Upsert a booking service",
-      description: "Create or update a service, matched by id, else by name. An update changes only the fields you pass. Returns the created or updated service with its id. Requires write scope.",
+      description: "Create a booking service. A name match only previews. To update, pass the id and confirm:true to request owner approval. Requires write scope.",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
+        dryRun: z5.boolean().optional().describe("Preview only, without writing or queuing."),
+        confirm: z5.boolean().optional().describe("Request owner approval of an edit by id."),
         id: z5.number().int().positive().optional().describe("Service id to update or rename. Omit to match by name."),
         ...ServiceBodySchema.shape
       }
     },
-    async ({ id, name, ...changes }) => {
-      const existing = id ?? (await client.booking.listServices()).find((item) => sameName(item.name, name))?.id;
-      const service = existing === void 0 ? await client.booking.createService({ name, ...changes, durationMin: changes.durationMin ?? 60 }) : await client.booking.updateService(existing, { ...id !== void 0 && { name }, ...changes });
-      return text({ action: existing === void 0 ? "created" : "updated", service });
-    }
+    async (args) => upsert("services", args)
   );
   server.registerTool(
     "haszno_booking_delete_service",
     {
       title: "Delete a booking service",
-      description: "Soft-delete a service by its id. The service is hidden from the booking page but its appointment history is preserved. Use haszno_booking_get_setup to discover service ids before calling this. Requires confirm:true and write scope.",
+      description: "Soft-delete a service by its id. The service is hidden from the booking page but its appointment history is preserved. Use haszno_booking_get_setup to discover service ids before calling this. Requires write scope. confirm:true requests owner approval.",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         id: z5.number().int().positive().describe("Service id (from haszno_booking_get_setup or haszno_booking_upsert_service)."),
@@ -2828,37 +2790,32 @@ function registerBookingTools(server, client) {
     async (args) => {
       if (args.confirm !== true) {
         return {
-          content: [{ type: "text", text: "Confirm required: set confirm:true to delete the service." }]
+          content: [{ type: "text", text: "Confirm required: set confirm:true to request deletion of the service." }]
         };
       }
-      const result = await client.booking.deleteService(args.id);
-      return {
-        content: [{ type: "text", text: JSON.stringify(result) }]
-      };
+      return queue("DELETE", `services/${args.id}`);
     }
   );
   server.registerTool(
     "haszno_booking_upsert_resource",
     {
       title: "Upsert a booking resource",
-      description: "Create or update a bookable resource (staff member, room, table or equipment), matched by id, else by name. An update changes only the fields you pass. Returns the created or updated resource with its id. Requires write scope.",
+      description: "Create a booking resource. A name match only previews. To update, pass the id and confirm:true to request owner approval. Requires write scope.",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
+        dryRun: z5.boolean().optional().describe("Preview only, without writing or queuing."),
+        confirm: z5.boolean().optional().describe("Request owner approval of an edit by id."),
         id: z5.number().int().positive().optional().describe("Resource id to update or rename. Omit to match by name."),
         ...ResourceBodySchema.shape
       }
     },
-    async ({ id, name, ...changes }) => {
-      const existing = id ?? (await client.booking.listResources()).find((item) => sameName(item.name, name))?.id;
-      const resource = existing === void 0 ? await client.booking.createResource({ name, ...changes }) : await client.booking.updateResource(existing, { ...id !== void 0 && { name }, ...changes });
-      return text({ action: existing === void 0 ? "created" : "updated", resource });
-    }
+    async (args) => upsert("resources", args)
   );
   server.registerTool(
     "haszno_booking_delete_resource",
     {
       title: "Delete a booking resource",
-      description: "Soft-delete a bookable resource by its id. The resource is removed from future availability but history is preserved. Use haszno_booking_get_setup to discover resource ids. Requires confirm:true and write scope.",
+      description: "Soft-delete a bookable resource by its id. The resource is removed from future availability but history is preserved. Use haszno_booking_get_setup to discover resource ids. Requires write scope. confirm:true requests owner approval.",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         id: z5.number().int().positive().describe("Resource id (from haszno_booking_get_setup or haszno_booking_upsert_resource)."),
@@ -2868,13 +2825,10 @@ function registerBookingTools(server, client) {
     async (args) => {
       if (args.confirm !== true) {
         return {
-          content: [{ type: "text", text: "Confirm required: set confirm:true to delete the resource." }]
+          content: [{ type: "text", text: "Confirm required: set confirm:true to request deletion of the resource." }]
         };
       }
-      const result = await client.booking.deleteResource(args.id);
-      return {
-        content: [{ type: "text", text: JSON.stringify(result) }]
-      };
+      return queue("DELETE", `resources/${args.id}`);
     }
   );
   server.registerTool(
@@ -2886,7 +2840,7 @@ function registerBookingTools(server, client) {
       inputSchema: {
         rows: HoursRowsSchema.optional().describe("All opening hours as rows; the only form that can give one resource its own hours."),
         hours: HoursMapSchema.optional().describe("All opening hours " + HOURS_MAP_HINT),
-        confirm: z5.boolean().optional().describe("true = write. Without it the tool only shows the change.")
+        confirm: z5.boolean().optional().describe("true = request owner approval. Without it the tool only shows the change.")
       }
     },
     async (args) => {
@@ -2897,9 +2851,9 @@ function registerBookingTools(server, client) {
       } catch (err) {
         return refuse(`Nothing was sent. ${err.message}`);
       }
-      if (args.confirm === true) return text(await client.booking.setHours({ rows }));
+      if (args.confirm === true) return queue("PUT", "hours", { rows });
       const setup = await client.booking.getSetup();
-      return text({ applied: false, before: setup.hours ?? [], after: rows, next: "Show this to the user, then call again with confirm:true." });
+      return text({ applied: false, before: setup.hours ?? [], after: rows, next: "Show this to the user, then request owner approval with confirm:true." });
     }
   );
   server.registerTool(
@@ -2907,7 +2861,7 @@ function registerBookingTools(server, client) {
     {
       title: "Add a booking closure / exception",
       description: "Add a closure, or a day with different opening hours. Closed: date, and dateTo for several days. Open at other times: closed:false with opensMin and closesMin, the hours it IS open that day. Requires write scope.",
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         date: z5.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD").describe("Date, or the first day (YYYY-MM-DD)."),
         dateTo: z5.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD").nullable().optional().describe("Last day, inclusive (YYYY-MM-DD)."),
@@ -2938,7 +2892,7 @@ function registerBookingTools(server, client) {
     "haszno_booking_publish",
     {
       title: "Publish or unpublish the booking page",
-      description: "Publish (published:true) or unpublish (published:false) the booking page. Publishing fails with 422 if the checklist is incomplete (no services, no resources, or no hours). Call haszno_booking_get_setup first to verify the checklist before publishing. Requires confirm:true and write scope.",
+      description: "Publish (published:true) or unpublish (published:false) the booking page. Publishing fails with 422 if the checklist is incomplete (no services, no resources, or no hours). Call haszno_booking_get_setup first to verify the checklist before publishing. Requires write scope. confirm:true requests owner approval.",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         published: z5.boolean().describe("true = visible to customers; false = hidden draft."),
@@ -2951,15 +2905,12 @@ function registerBookingTools(server, client) {
           content: [
             {
               type: "text",
-              text: "Confirm required: set confirm:true to publish or unpublish the booking page."
+              text: "Confirm required: set confirm:true to request publishing or unpublishing the booking page."
             }
           ]
         };
       }
-      const result = await client.booking.publish({ published: args.published });
-      return {
-        content: [{ type: "text", text: JSON.stringify(result) }]
-      };
+      return queue("POST", "publish", { published: args.published });
     }
   );
   server.registerTool(
@@ -3128,13 +3079,9 @@ async function callHostedTool(name, args, opts, { read }) {
     "/api/mcp",
     { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
     { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS },
-    { read, accept: "application/json, text/event-stream", rpcId: 1 }
+    { read, accept: "application/json, text/event-stream" }
   );
-  if (answer && ("id" in Object(answer) || "jsonrpc" in Object(answer)) && (answer.id !== 1 || answer.jsonrpc !== "2.0")) {
-    const message3 = "Mismatched hosted MCP response";
-    throw read ? new Error(message3) : lostWriteError(message3);
-  }
-  if (!answer?.error && Array.isArray(answer?.result?.content)) return answer.result;
+  if (Array.isArray(answer?.result?.content)) return answer.result;
   const message2 = answer?.error?.message ?? "The hosted server gave no result.";
   throw read || REFUSED.includes(answer?.error?.code ?? 0) ? new Error(message2) : lostWriteError(message2);
 }
@@ -3157,7 +3104,10 @@ async function readThroughHosted(path3, query, opts) {
 // src/client/index.ts
 function listOf(answer, key) {
   const list = Array.isArray(answer) ? answer : answer?.[key];
-  return Array.isArray(list) ? list : [];
+  if (!Array.isArray(list) || !list.every((row) => Number.isSafeInteger(row?.id) && typeof row.name === "string")) {
+    throw new Error(`Invalid booking ${key} list. Nothing changed.`);
+  }
+  return list;
 }
 var ShopTokenNotSupportedError = class extends Error {
   isShopTokenNotSupported = true;
@@ -3408,6 +3358,7 @@ function createShopTokenClient(opts) {
       setTheme: (body) => put("/api/agent/booking/theme", body, o),
       // The API wraps the list: { services: [...] }.
       listServices: async () => listOf(await get("/api/agent/booking/services", o), "services"),
+      requestApproval: (method, path3, body) => post("/api/agent/api-calls", { method, path: `/api/agent/booking/${path3}`, body }, o),
       createService: (body) => post("/api/agent/booking/services", body, o),
       updateService: (id, body) => patch(`/api/agent/booking/services/${id}`, body, o),
       deleteService: (id) => del(`/api/agent/booking/services/${id}`, o),
@@ -3621,6 +3572,7 @@ function createLegacyClient(opts) {
       applySetup: notSupportedLegacy("booking.applySetup"),
       setTheme: notSupportedLegacy("booking.setTheme"),
       listServices: notSupportedLegacy("booking.listServices"),
+      requestApproval: notSupportedLegacy("booking.requestApproval"),
       createService: notSupportedLegacy("booking.createService"),
       updateService: notSupportedLegacy("booking.updateService"),
       deleteService: notSupportedLegacy("booking.deleteService"),

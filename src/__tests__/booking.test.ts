@@ -81,6 +81,7 @@ function makeMockClient(overrides: Partial<HasznoClient['booking']> = {}): Haszn
     setTheme: vi.fn().mockResolvedValue({ theme: {} }),
     listServices: vi.fn().mockResolvedValue([SERVICE_ITEM]),
     createService: vi.fn().mockResolvedValue({ id: 2, name: 'Szakálligazítás' }),
+    requestApproval: vi.fn().mockResolvedValue({ id: 1 }),
     updateService: vi.fn().mockResolvedValue(SERVICE_ITEM),
     deleteService: vi.fn().mockResolvedValue({ deleted: true }),
     listResources: vi.fn().mockResolvedValue([RESOURCE_ITEM]),
@@ -164,16 +165,16 @@ describe('haszno_booking_apply_setup', () => {
     expect(result.content[0].text).toContain('Add service')
   })
 
-  it('calls applySetup with confirm:true when confirm is set', async () => {
-    const applySetup = vi.fn().mockResolvedValue({ applied: true })
+  it('queues applySetup with confirm:true when confirm is set', async () => {
+    const requestApproval = vi.fn().mockResolvedValue({ id: 21 })
     const { server, tools } = makeMockServer()
-    registerBookingTools(server, makeMockClient({ applySetup }))
+    registerBookingTools(server, makeMockClient({ requestApproval }))
     await callTool(tools, 'haszno_booking_apply_setup', {
       confirm: true,
       theme: { accent: '#0ea5e9' },
     })
-    expect(applySetup).toHaveBeenCalledOnce()
-    const [body] = applySetup.mock.calls[0] as [Record<string, unknown>]
+    expect(requestApproval).toHaveBeenCalledWith('PUT', 'setup', expect.any(Object))
+    const body = requestApproval.mock.calls[0]![2] as Record<string, unknown>
     expect(body.dryRun).toBe(false)
     // The API reads the theme from the page settings; a top-level theme is dropped without an error.
     expect(body.page).toEqual({ settings: { theme: { accent: '#0ea5e9' } } })
@@ -201,7 +202,7 @@ describe('haszno_booking_set_theme', () => {
 // ── haszno_booking_upsert_service ─────────────────────────────────────────────
 
 describe('haszno_booking_upsert_service', () => {
-  it('calls updateService when service with same name already exists', async () => {
+  it('only previews when service with same name already exists', async () => {
     const listServices = vi.fn().mockResolvedValue([SERVICE_ITEM])
     const updateService = vi.fn().mockResolvedValue({ ...SERVICE_ITEM, durationMin: 45 })
     const createService = vi.fn()
@@ -213,10 +214,9 @@ describe('haszno_booking_upsert_service', () => {
       priceHuf: 3000,
     })
     expect(listServices).toHaveBeenCalledOnce()
-    expect(updateService).toHaveBeenCalledWith(1, expect.objectContaining({ durationMin: 45, priceHuf: 3000 }))
+    expect(updateService).not.toHaveBeenCalled()
     expect(createService).not.toHaveBeenCalled()
-    const data = parsed(result) as { action: string }
-    expect(data.action).toBe('updated')
+    expect(parsed(result)).toMatchObject({ preview: true })
   })
 
   it('calls createService when no service with that name exists', async () => {
@@ -248,19 +248,19 @@ describe('haszno_booking_delete_service', () => {
     expect(result.content[0].text).toMatch(/Confirm required/)
   })
 
-  it('calls deleteService with id when confirm:true', async () => {
-    const deleteService = vi.fn().mockResolvedValue({ deleted: true })
+  it('queues deleteService with id when confirm:true', async () => {
+    const requestApproval = vi.fn().mockResolvedValue({ id: 21 })
     const { server, tools } = makeMockServer()
-    registerBookingTools(server, makeMockClient({ deleteService }))
+    registerBookingTools(server, makeMockClient({ requestApproval }))
     await callTool(tools, 'haszno_booking_delete_service', { id: 1, confirm: true })
-    expect(deleteService).toHaveBeenCalledWith(1)
+    expect(requestApproval).toHaveBeenCalledWith('DELETE', 'services/1', undefined)
   })
 })
 
 // ── haszno_booking_upsert_resource ────────────────────────────────────────────
 
 describe('haszno_booking_upsert_resource', () => {
-  it('calls updateResource when resource with same name already exists', async () => {
+  it('only previews when resource with same name already exists', async () => {
     const listResources = vi.fn().mockResolvedValue([RESOURCE_ITEM])
     const updateResource = vi.fn().mockResolvedValue(RESOURCE_ITEM)
     const createResource = vi.fn()
@@ -271,10 +271,9 @@ describe('haszno_booking_upsert_resource', () => {
       capacity: 3,
     })
     expect(listResources).toHaveBeenCalledOnce()
-    expect(updateResource).toHaveBeenCalledWith(10, expect.objectContaining({ capacity: 3 }))
+    expect(updateResource).not.toHaveBeenCalled()
     expect(createResource).not.toHaveBeenCalled()
-    const data = parsed(result) as { action: string }
-    expect(data.action).toBe('updated')
+    expect(parsed(result)).toMatchObject({ preview: true })
   })
 
   it('calls createResource when no resource with that name exists', async () => {
@@ -303,25 +302,25 @@ describe('haszno_booking_delete_resource', () => {
     expect(result.content[0].text).toMatch(/Confirm required/)
   })
 
-  it('calls deleteResource with id when confirm:true', async () => {
-    const deleteResource = vi.fn().mockResolvedValue({ deleted: true })
+  it('queues deleteResource with id when confirm:true', async () => {
+    const requestApproval = vi.fn().mockResolvedValue({ id: 21 })
     const { server, tools } = makeMockServer()
-    registerBookingTools(server, makeMockClient({ deleteResource }))
+    registerBookingTools(server, makeMockClient({ requestApproval }))
     await callTool(tools, 'haszno_booking_delete_resource', { id: 10, confirm: true })
-    expect(deleteResource).toHaveBeenCalledWith(10)
+    expect(requestApproval).toHaveBeenCalledWith('DELETE', 'resources/10', undefined)
   })
 })
 
 // ── haszno_booking_set_hours ──────────────────────────────────────────────────
 
 describe('haszno_booking_set_hours', () => {
-  it('calls setHours with the provided schedule', async () => {
-    const setHours = vi.fn().mockResolvedValue({ hours: {} })
+  it('queues setHours with the provided schedule', async () => {
+    const requestApproval = vi.fn().mockResolvedValue({ id: 21 })
     const { server, tools } = makeMockServer()
-    registerBookingTools(server, makeMockClient({ setHours }))
+    registerBookingTools(server, makeMockClient({ requestApproval }))
     const hours = { mon: [{ open: '09:00', close: '17:00' }], sat: null }
     await callTool(tools, 'haszno_booking_set_hours', { hours, confirm: true })
-    expect(setHours).toHaveBeenCalledWith({ rows: [{ resourceId: null, weekday: 0, opensMin: 540, closesMin: 1020 }] })
+    expect(requestApproval).toHaveBeenCalledWith('PUT', 'hours', { rows: [{ resourceId: null, weekday: 0, opensMin: 540, closesMin: 1020 }] })
   })
 })
 
@@ -360,20 +359,20 @@ describe('haszno_booking_publish', () => {
     expect(result.content[0].text).toMatch(/Confirm required/)
   })
 
-  it('calls publish with { published: true } when confirm:true', async () => {
-    const publish = vi.fn().mockResolvedValue({ published: true })
+  it('queues publish with { published: true } when confirm:true', async () => {
+    const requestApproval = vi.fn().mockResolvedValue({ id: 21 })
     const { server, tools } = makeMockServer()
-    registerBookingTools(server, makeMockClient({ publish }))
+    registerBookingTools(server, makeMockClient({ requestApproval }))
     await callTool(tools, 'haszno_booking_publish', { published: true, confirm: true })
-    expect(publish).toHaveBeenCalledWith({ published: true })
+    expect(requestApproval).toHaveBeenCalledWith('POST', 'publish', { published: true })
   })
 
-  it('calls publish with { published: false } to unpublish', async () => {
-    const publish = vi.fn().mockResolvedValue({ published: false })
+  it('queues publish with { published: false } to unpublish', async () => {
+    const requestApproval = vi.fn().mockResolvedValue({ id: 21 })
     const { server, tools } = makeMockServer()
-    registerBookingTools(server, makeMockClient({ publish }))
+    registerBookingTools(server, makeMockClient({ requestApproval }))
     await callTool(tools, 'haszno_booking_publish', { published: false, confirm: true })
-    expect(publish).toHaveBeenCalledWith({ published: false })
+    expect(requestApproval).toHaveBeenCalledWith('POST', 'publish', { published: false })
   })
 })
 

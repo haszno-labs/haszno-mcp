@@ -58,6 +58,13 @@ describe('HASZNO_TOOLS', () => {
     expect(parseToolGroups(' Products, haszno_orders_*,shop_job,products')).toEqual(['products', 'orders', 'shop_job'])
   })
 
+  it('keeps approval status but not generic writes in booking mode', () => {
+    const { kept } = registered('booking', ['haszno_api_call_status', 'haszno_api_call', 'haszno_booking_get_setup'])
+    expect(kept).toEqual(['haszno_api_call_status', 'haszno_booking_get_setup'])
+    expect(registered('booking_upsert', ['haszno_api_call_status', 'haszno_api_call']).kept).toEqual(['haszno_api_call_status'])
+    expect(registered('booking_typo', ['haszno_api_call_status']).unmatched).toEqual(['booking_typo'])
+  })
+
   it('keeps whole groups only, on both registration methods', () => {
     const { kept, unmatched } = registered('shop_job,blog,catalog', [
       'haszno_shop_job_apply', 'haszno_shop_job_matches', 'haszno_shop_search', 'haszno_shop_jobs',
