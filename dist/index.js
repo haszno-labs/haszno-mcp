@@ -209,6 +209,8 @@ var USER_AGENT = `haszno-mcp/${VERSION}`;
 var SHOP_TOKEN_PREFIX = "haszno_";
 var NetworkFailure = class extends Error {
 };
+var EmptyGatewayFailure = class extends HasznoApiError {
+};
 function isShopToken(key) {
   return !!key?.startsWith(SHOP_TOKEN_PREFIX);
 }
@@ -294,7 +296,29 @@ function retryAfterMs(response) {
   const ms = /^\d+$/.test(value) ? Number(value) * 1e3 : Math.max(0, Date.parse(value) - Date.now());
   return ms <= MAX_RETRY_AFTER_MS ? ms : void 0;
 }
-async function request(method, path5, body, opts, { read: read2 = isRead(method), accept = "application/json" } = {}) {
+async function rpcEvent(response, id) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  let bytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done || (bytes += value.byteLength) > MAX_BINARY_BYTES) return "";
+      pending += decoder.decode(value, { stream: true });
+      const events = pending.split(/\r?\n\r?\n/);
+      pending = events.pop();
+      for (const event of events) {
+        const data = event.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
+        if (data && JSON.parse(data)?.id === id) return data;
+      }
+    }
+  } finally {
+    void reader.cancel().catch(() => {
+    });
+  }
+}
+async function request(method, path5, body, opts, { read: read2 = isRead(method), accept = "application/json", listId } = {}) {
   const url = `${resolveBaseUrl(opts)}${path5}`;
   assertSafeUrl(url, opts.fetch);
   const maxRetries = opts.maxRetries ?? 3;
@@ -325,7 +349,7 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
         body: body !== void 0 ? JSON.stringify(body) : void 0,
         signal: controller.signal
       }, opts.fetch);
-      text2 = await response.text();
+      text2 = listId !== void 0 && response.ok && response.headers.get("content-type")?.startsWith("text/event-stream") ? await rpcEvent(response, listId) : await response.text();
     } catch (err2) {
       failure = err2;
     } finally {
@@ -336,9 +360,15 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
       lastError = failure;
       continue;
     }
+    if (path5 === "/api/mcp" && response.status >= 500 && (failure || text2.trim())) {
+      throw apiError(read2 ? "GET" : method, response, text2);
+    }
     if ((response.status === 429 || read2 && response.status >= 500) && attempt < maxRetries - 1) {
       retryAfter = retryAfterMs(response);
       continue;
+    }
+    if (read2 && path5 === "/api/mcp" && [502, 503, 504].includes(response.status)) {
+      throw new EmptyGatewayFailure(response.status, `HTTP ${response.status}`);
     }
     if (!response.ok) throw apiError(read2 ? "GET" : method, response, text2);
     if (!text2) return void 0;
@@ -415,15 +445,17 @@ async function listHostedTools(opts) {
       "/api/mcp",
       { jsonrpc: "2.0", id, method: "tools/list", params: cursor ? { cursor } : {} },
       opts,
-      { read: true, accept: "application/json, text/event-stream" }
+      { read: true, accept: "application/json, text/event-stream", listId: id }
     );
-    if (answer2.error || !Array.isArray(answer2.result?.tools)) throw new Error("Invalid hosted tool list");
+    if (answer2?.jsonrpc !== "2.0" || answer2.id !== id || answer2.error || !Array.isArray(answer2.result?.tools)) {
+      throw new Error("Invalid hosted tool list");
+    }
     for (const tool of answer2.result.tools) {
       if (/^haszno_[a-z0-9_]+$/.test(tool.name)) tools.set(tool.name, tool.annotations?.readOnlyHint === true);
     }
     cursor = answer2.result.nextCursor;
-    if (!cursor) return tools;
-    if (typeof cursor !== "string" || seen.has(cursor)) break;
+    if (cursor === void 0) return tools;
+    if (typeof cursor !== "string" || !cursor || seen.has(cursor)) break;
     seen.add(cursor);
   }
   throw new Error("Incomplete hosted tool list");
@@ -2450,15 +2482,15 @@ async function runCli(command, token, url) {
     const child = execFile(
       process.execPath,
       [entry, "--api-url", url, "--api-key", "-", "--json", ...command],
-      { env: { HASZNO_NO_UPDATE_NOTICE: "1" }, timeout: 3e4, maxBuffer: 512 * 1024, encoding: "utf8" },
+      { env: { HASZNO_NO_UPDATE_NOTICE: "1" }, timeout: 3e4, killSignal: "SIGKILL", maxBuffer: 512 * 1024, encoding: "utf8" },
       (error, stdout) => resolve(error ? void 0 : stdout)
     );
-    child.stdin?.on("error", () => resolve(void 0));
+    child.stdin?.on("error", () => child.kill("SIGKILL"));
     child.stdin?.end(token + "\n");
   });
 }
 async function recoverRead(error, name, args, opts, run = runCli) {
-  if (!(error instanceof NetworkFailure || error instanceof HasznoApiError && [502, 503, 504].includes(error.status) && !error.code)) return;
+  if (!(error instanceof NetworkFailure || error instanceof EmptyGatewayFailure)) return;
   const token = opts.apiKey;
   if (opts.noEnvFallback || opts.basicAuth || !isShopToken(token) || token.startsWith("haszno_adm_") || !/^haszno_[A-Za-z0-9_-]+$/.test(token)) return;
   const period = args.period;
@@ -2467,9 +2499,9 @@ async function recoverRead(error, name, args, opts, run = runCli) {
   else if (name === "haszno_stores_overview" && Object.keys(args).length === 1 && typeof period === "string" && ["7", "30", "90", "365"].includes(period)) command = ["stores", "--period", period];
   else return;
   try {
-    const url = resolveBaseUrl(opts);
-    if (new URL(url).origin !== url) return;
-    const text2 = await run(command, token, url);
+    const url = new URL(resolveBaseUrl(opts));
+    if (url.href !== url.origin + "/") return;
+    const text2 = await run(command, token, url.origin);
     if (!text2 || text2.includes(token)) return;
     const data = JSON.parse(text2);
     if (!data || data.error || data.isError || data.ok === false || JSON.stringify(data).includes(token)) return;
