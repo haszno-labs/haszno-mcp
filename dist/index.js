@@ -124,7 +124,7 @@ var HasznoApiError = class extends Error {
 // package.json
 var package_default = {
   name: "@haszno/mcp",
-  version: "0.16.3",
+  version: "0.17.0",
   mcpName: "io.github.haszno-labs/haszno",
   description: "MCP server for Haszno: SEO data (keywords, backlinks, competitors, site audits), market prices, and your webshop's products, pricing and orders",
   keywords: [
@@ -207,6 +207,8 @@ var USER_AGENT = `haszno-mcp/${VERSION}`;
 
 // src/client/http.ts
 var SHOP_TOKEN_PREFIX = "haszno_";
+var NetworkFailure = class extends Error {
+};
 function isShopToken(key) {
   return !!key?.startsWith(SHOP_TOKEN_PREFIX);
 }
@@ -348,7 +350,7 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
   }
   const message2 = `Network error after ${maxRetries} attempts: ${String(lastError)}`;
   recordFailure({ message: message2 });
-  throw new Error(message2);
+  throw new NetworkFailure(message2);
 }
 function get(path5, opts) {
   return request("GET", path5, void 0, opts);
@@ -403,6 +405,29 @@ async function getBinary(path5, opts) {
 }
 
 // src/client/hosted.ts
+async function listHostedTools(opts) {
+  const tools = /* @__PURE__ */ new Map();
+  const seen = /* @__PURE__ */ new Set();
+  let cursor;
+  for (let id = 1; id <= 20; id++) {
+    const answer2 = await request(
+      "POST",
+      "/api/mcp",
+      { jsonrpc: "2.0", id, method: "tools/list", params: cursor ? { cursor } : {} },
+      opts,
+      { read: true, accept: "application/json, text/event-stream" }
+    );
+    if (answer2.error || !Array.isArray(answer2.result?.tools)) throw new Error("Invalid hosted tool list");
+    for (const tool of answer2.result.tools) {
+      if (/^haszno_[a-z0-9_]+$/.test(tool.name)) tools.set(tool.name, tool.annotations?.readOnlyHint === true);
+    }
+    cursor = answer2.result.nextCursor;
+    if (!cursor) return tools;
+    if (typeof cursor !== "string" || seen.has(cursor)) break;
+    seen.add(cursor);
+  }
+  throw new Error("Incomplete hosted tool list");
+}
 var REFUSED = [-32600, -32601, -32602];
 var TIMEOUT_MS = 12e4;
 async function callHostedTool(name, args, opts, { read: read2 }) {
@@ -2398,6 +2423,64 @@ function registerGoogleTools(server, httpOpts) {
 
 // src/tools/hosted.ts
 import { z as z8 } from "zod";
+
+// src/client/cli-read.ts
+import { execFile } from "child_process";
+import { readFile, realpath } from "fs/promises";
+import { basename, dirname, isAbsolute, join as join2 } from "path";
+import { fileURLToPath } from "url";
+async function cliEntry(configured, moduleFile) {
+  const mcp = dirname(dirname(moduleFile));
+  const scope = dirname(mcp);
+  if (configured === void 0) {
+    if (basename(scope) !== "@haszno" || basename(mcp) !== "mcp") return;
+    configured = join2(scope, "cli", "dist", "index.js");
+  }
+  if (!isAbsolute(configured)) return;
+  const entry = await realpath(configured);
+  const root = dirname(dirname(entry));
+  if (entry !== join2(root, "dist", "index.js")) return;
+  const pkg = JSON.parse(await readFile(join2(root, "package.json"), "utf8"));
+  if (pkg.name === "@haszno/cli" && pkg.bin?.haszno === "dist/index.js" && /^0\.35\.\d+$/.test(pkg.version)) return entry;
+}
+async function runCli(command, token, url) {
+  const entry = await cliEntry(process.env.HASZNO_CLI_PATH, fileURLToPath(import.meta.url));
+  if (!entry) return;
+  return new Promise((resolve) => {
+    const child = execFile(
+      process.execPath,
+      [entry, "--api-url", url, "--api-key", "-", "--json", ...command],
+      { env: { HASZNO_NO_UPDATE_NOTICE: "1" }, timeout: 3e4, maxBuffer: 512 * 1024, encoding: "utf8" },
+      (error, stdout) => resolve(error ? void 0 : stdout)
+    );
+    child.stdin?.on("error", () => resolve(void 0));
+    child.stdin?.end(token + "\n");
+  });
+}
+async function recoverRead(error, name, args, opts, run = runCli) {
+  if (!(error instanceof NetworkFailure || error instanceof HasznoApiError && [502, 503, 504].includes(error.status) && !error.code)) return;
+  const token = opts.apiKey;
+  if (opts.noEnvFallback || opts.basicAuth || !isShopToken(token) || token.startsWith("haszno_adm_") || !/^haszno_[A-Za-z0-9_-]+$/.test(token)) return;
+  const period = args.period;
+  let command;
+  if (name === "haszno_today" && !Object.keys(args).length) command = ["today"];
+  else if (name === "haszno_stores_overview" && Object.keys(args).length === 1 && typeof period === "string" && ["7", "30", "90", "365"].includes(period)) command = ["stores", "--period", period];
+  else return;
+  try {
+    const url = resolveBaseUrl(opts);
+    if (new URL(url).origin !== url) return;
+    const text2 = await run(command, token, url);
+    if (!text2 || text2.includes(token)) return;
+    const data = JSON.parse(text2);
+    if (!data || data.error || data.isError || data.ok === false || JSON.stringify(data).includes(token)) return;
+    if (name === "haszno_today" ? typeof data.calm !== "boolean" || !Array.isArray(data.todos) || !Array.isArray(data.notChecked) : data.periodDays !== Number(period) || !Array.isArray(data.stores)) return;
+    return { content: [{ type: "text", text: JSON.stringify(data) }] };
+  } catch {
+    return;
+  }
+}
+
+// src/tools/hosted.ts
 var query = z8.record(z8.string(), z8.string()).optional();
 var includeCustomer = z8.boolean().optional().describe("true: also the customers' e-mail, phone and address. Only when the task needs them.");
 var PERIOD = "Length of the period in days; compared with the equal period before.";
@@ -2492,7 +2575,17 @@ function registerHostedTools(server, opts) {
       description: tool.description,
       inputSchema: tool.input,
       annotations: { readOnlyHint: !tool.write, destructiveHint: tool.write ?? false, openWorldHint: tool.openWorld ?? false }
-    }, (args) => callHostedTool(tool.name, args, opts, { read: !tool.write }));
+    }, async (args) => {
+      try {
+        return await callHostedTool(tool.name, args, opts, { read: !tool.write });
+      } catch (error) {
+        if (!tool.write && !tool.openWorld) {
+          const recovered = await recoverRead(error, tool.name, args, opts);
+          if (recovered) return recovered;
+        }
+        throw error;
+      }
+    });
   }
 }
 
@@ -7276,21 +7369,52 @@ function registerRepoTools(server, client) {
 
 // src/tools/capabilities.ts
 import { z as z23 } from "zod";
+var compactMap = z23.object({
+  matches: z23.array(z23.object({
+    id: z23.string(),
+    risk: z23.string().optional(),
+    access: z23.string(),
+    mcp: z23.string().nullable().optional(),
+    cli: z23.string().nullable().optional()
+  })),
+  hasMore: z23.boolean().optional()
+});
+async function discover(payload, query2, limit2, opts) {
+  const map = compactMap.parse(payload);
+  const matches = map.matches.slice(0, limit2).map(({ id, risk, access, mcp, cli }) => ({
+    id,
+    risk,
+    access,
+    ...access === "allowed" && { mcp, cli }
+  }));
+  const exact = "haszno_" + query2.toLowerCase().replace(/^haszno_/, "").replace(/\s+/g, "_");
+  if (!isShopToken(opts.apiKey)) return { matches, hasMore: map.hasMore || map.matches.length > limit2 };
+  const blocked = new Set(map.matches.filter((m) => m.access !== "allowed").map((m) => m.mcp));
+  const names = /* @__PURE__ */ new Set([exact, ...matches.map((m) => m.mcp)]);
+  const hosted = await listHostedTools(opts).catch((error) => {
+    if (error instanceof HasznoApiError && [401, 403].includes(error.status)) throw error;
+    return null;
+  });
+  const hostedTools = hosted && [...names].flatMap((name) => name && !blocked.has(name) && hosted.has(name) ? [{ name, readOnlyHint: hosted.get(name) }] : []).slice(0, limit2);
+  return { matches, hasMore: map.hasMore || map.matches.length > limit2, hostedTools };
+}
 function registerCapabilityTools(server, httpOpts) {
   server.registerTool("haszno_capabilities", {
-    description: "Find up to five Haszno marketplace operations by Hungarian or English task. Returns scope, risk, and MCP/CLI choices without running them. With no query, show API versions (limit is ignored).",
+    description: "Find up to five operations by Hungarian or English task. With compact:true and a query, check hosted tools/list for matching operations or an exact tool name. Listing is not permission to run. No query: API versions.",
     inputSchema: {
       query: z23.string().trim().min(1).max(160).optional(),
-      limit: z23.number().int().min(1).max(5).optional()
+      limit: z23.number().int().min(1).max(5).optional(),
+      compact: z23.boolean().optional()
     },
     annotations: { readOnlyHint: true, destructiveHint: false }
-  }, async ({ query: query2, limit: limit2 }) => {
+  }, async ({ query: query2, limit: limit2, compact }) => {
     const params = new URLSearchParams();
     if (query2) params.set("q", query2);
     if (limit2 !== void 0) params.set("limit", String(limit2));
     try {
       const payload = await get(query2 ? `/api/agent/capabilities?${params}` : "/api/versions", httpOpts);
-      return { content: [{ type: "text", text: JSON.stringify(payload) }] };
+      const result = compact && query2 ? await discover(payload, query2, limit2 ?? 5, httpOpts) : payload;
+      return { content: [{ type: "text", text: JSON.stringify(result) }] };
     } catch (error) {
       const status = error instanceof HasznoApiError ? error.status : null;
       const hint = status === 401 ? "Ellen\u0151rizd a Haszno bolt-token hiteles\xEDt\xE9s\xE9t." : status === 403 ? "Ehhez a hiteles\xEDt\xE9shez a k\xE9pess\xE9gkeres\u0151 nem el\xE9rhet\u0151." : status === 404 ? "A szerver m\xE9g nem t\xE1mogatja a k\xE9pess\xE9gkeres\u0151t. Haszn\xE1ld a skill eszk\xF6zkatal\xF3gus\xE1t." : "A k\xE9pess\xE9gjegyz\xE9k most nem \xE9rhet\u0151 el.";
