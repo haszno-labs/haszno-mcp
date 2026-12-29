@@ -2637,7 +2637,7 @@ function registerBookingTools(server, client) {
     if (!row) {
       if (id !== void 0) return refuse("Unknown id. Nothing was created.");
       const body = list === "services" ? { durationMin: 60, ...input } : input;
-      if (dryRun) return text({ preview: true, dryRun: true, action: "create", after: body });
+      if (dryRun || confirm === false) return text({ preview: true, dryRun: true, action: "create", after: body });
       return list === "services" ? text({ action: "created", service: await client.booking.createService(body) }) : text({ action: "created", resource: await client.booking.createResource(body) });
     }
     const changes = Object.entries(input).flatMap(([field, after]) => {
@@ -2655,7 +2655,7 @@ function registerBookingTools(server, client) {
       });
     }
     if (!changes.length) return text({ changed: false, id, message: "Already up to date." });
-    return queue("PATCH", `${list}/${id}`, input, changes);
+    return queue("PATCH", `${list}/${id}`, Object.fromEntries(changes.map(({ field, after }) => [field, after])), changes);
   }
   async function queue(method, path3, body, changes) {
     const request2 = await client.booking.requestApproval(method, path3, body);
@@ -2836,7 +2836,7 @@ function registerBookingTools(server, client) {
       inputSchema: {
         rows: HoursRowsSchema.optional().describe("All opening hours as rows; the only form that can give one resource its own hours."),
         hours: HoursMapSchema.optional().describe("All opening hours " + HOURS_MAP_HINT),
-        confirm: z5.boolean().optional().describe("true = write. Without it the tool only shows the change.")
+        confirm: z5.boolean().optional().describe("true = request owner approval. Without it the tool only shows the change.")
       }
     },
     async (args) => {
