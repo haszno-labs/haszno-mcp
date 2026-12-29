@@ -327,7 +327,7 @@ async function rpcEvent(response, id) {
           } catch {
             throw new InvalidResponse("Malformed MCP event");
           }
-          if (!response.ok && (rpc?.code !== void 0 || rpc?.error !== void 0)) return data;
+          if (!response.ok && rpc && !("jsonrpc" in Object(rpc)) && !("id" in Object(rpc)) && (rpc.code !== void 0 || typeof rpc.error === "string")) return data;
           if (rpc?.jsonrpc === "2.0" && !rpc.method && (rpc.id === id || rpc.id === null && rpc.error)) return data;
           if (!rpc?.method) throw new InvalidResponse("Uncorrelated MCP event");
         }
@@ -392,11 +392,14 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
     }
     if (!response.ok && (failure || text2.trim() || ![502, 503, 504].includes(response.status))) {
       canRecover = false;
-      if (path3 === "/api/mcp" && text2.trimStart().startsWith("{")) {
+      if ((read || response.status === 429) && path3 === "/api/mcp" && text2.trimStart().startsWith("{")) {
         let rpc;
         try {
           rpc = JSON.parse(text2);
         } catch {
+        }
+        if (rpc && typeof rpc === "object" && ("id" in rpc || "jsonrpc" in rpc) && (rpc.jsonrpc !== "2.0" || rpc.id !== rpcId && !(rpc.id === null && rpc.error))) {
+          throw apiError(read ? "GET" : method, response, "");
         }
         const refused = [
           "-32600",
@@ -419,7 +422,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
           text2 = JSON.stringify({ code: code == null ? void 0 : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs });
         }
         if (denial !== void 0) {
-          const status = denial === "token_daily_cap" ? 429 : String(denial).startsWith("-326") ? 400 : ["401", "unauthorized", "unauthenticated"].includes(String(denial)) ? 401 : 403;
+          const status = denial === "token_daily_cap" ? 429 : String(denial).startsWith("-326") ? 400 : ["401", "unauthorized", "unauthenticated", "key_not_accepted_here"].includes(String(denial)) ? 401 : 403;
           throw apiError(read ? "GET" : method, new Response(null, { status, headers: response.headers }), text2);
         }
       }
