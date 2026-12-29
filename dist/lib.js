@@ -297,6 +297,10 @@ function retryAfterMs(response) {
   return ms <= MAX_RETRY_AFTER_MS ? ms : void 0;
 }
 async function rpcEvent(response, id) {
+  if (!response.body) {
+    if (!response.ok) return "";
+    throw new InvalidResponse("Missing MCP stream");
+  }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let pending = "";
@@ -323,7 +327,7 @@ async function rpcEvent(response, id) {
           } catch {
             continue;
           }
-          if (rpc?.jsonrpc === "2.0" && rpc.id === id && !rpc.method && ("result" in rpc || "error" in rpc)) return data;
+          if (rpc?.jsonrpc === "2.0" && !rpc.method && (rpc.id === id || rpc.id === null && rpc.error)) return data;
         }
       }
       pending = pending.slice(start);
@@ -383,7 +387,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
     }
     if (!response.ok && (failure || text2.trim() || ![502, 503, 504].includes(response.status))) {
       canRecover = false;
-      if (path3 === "/api/mcp" && response.status >= 500 && text2.trimStart().startsWith("{")) {
+      if (path3 === "/api/mcp" && (response.status >= 500 || response.status === 429) && text2.trimStart().startsWith("{")) {
         let rpc;
         try {
           rpc = JSON.parse(text2);
@@ -3164,7 +3168,7 @@ async function callHostedTool(name, args, opts, { read }) {
     { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS },
     { read, accept: "application/json, text/event-stream", rpcId: 1 }
   );
-  if (answer && (answer.id !== 1 || answer.jsonrpc !== "2.0")) {
+  if (answer && (answer.jsonrpc !== "2.0" || answer.id !== 1 && !(answer.id === null && answer.error))) {
     const message3 = "Mismatched hosted MCP response";
     throw read ? new Error(message3) : lostWriteError(message3);
   }

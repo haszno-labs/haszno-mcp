@@ -299,6 +299,10 @@ function retryAfterMs(response) {
   return ms <= MAX_RETRY_AFTER_MS ? ms : void 0;
 }
 async function rpcEvent(response, id) {
+  if (!response.body) {
+    if (!response.ok) return "";
+    throw new InvalidResponse("Missing MCP stream");
+  }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let pending = "";
@@ -325,7 +329,7 @@ async function rpcEvent(response, id) {
           } catch {
             continue;
           }
-          if (rpc?.jsonrpc === "2.0" && rpc.id === id && !rpc.method && ("result" in rpc || "error" in rpc)) return data;
+          if (rpc?.jsonrpc === "2.0" && !rpc.method && (rpc.id === id || rpc.id === null && rpc.error)) return data;
         }
       }
       pending = pending.slice(start);
@@ -385,7 +389,7 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
     }
     if (!response.ok && (failure || text2.trim() || ![502, 503, 504].includes(response.status))) {
       canRecover = false;
-      if (path5 === "/api/mcp" && response.status >= 500 && text2.trimStart().startsWith("{")) {
+      if (path5 === "/api/mcp" && (response.status >= 500 || response.status === 429) && text2.trimStart().startsWith("{")) {
         let rpc;
         try {
           rpc = JSON.parse(text2);
@@ -525,7 +529,7 @@ async function callHostedTool(name, args, opts, { read: read2 }) {
     { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS },
     { read: read2, accept: "application/json, text/event-stream", rpcId: 1 }
   );
-  if (answer2 && (answer2.id !== 1 || answer2.jsonrpc !== "2.0")) {
+  if (answer2 && (answer2.jsonrpc !== "2.0" || answer2.id !== 1 && !(answer2.id === null && answer2.error))) {
     const message3 = "Mismatched hosted MCP response";
     throw read2 ? new Error(message3) : lostWriteError(message3);
   }
@@ -7526,7 +7530,7 @@ async function discover(payload, query2, limit2, opts) {
   if (!isShopToken(opts.apiKey) || opts.apiKey.startsWith("haszno_adm_")) {
     return { matches, hasMore: map.hasMore || map.matches.length > limit2 };
   }
-  const blocked = new Set(map.matches.filter((m) => m.access !== "allowed").map((m) => m.mcp));
+  const blocked = new Set(map.matches.filter((m) => m.access !== "allowed").map((m) => m.mcp || "haszno_" + m.id.toLowerCase().replace(/^haszno_/, "").replace(/[.\s-]+/g, "_")));
   const names = /* @__PURE__ */ new Set([exact, ...matches.map((m) => m.mcp)]);
   const hosted = await listHostedTools(opts).catch(() => null);
   const hostedTools = hosted && [...names].flatMap((name) => name && !blocked.has(name) && hosted.has(name) ? [{ name, readOnlyHint: hosted.get(name) }] : []);
