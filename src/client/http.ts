@@ -297,6 +297,7 @@ export async function request<T>(
     if (hostedWrite429 && (failure !== undefined || !text.trimStart().startsWith('{'))) {
       throw lostWriteError('Uncertain RPC response')
     }
+    if (!read && rpcId !== undefined && failure !== undefined) throw lostWriteError(failure)
     if (failure instanceof InvalidResponse && response && !response.ok && rpcId !== undefined) {
       throw apiError(read ? 'GET' : method, response, text)
     }

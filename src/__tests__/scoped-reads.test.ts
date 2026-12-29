@@ -18,6 +18,9 @@ const opts = { apiKey: 'haszno_test_fixture', baseUrl: 'https://shop.example' }
 it.each(['application/json', 'text/event-stream'])('never treats ambiguous %s writes as refusals', async type => {
   const refusal = { jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'refused' } }
   const cases = [
+    { status: 400, body: JSON.stringify({ ...refusal, id: 2 }) },
+    { status: 200, body: JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [null] } }) },
+    { status: 200, body: JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [], isError: 'no' } }) },
     { status: 429, body: JSON.stringify({ ...refusal, id: 2 }) },
     { status: 429, body: JSON.stringify({ ...refusal, jsonrpc: '1.0' }) },
     { status: 429, body: '{broken' },

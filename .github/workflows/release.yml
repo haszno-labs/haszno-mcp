@@ -102,22 +102,21 @@ jobs:
           version="v${BASH_REMATCH[1]}"
           printf '%s\n' "$SHA512" > npm-sha512.txt
           tags=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$version" --jq ".[] | select(.ref==\"refs/tags/$version\") | .object.sha")
-          [[ -z "$tags" || "$tags" == "$GITHUB_SHA" ]]
-          if release=$(gh release view "$version" --json assets,isDraft,targetCommitish); then
-            draft=$(jq -r '.isDraft' <<< "$release")
-            if [[ "$draft" == true || -z "$tags" ]]; then
-              [[ "$(jq -r '.targetCommitish' <<< "$release")" == "$GITHUB_SHA" ]]
-            fi
-            assets=$(jq -r '.assets[].name' <<< "$release")
-            if grep -Fxq npm-sha512.txt <<< "$assets"; then
-              gh release download "$version" -p npm-sha512.txt -D existing
-              cmp npm-sha512.txt existing/npm-sha512.txt
-            else
-              gh release upload "$version" npm-sha512.txt
-            fi
-            if [[ "$draft" == true ]]; then gh release edit "$version" --draft=false; fi
+          if [[ -n "$tags" ]]; then
+            [[ "$(gh api "repos/$GH_REPO/commits/$version" --jq .sha)" == "$GITHUB_SHA" ]]
+          fi
+          # Create without attachments so gh never makes a temporary draft.
+          if ! gh release view "$version" >/dev/null 2>&1; then
+            gh release create "$version" --target "$GITHUB_SHA" --title "$version" --notes "SHA-512 of the published npm archive."
+          fi
+          release=$(gh release view "$version" --json assets,isDraft)
+          [[ "$(jq -r '.isDraft' <<< "$release")" == false ]]
+          [[ "$(gh api "repos/$GH_REPO/commits/$version" --jq .sha)" == "$GITHUB_SHA" ]]
+          if jq -e 'any(.assets[]; .name == "npm-sha512.txt")' <<< "$release" >/dev/null; then
+            gh release download "$version" -p npm-sha512.txt -D existing
+            cmp npm-sha512.txt existing/npm-sha512.txt
           else
-            gh release create "$version" npm-sha512.txt --target "$GITHUB_SHA" --title "$version" --notes "SHA-512 of the published npm archive."
+            gh release upload "$version" npm-sha512.txt
           fi
 
   # Lists the version in the official MCP Registry, where agents and MCP directories look for servers.

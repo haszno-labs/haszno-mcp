@@ -29,7 +29,7 @@ export async function listHostedTools(opts: HttpOptions): Promise<Map<string, bo
       { jsonrpc: '2.0', id, method: 'tools/list', params: cursor ? { cursor } : {} },
       { ...opts, timeoutMs, maxRetries: 1 }, { read: true, accept: 'application/json, text/event-stream', rpcId: id },
     )
-    if (answer?.jsonrpc !== '2.0' || answer.id !== id || answer.error || !Array.isArray(answer.result?.tools)) {
+    if (answer?.jsonrpc !== '2.0' || answer.id !== id || 'method' in answer || 'error' in answer || !Array.isArray(answer.result?.tools)) {
       throw new Error('Invalid hosted tool list')
     }
     for (const tool of answer.result.tools) {
@@ -65,11 +65,15 @@ export async function callHostedTool(
     const message = 'Mismatched hosted MCP response'
     throw read ? new Error(message) : lostWriteError(message)
   }
-  if (!read && answer && ('method' in answer || ('error' in answer &&
+  if (answer && ('method' in answer || ('error' in answer &&
       ('result' in answer || typeof answer.error?.message !== 'string')))) {
+    if (read) throw new Error('Ambiguous hosted MCP response')
     throw lostWriteError('Ambiguous hosted MCP response')
   }
-  if (!answer?.error && Array.isArray(answer?.result?.content)) return answer.result
+  const result = answer?.result
+  if (!answer?.error && Array.isArray(result?.content) &&
+      result.content.every(block => block?.type === 'text' && typeof block.text === 'string') &&
+      (result.isError === undefined || typeof result.isError === 'boolean')) return result
   const message = answer?.error?.message ?? 'The hosted server gave no result.'
   throw read || REFUSED.includes(answer?.error?.code ?? 0) ? new Error(message) : lostWriteError(message)
 }
