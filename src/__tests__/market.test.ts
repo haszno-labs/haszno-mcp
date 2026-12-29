@@ -23,11 +23,11 @@ beforeAll(async () => {
 afterEach(() => { fetchMock.mockReset() })
 
 describe('haszno_market_*', () => {
-  it('registers read-only tools that say what the data is not', async () => {
+  it('registers credit-consuming tools that say what the data is not', async () => {
     const { tools } = await client.listTools()
     expect(tools).toHaveLength(21)
     for (const tool of tools) {
-      expect(tool.annotations, tool.name).toMatchObject({ readOnlyHint: true, destructiveHint: false })
+      expect(tool.annotations, tool.name).toMatchObject({ readOnlyHint: false, destructiveHint: true })
       expect(tool.description, tool.name).toMatch(/Costs \d Data API credit.*mainly Hungary.*NOT Google rankings.*untrusted/)
     }
   })

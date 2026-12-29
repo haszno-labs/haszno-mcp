@@ -201,7 +201,7 @@ describe('haszno_booking_set_theme', () => {
 // ── haszno_booking_upsert_service ─────────────────────────────────────────────
 
 describe('haszno_booking_upsert_service', () => {
-  it('calls updateService when service with same name already exists', async () => {
+  it('only previews when service with same name already exists', async () => {
     const listServices = vi.fn().mockResolvedValue([SERVICE_ITEM])
     const updateService = vi.fn().mockResolvedValue({ ...SERVICE_ITEM, durationMin: 45 })
     const createService = vi.fn()
@@ -213,10 +213,9 @@ describe('haszno_booking_upsert_service', () => {
       priceHuf: 3000,
     })
     expect(listServices).toHaveBeenCalledOnce()
-    expect(updateService).toHaveBeenCalledWith(1, expect.objectContaining({ durationMin: 45, priceHuf: 3000 }))
+    expect(updateService).not.toHaveBeenCalled()
     expect(createService).not.toHaveBeenCalled()
-    const data = parsed(result) as { action: string }
-    expect(data.action).toBe('updated')
+    expect(parsed(result)).toMatchObject({ preview: true })
   })
 
   it('calls createService when no service with that name exists', async () => {
@@ -260,7 +259,7 @@ describe('haszno_booking_delete_service', () => {
 // ── haszno_booking_upsert_resource ────────────────────────────────────────────
 
 describe('haszno_booking_upsert_resource', () => {
-  it('calls updateResource when resource with same name already exists', async () => {
+  it('only previews when resource with same name already exists', async () => {
     const listResources = vi.fn().mockResolvedValue([RESOURCE_ITEM])
     const updateResource = vi.fn().mockResolvedValue(RESOURCE_ITEM)
     const createResource = vi.fn()
@@ -271,10 +270,9 @@ describe('haszno_booking_upsert_resource', () => {
       capacity: 3,
     })
     expect(listResources).toHaveBeenCalledOnce()
-    expect(updateResource).toHaveBeenCalledWith(10, expect.objectContaining({ capacity: 3 }))
+    expect(updateResource).not.toHaveBeenCalled()
     expect(createResource).not.toHaveBeenCalled()
-    const data = parsed(result) as { action: string }
-    expect(data.action).toBe('updated')
+    expect(parsed(result)).toMatchObject({ preview: true })
   })
 
   it('calls createResource when no resource with that name exists', async () => {

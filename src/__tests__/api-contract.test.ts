@@ -267,7 +267,8 @@ it('tools that delete, publish, message people or overwrite say so', async () =>
     'shop_update_ad', 'shop_set_ad_status', 'shop_send_inquiry', 'shop_respond_reservation', 'shop_counter_offer', 'shop_accept_counter', 'shop_send_message',
     'shop_reply_inquiry', 'shop_partner_syndication_remove', 'shop_job_profile_save', 'shop_job_apply', 'shop_job_withdraw',
     'shop_job_applicant_update', 'modules_activate', 'modules_cancel', 'modules_resume', 'proposals_approve', 'rules_update', 'rules_run_all',
+    'shop_renew_ad', 'shop_set_favorite', 'shop_watch_price', 'shop_save_draft', 'shop_set_seller_profile',
+    'shop_partner_profile_update', 'shop_partner_syndication_upsert', 'modules_enable', 'shop_job_profile_update', 'shop_job_cv_upload',
   ]) expect([name, hint(name)]).toEqual([name, true])
-  expect(hint('modules_enable')).toBe(false)
   expect(hint('shop_save_search')).toBe(false)
 })

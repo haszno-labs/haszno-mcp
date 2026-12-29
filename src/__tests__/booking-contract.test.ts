@@ -99,20 +99,34 @@ describe('services and resources', () => {
     ? { services: [{ id: 7, name: 'Hajvágás' }], resources: [{ id: 9, name: 'Anna' }] }
     : { id: 1 }
 
-  it('finds an existing one in the wrapped list, whatever the case, and changes only what was given', async () => {
+  it('previews case-insensitive matches and never updates by name alone', async () => {
     const { sent, call } = await connect(lists)
-    expect((await call('upsert_service', { name: 'HAJVÁGÁS', priceHuf: 5000, bufferMin: 10, isOnlineBookable: false })).isError).toBe(false)
-    expect((await call('upsert_resource', { name: 'anna', kind: 'staff', capacity: 2, active: false })).isError).toBe(false)
-    expect(sent.filter((r) => r.method !== 'GET')).toEqual([
-      { method: 'PATCH', path: '/services/7', body: { priceHuf: 5000, bufferMin: 10, isOnlineBookable: false } },
-      { method: 'PATCH', path: '/resources/9', body: { kind: 'staff', capacity: 2, active: false } },
-    ])
+    const service = await call('upsert_service', { name: ' HAJVÁGÁS ', priceHuf: 5000, confirm: true })
+    const resource = await call('upsert_resource', { name: 'anna', active: false })
+    expect(JSON.parse(service.text)).toMatchObject({ preview: true, id: 7, changes: [{ field: 'priceHuf', after: 5000 }] })
+    expect(JSON.parse(resource.text)).toMatchObject({ preview: true, id: 9 })
+    expect(sent.every(r => r.method === 'GET')).toBe(true)
   })
 
-  it('renames by id', async () => {
+  it('queues an explicit edit only after confirmation, never PATCHes directly', async () => {
     const { sent, call } = await connect(lists)
-    await call('upsert_service', { id: 7, name: 'Női hajvágás' })
-    expect(sent).toEqual([{ method: 'PATCH', path: '/services/7', body: { name: 'Női hajvágás' } }])
+    const args = { id: 7, name: 'Női hajvágás' }
+    await call('upsert_service', args)
+    await call('upsert_service', { ...args, confirm: true, dryRun: true })
+    await call('upsert_resource', { name: 'Béla', dryRun: true })
+    expect(sent.every(r => r.method === 'GET')).toBe(true)
+    const queued = await call('upsert_service', { ...args, confirm: true })
+    expect(JSON.parse(queued.text)).toMatchObject({ pending: true })
+    expect(sent.filter(r => r.method !== 'GET')).toEqual([{ method: 'POST', path: '/api/agent/api-calls',
+      body: { method: 'PATCH', path: '/api/agent/booking/services/7', body: { name: args.name } } }])
+  })
+
+  it('fails closed for missing ids and ambiguous names', async () => {
+    const { sent, call } = await connect(() => ({ resources: [{ id: 7, name: 'Anna' }, { id: 8, name: 'ANNA' }] }))
+    for (const args of [{ name: 'anna' }, { id: 9, name: 'Bob' }]) {
+      expect((await call('upsert_resource', { ...args, confirm: true })).isError).toBe(true)
+    }
+    expect(sent.every(r => r.method === 'GET')).toBe(true)
   })
 
   it('creates a new one, with 60 minutes unless told otherwise', async () => {
@@ -167,7 +181,7 @@ it('marks updates, replacements, deletions and publishing as destructive writes'
   const { tools } = await client.listTools()
   const destructive = tools.filter((t) => t.annotations?.destructiveHint === true)
   expect(destructive.map((t) => t.name.replace('haszno_booking_', '')).sort()).toEqual([
-    'apply_setup', 'delete_resource', 'delete_service', 'publish', 'set_hours', 'upsert_resource', 'upsert_service',
+    'add_closure', 'apply_setup', 'delete_resource', 'delete_service', 'publish', 'set_hours', 'set_theme', 'upsert_resource', 'upsert_service',
   ])
   expect(destructive.every((t) => t.annotations?.readOnlyHint === false)).toBe(true)
   expect(tools.every((t) => t.annotations?.destructiveHint !== undefined)).toBe(true)
