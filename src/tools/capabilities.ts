@@ -22,13 +22,11 @@ async function discover(payload: unknown, query: string, limit: number, opts: Ht
   if (!isShopToken(opts.apiKey)) return { matches, hasMore: map.hasMore || map.matches.length > limit }
   const blocked = new Set(map.matches.filter(m => m.access !== 'allowed').map(m => m.mcp))
   const names = new Set([exact, ...matches.map(m => m.mcp)])
-  const hosted = await listHostedTools(opts).catch(error => {
-    if (error instanceof HasznoApiError && [401, 403].includes(error.status)) throw error
-    return null
-  })
+  const hosted = await listHostedTools(opts).catch(() => null)
   const hostedTools = hosted && [...names].flatMap(name => name && !blocked.has(name) && hosted.has(name)
-    ? [{ name, readOnlyHint: hosted.get(name) }] : []).slice(0, limit)
-  return { matches, hasMore: map.hasMore || map.matches.length > limit, hostedTools }
+    ? [{ name, readOnlyHint: hosted.get(name) }] : [])
+  const hasMore = map.hasMore || map.matches.length > limit || (hostedTools?.length ?? 0) > limit
+  return { matches, hasMore, hostedTools: hostedTools?.slice(0, limit) ?? null }
 }
 
 export function registerCapabilityTools(server: McpServer, httpOpts: HttpOptions): void {

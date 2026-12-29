@@ -86,6 +86,12 @@ it('recovers today through a compatible sibling CLI with a pinned origin and std
     fetch.mockResolvedValueOnce(Response.json({ error: { code: -32602, message: 'refused' } }, { status: 503 }))
     expect((await client.callTool({ name: 'haszno_today', arguments: {} })).isError).toBe(true)
     expect(fetch).toHaveBeenCalledTimes(3)
+    fetch.mockResolvedValueOnce(new Response(null, { status: 429 }))
+    expect((await client.callTool({ name: 'haszno_today', arguments: {} })).isError).toBe(true)
+    expect(fetch).toHaveBeenCalledTimes(5)
+    fetch.mockResolvedValueOnce(new Response('gateway unavailable', { status: 502 }))
+      .mockResolvedValueOnce(Response.json({ result: { content: [{ type: 'text', text: 'retried' }] } }))
+    expect((await client.callTool({ name: 'haszno_today', arguments: {} })).content).toEqual([{ type: 'text', text: 'retried' }])
   } finally {
     vi.unstubAllEnvs()
     await client.close()
