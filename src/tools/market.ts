@@ -1,5 +1,5 @@
 /**
- * MCP tools — SEO and market data (Haszno Data API, GET /api/data/v1/*). Read-only.
+ * MCP tools — SEO and market data (Haszno Data API, GET /api/data/v1/*). Successful queries can spend credits.
  *
  * The hosted server (haszno.com/api/mcp) registers its own copy: a tool that both have keeps the same name and inputs. Do not export this
  * from lib.ts, or the hosted server would register every tool twice.

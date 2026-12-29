@@ -81,6 +81,7 @@ function makeMockClient(overrides: Partial<HasznoClient['booking']> = {}): Haszn
     setTheme: vi.fn().mockResolvedValue({ theme: {} }),
     listServices: vi.fn().mockResolvedValue([SERVICE_ITEM]),
     createService: vi.fn().mockResolvedValue({ id: 2, name: 'Szakálligazítás' }),
+    requestEdit: vi.fn().mockResolvedValue({ id: 1 }),
     updateService: vi.fn().mockResolvedValue(SERVICE_ITEM),
     deleteService: vi.fn().mockResolvedValue({ deleted: true }),
     listResources: vi.fn().mockResolvedValue([RESOURCE_ITEM]),
