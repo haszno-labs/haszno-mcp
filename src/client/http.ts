@@ -234,6 +234,11 @@ async function rpcEvent(response: Response, id: number): Promise<string> {
       }
       pending = pending.slice(start)
     }
+  } catch (error) {
+    // Once events have arrived, losing the stream before the matching answer
+    // is a protocol failure, not evidence that the remote service was down.
+    if (bytes && !(error instanceof InvalidResponse)) throw new InvalidResponse('Interrupted MCP stream')
+    throw error
   } finally {
     void reader.cancel().catch(() => {})
   }

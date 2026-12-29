@@ -45,6 +45,18 @@ it.each([429, 503])('does not retry after losing an HTTP %i error body', async s
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
+it('does not retry or fall back after an unrelated refusal followed by an interrupted SSE stream', async () => {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('data: {"jsonrpc":"2.0","id":2,"error":{"code":403,"message":"denied"}}\n\n'))
+    },
+    pull(controller) { controller.error(new Error('interrupted')) },
+  })
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }))
+  await expect(callHostedTool('haszno_today', {}, { ...opts, fetch, maxRetries: 2, retryDelayMs: 0 }, { read: true })).rejects.toThrow('Interrupted MCP stream')
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
 it('waits for the requested SSE result after an unrelated answer', async () => {
   const result = { content: [{ type: 'text', text: 'matched' }] }
   const body = [{ jsonrpc: '2.0', id: 2, result: { content: [] } }, { jsonrpc: '2.0', id: 1, result }]
