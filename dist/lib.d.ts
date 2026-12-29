@@ -1135,6 +1135,11 @@ interface HasznoClient {
         setTheme(body: Record<string, unknown>): Promise<unknown>;
         /** GET /api/agent/booking/services — list active services */
         listServices(): Promise<BookingServiceItem[]>;
+        requestEdit(list: 'services' | 'resources', id: number, body: Record<string, unknown>): Promise<{
+            id: number;
+            approvalUrl?: string;
+            expiresAt?: string;
+        }>;
         /** POST /api/agent/booking/services — create a service */
         createService(body: Record<string, unknown>): Promise<BookingServiceItem>;
         /** PATCH /api/agent/booking/services/:id — update a service */

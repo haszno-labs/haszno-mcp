@@ -124,7 +124,7 @@ var HasznoApiError = class extends Error {
 // package.json
 var package_default = {
   name: "@haszno/mcp",
-  version: "0.16.3",
+  version: "0.17.0",
   mcpName: "io.github.haszno-labs/haszno",
   description: "MCP server for Haszno: SEO data (keywords, backlinks, competitors, site audits), market prices, and your webshop's products, pricing and orders",
   keywords: [
@@ -436,7 +436,10 @@ async function readThroughHosted(path5, query2, opts) {
 // src/client/index.ts
 function listOf(answer2, key) {
   const list = Array.isArray(answer2) ? answer2 : answer2?.[key];
-  return Array.isArray(list) ? list : [];
+  if (!Array.isArray(list) || !list.every((row) => Number.isSafeInteger(row?.id) && typeof row.name === "string")) {
+    throw new Error(`Invalid booking ${key} list. Nothing changed.`);
+  }
+  return list;
 }
 var ShopTokenNotSupportedError = class extends Error {
   isShopTokenNotSupported = true;
@@ -687,6 +690,7 @@ function createShopTokenClient(opts) {
       setTheme: (body) => put("/api/agent/booking/theme", body, o),
       // The API wraps the list: { services: [...] }.
       listServices: async () => listOf(await get("/api/agent/booking/services", o), "services"),
+      requestEdit: (list, id, body) => post("/api/agent/api-calls", { method: "PATCH", path: `/api/agent/booking/${list}/${id}`, body }, o),
       createService: (body) => post("/api/agent/booking/services", body, o),
       updateService: (id, body) => patch(`/api/agent/booking/services/${id}`, body, o),
       deleteService: (id) => del(`/api/agent/booking/services/${id}`, o),
@@ -900,6 +904,7 @@ function createLegacyClient(opts) {
       applySetup: notSupportedLegacy("booking.applySetup"),
       setTheme: notSupportedLegacy("booking.setTheme"),
       listServices: notSupportedLegacy("booking.listServices"),
+      requestEdit: notSupportedLegacy("booking.requestEdit"),
       createService: notSupportedLegacy("booking.createService"),
       updateService: notSupportedLegacy("booking.updateService"),
       deleteService: notSupportedLegacy("booking.deleteService"),
@@ -1296,7 +1301,7 @@ function registerCatalogTools(server, client) {
         supplier_id: z.number().int().describe("Supplier ID of a connected supplier"),
         confirm: z.boolean().describe("Must be true to execute. false \u2192 dry-run preview, no changes.")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       if (!args.confirm) {
@@ -2958,7 +2963,7 @@ function registerAccountTools(server, client) {
           "Must be exactly true. This is a safeguard \u2014 always pass true explicitly."
         )
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       if (!args.apiKey && !args.basicAuth) {
@@ -4192,7 +4197,7 @@ function registerManagerTools(server, client) {
       inputSchema: {
         id: z15.number().int().positive().describe("A visszavonand\xF3 agent-javaslat azonos\xEDt\xF3ja")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false }
     },
     async (args) => {
       const action = await client.manager.rejectAction(args.id);
@@ -4536,7 +4541,7 @@ function registerJobTools(server, opts, flags = {}) {
         skills: z17.array(z17.string().min(1).max(40)).max(30).optional().describe("Skills, replaces the list (\u226430, each \u226440 characters)"),
         desiredSectors: z17.array(z17.string().min(1).max(40)).max(30).optional().describe(SECTOR_HINT + " Replaces the list.")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       try {
@@ -4622,7 +4627,7 @@ function registerJobTools(server, opts, flags = {}) {
           base64: z17.string().describe("Base64-encoded PDF data (without the data: URI prefix)."),
           fileName: z17.string().min(1).max(255).describe('File name for the CV (e.g. "cv.pdf").')
         },
-        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
       },
       async (args) => {
         let buffer;
@@ -4663,7 +4668,7 @@ function registerJobTools(server, opts, flags = {}) {
           base64: z17.string().optional().describe("Base64-encoded PDF data (without the data: URI prefix). Provide together with fileName."),
           fileName: z17.string().min(1).max(255).optional().describe('File name for the CV when using base64 (e.g. "cv.pdf"). Also used as the display name when filePath is provided.')
         },
-        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
       },
       async (args) => {
         let buffer;
@@ -5488,7 +5493,7 @@ function registerShopTools(server, opts, flags = {}) {
       inputSchema: {
         id: z18.number().int().min(1).describe("Ad ID to renew")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false }
     },
     async (args) => {
       try {
@@ -5537,7 +5542,7 @@ function registerShopTools(server, opts, flags = {}) {
         adId: z18.number().int().min(1).describe("Ad ID"),
         save: z18.boolean().describe("true to save as favorite, false to remove")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       try {
@@ -5854,7 +5859,7 @@ function registerShopTools(server, opts, flags = {}) {
         adId: z18.number().int().min(1).describe("Ad ID to watch or unwatch"),
         watch: z18.boolean().describe("true to subscribe to price-drop alerts, false to unsubscribe")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       try {
@@ -5915,7 +5920,7 @@ function registerShopTools(server, opts, flags = {}) {
           "Partial ad fields to store in the draft. Any subset of haszno_shop_create_ad fields is accepted (e.g. { title, category, priceGross, description, images, attrs, \u2026 }). Image URLs must be in /api/shop/images/<id> format (from haszno_shop_upload_image)."
         )
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       try {
@@ -5965,7 +5970,7 @@ function registerShopTools(server, opts, flags = {}) {
         ),
         taxAddress: z18.string().min(5).max(200).optional().describe("Registered tax address. Default: companyAddress.")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       if (args.sellerType === "kereskedo") {
@@ -6034,7 +6039,7 @@ function registerShopTools(server, opts, flags = {}) {
         displayName: z18.string().min(2).max(60).describe("Display name shown on the partner feed (2\u201360 characters)."),
         confirm: z18.literal(true).describe("Must be exactly true (safety gate).")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       try {
@@ -6076,7 +6081,7 @@ function registerShopTools(server, opts, flags = {}) {
         ),
         confirm: z18.literal(true).describe("Must be exactly true (safety gate).")
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true }
     },
     async (args) => {
       try {
@@ -6332,7 +6337,7 @@ function registerModulesTools(server, client) {
     {
       title: "Switch a module on",
       description: "Switches a module on (menu appears live). Free/trial modules turn on immediately. Paid modules without trial: result has on=false with a checkout link \u2014 give link to owner. Never report as on when on=false. Requires owner write-scope token.",
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       inputSchema: {
         moduleId: z19.enum(AGENT_MODULE_IDS).describe("The module to switch on.")
       }
@@ -6433,6 +6438,42 @@ var text = (value) => ({ content: [{ type: "text", text: typeof value === "strin
 var refuse = (message2) => ({ ...text(message2), isError: true });
 var sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 function registerBookingTools(server, client) {
+  async function upsert(list, args) {
+    const { id, confirm, dryRun, ...input } = args;
+    const rows = await (list === "services" ? client.booking.listServices() : client.booking.listResources());
+    const matches = rows.filter((row2) => id === void 0 ? sameName(row2.name, input.name) : row2.id === id);
+    if (matches.length > 1) return refuse("Ambiguous name. Choose an id from haszno_booking_get_setup.");
+    const row = matches[0];
+    if (!row) {
+      if (id !== void 0) return refuse("Unknown id. Nothing was created.");
+      const body = list === "services" ? { durationMin: 60, ...input } : input;
+      if (dryRun) return text({ preview: true, dryRun: true, action: "create", after: body });
+      return list === "services" ? text({ action: "created", service: await client.booking.createService(body) }) : text({ action: "created", resource: await client.booking.createResource(body) });
+    }
+    const changes = Object.entries(input).flatMap(([field, after]) => {
+      if (field === "name" && id === void 0) return [];
+      const before = Reflect.get(row, field) ?? null;
+      return before === after ? [] : [{ field, before, after }];
+    });
+    if (id === void 0 || !confirm || dryRun) {
+      return text({
+        preview: true,
+        dryRun: true,
+        id: row.id,
+        changes,
+        message: "Nothing changed. Review the fields and send the id and confirm:true to request owner approval."
+      });
+    }
+    const request2 = await client.booking.requestEdit(list, id, input);
+    return text({
+      pending: true,
+      approvalUrl: request2.approvalUrl,
+      expiresAt: request2.expiresAt,
+      changes,
+      message: "Nothing changed. The owner must approve this request.",
+      next: { tool: "haszno_api_call_status", actionId: request2.id }
+    });
+  }
   server.registerTool(
     "haszno_booking_get_setup",
     {
@@ -6510,7 +6551,7 @@ function registerBookingTools(server, client) {
     {
       title: "Set booking page theme",
       description: "Partially update the visual theme of the booking page. Only the fields you pass are changed; omitted fields keep their current values. Theme contract: accent (hex), background (light/soft/dark), radius (sharp/soft/round), font (inter/serif/rounded), logoUrl, coverUrl, headline (80 chars), buttonLabel (40 chars). Requires write scope.",
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: ThemeBodySchema.shape
     },
     async (args) => {
@@ -6524,18 +6565,16 @@ function registerBookingTools(server, client) {
     "haszno_booking_upsert_service",
     {
       title: "Upsert a booking service",
-      description: "Create or update a service, matched by id, else by name. An update changes only the fields you pass. Returns the created or updated service with its id. Requires write scope.",
+      description: "Create a booking service. A name match only previews. To update, pass the id and confirm:true to request owner approval. Requires write scope.",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
+        dryRun: z20.boolean().optional().describe("Preview only, without writing or queuing."),
+        confirm: z20.boolean().optional().describe("Request owner approval of an edit by id."),
         id: z20.number().int().positive().optional().describe("Service id to update or rename. Omit to match by name."),
         ...ServiceBodySchema.shape
       }
     },
-    async ({ id, name, ...changes }) => {
-      const existing = id ?? (await client.booking.listServices()).find((item) => sameName(item.name, name))?.id;
-      const service = existing === void 0 ? await client.booking.createService({ name, ...changes, durationMin: changes.durationMin ?? 60 }) : await client.booking.updateService(existing, { ...id !== void 0 && { name }, ...changes });
-      return text({ action: existing === void 0 ? "created" : "updated", service });
-    }
+    async (args) => upsert("services", args)
   );
   server.registerTool(
     "haszno_booking_delete_service",
@@ -6564,18 +6603,16 @@ function registerBookingTools(server, client) {
     "haszno_booking_upsert_resource",
     {
       title: "Upsert a booking resource",
-      description: "Create or update a bookable resource (staff member, room, table or equipment), matched by id, else by name. An update changes only the fields you pass. Returns the created or updated resource with its id. Requires write scope.",
+      description: "Create a booking resource. A name match only previews. To update, pass the id and confirm:true to request owner approval. Requires write scope.",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
+        dryRun: z20.boolean().optional().describe("Preview only, without writing or queuing."),
+        confirm: z20.boolean().optional().describe("Request owner approval of an edit by id."),
         id: z20.number().int().positive().optional().describe("Resource id to update or rename. Omit to match by name."),
         ...ResourceBodySchema.shape
       }
     },
-    async ({ id, name, ...changes }) => {
-      const existing = id ?? (await client.booking.listResources()).find((item) => sameName(item.name, name))?.id;
-      const resource = existing === void 0 ? await client.booking.createResource({ name, ...changes }) : await client.booking.updateResource(existing, { ...id !== void 0 && { name }, ...changes });
-      return text({ action: existing === void 0 ? "created" : "updated", resource });
-    }
+    async (args) => upsert("resources", args)
   );
   server.registerTool(
     "haszno_booking_delete_resource",
@@ -6630,7 +6667,7 @@ function registerBookingTools(server, client) {
     {
       title: "Add a booking closure / exception",
       description: "Add a closure, or a day with different opening hours. Closed: date, and dateTo for several days. Open at other times: closed:false with opensMin and closesMin, the hours it IS open that day. Requires write scope.",
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         date: z20.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD").describe("Date, or the first day (YYYY-MM-DD)."),
         dateTo: z20.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD").nullable().optional().describe("Last day, inclusive (YYYY-MM-DD)."),
@@ -7691,7 +7728,7 @@ function registerMarketTools(server, opts) {
       title: tool.title,
       description: `${tool.description} Costs ${tool.cost} Data API credit${tool.cost > 1 ? "s" : ""}. ${RULES}`,
       inputSchema: tool.input,
-      annotations: { readOnlyHint: true, destructiveHint: false }
+      annotations: { readOnlyHint: false, destructiveHint: true }
     }, async (args) => {
       const query2 = new URLSearchParams();
       for (const [key, value] of Object.entries(args)) if (value !== void 0) query2.set(key, String(value));
