@@ -439,8 +439,9 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
           const gatewayRefusal = !("jsonrpc" in rpc) && !("id" in rpc) && typeof rpc.error === "string" && (response.status === 401 || response.status === 403 || response.status === 429 && ["token_daily_cap", "rate_limited"].includes(rpc.code));
           if (!rpcRefusal && !gatewayRefusal) throw lostWriteError("Uncertain RPC response");
         }
-        const denial = [rpc?.code, rpc?.error?.data?.code, rpc?.error?.code].find((code2) => refused.includes(String(code2)));
-        const code = denial ?? rpc?.error?.code ?? rpc?.code;
+        const codes = [rpc?.code, rpc?.error?.data?.code, rpc?.error?.code].filter((code2) => typeof code2 === "string" || typeof code2 === "number");
+        const denial = codes.find((code2) => refused.includes(String(code2)));
+        const code = denial ?? codes[0];
         if (rpc?.error && typeof rpc.error === "object") {
           text2 = JSON.stringify({ code: code == null ? void 0 : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs });
         }
@@ -450,6 +451,12 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
           const status = denial === "token_daily_cap" ? 429 : String(denial).startsWith("-326") ? 400 : ["401", "unauthorized", "unauthenticated", "key_not_accepted_here"].includes(String(denial)) ? 401 : 403;
           throw apiError(read2 ? "GET" : method, new Response(null, { status, headers: response.headers }), text2);
         }
+        if (read2 && rpcId !== void 0 && text2.trim()) {
+          const backoff = rpc && !("id" in rpc || "jsonrpc" in rpc || "result" in rpc || "method" in rpc) && (rpc.error === void 0 || typeof rpc.error === "string") && (response.status === 429 && rpc.code === "rate_limited" || response.status === 503 && rpc.code === "service_unavailable");
+          if (!backoff) throw apiError("GET", response, text2);
+        }
+      } else if (read2 && rpcId !== void 0 && text2.trim()) {
+        throw apiError("GET", response, text2);
       }
     }
     if ((response.status === 429 && (read2 || path5 !== "/api/mcp") || read2 && response.status >= 500) && attempt < maxRetries - 1) {
