@@ -424,8 +424,8 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
           "key_not_accepted_here",
           "token_daily_cap"
         ];
-        if (!read2 && rpc) {
-          const refusal = rpc.jsonrpc ? rpc.id === rpcId && typeof rpc.error?.code === "number" && typeof rpc.error.message === "string" : typeof rpc.code === "string" || typeof rpc.error === "string";
+        if (!read2) {
+          const refusal = rpc.jsonrpc ? rpc.id === rpcId && [-32600, -32601, -32602, 429].includes(rpc.error?.code) && typeof rpc.error.message === "string" : typeof rpc.error === "string" && (refused.includes(rpc.code) || rpc.code === "rate_limited");
           if (!refusal || "result" in rpc || "method" in rpc) throw lostWriteError("Uncertain RPC response");
         }
         const denial = [rpc?.code, rpc?.error?.data?.code, rpc?.error?.code].find((code2) => refused.includes(String(code2)));
@@ -554,8 +554,8 @@ async function callHostedTool(name, args, opts, { read: read2 }) {
     const message3 = "Mismatched hosted MCP response";
     throw read2 ? new Error(message3) : lostWriteError(message3);
   }
-  if (!read2 && answer2 && answer2.result !== void 0 && "error" in answer2) {
-    throw lostWriteError("Conflicting hosted MCP result and error");
+  if (!read2 && answer2 && ("method" in answer2 || "error" in answer2 && ("result" in answer2 || typeof answer2.error?.message !== "string"))) {
+    throw lostWriteError("Ambiguous hosted MCP response");
   }
   if (!answer2?.error && Array.isArray(answer2?.result?.content)) return answer2.result;
   const message2 = answer2?.error?.message ?? "The hosted server gave no result.";
