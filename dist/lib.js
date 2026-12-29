@@ -416,7 +416,8 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
           "key_not_accepted_here",
           "token_daily_cap"
         ];
-        const denial = [rpc?.code, rpc?.error?.code].find((code2) => refused.includes(String(code2)));
+        if (!read && rpc && ("result" in Object(rpc) || rpc.id === null)) throw lostWriteError("Uncertain RPC response");
+        const denial = [rpc?.code, rpc?.error?.data?.code, rpc?.error?.code].find((code2) => refused.includes(String(code2)));
         const code = denial ?? rpc?.error?.code ?? rpc?.code;
         if (rpc?.error && typeof rpc.error === "object") {
           text2 = JSON.stringify({ code: code == null ? void 0 : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs });
@@ -427,7 +428,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
         }
       }
     }
-    if ((response.status === 429 || read && response.status >= 500) && attempt < maxRetries - 1) {
+    if ((response.status === 429 && (read || path3 !== "/api/mcp") || read && response.status >= 500) && attempt < maxRetries - 1) {
       retryAfter = retryAfterMs(response);
       continue;
     }
@@ -3179,7 +3180,7 @@ async function callHostedTool(name, args, opts, { read }) {
     { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS },
     { read, accept: "application/json, text/event-stream", rpcId: 1 }
   );
-  if (answer && (answer.jsonrpc !== "2.0" || answer.id !== 1 && !(answer.id === null && answer.error))) {
+  if (answer && (answer.jsonrpc !== "2.0" || answer.id !== 1 && !(read && answer.id === null && answer.error))) {
     const message3 = "Mismatched hosted MCP response";
     throw read ? new Error(message3) : lostWriteError(message3);
   }
