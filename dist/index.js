@@ -327,9 +327,11 @@ async function rpcEvent(response, id) {
           try {
             rpc = JSON.parse(data);
           } catch {
-            continue;
+            throw new InvalidResponse("Malformed MCP event");
           }
+          if (!response.ok && (rpc?.code !== void 0 || rpc?.error !== void 0)) return data;
           if (rpc?.jsonrpc === "2.0" && !rpc.method && (rpc.id === id || rpc.id === null && rpc.error)) return data;
+          if (!rpc?.method) throw new InvalidResponse("Uncorrelated MCP event");
         }
       }
       pending = pending.slice(start);
@@ -378,6 +380,9 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
       failure = err2;
     } finally {
       clearTimeout(timer);
+    }
+    if (failure instanceof InvalidResponse && response && !response.ok && rpcId !== void 0) {
+      throw apiError(read2 ? "GET" : method, response, text2);
     }
     if (failure instanceof InvalidResponse && response?.ok) {
       throw read2 ? failure : lostWriteError(failure);
@@ -7530,7 +7535,7 @@ async function discover(payload, query2, limit2, opts) {
   if (!isShopToken(opts.apiKey) || opts.apiKey.startsWith("haszno_adm_")) {
     return { matches, hasMore: map.hasMore || map.matches.length > limit2 };
   }
-  const blocked = new Set(map.matches.filter((m) => m.access !== "allowed").map((m) => m.mcp || "haszno_" + m.id.toLowerCase().replace(/^haszno_/, "").replace(/[.\s-]+/g, "_")));
+  const blocked = new Set(map.matches.filter((m) => m.access !== "allowed").flatMap((m) => [m.mcp, "haszno_" + m.id.toLowerCase().replace(/^haszno_/, "").replace(/[.\s-]+/g, "_")]));
   const names = /* @__PURE__ */ new Set([exact, ...matches.map((m) => m.mcp)]);
   const hosted = await listHostedTools(opts).catch(() => null);
   const hostedTools = hosted && [...names].flatMap((name) => name && !blocked.has(name) && hosted.has(name) ? [{ name, readOnlyHint: hosted.get(name) }] : []);

@@ -325,9 +325,11 @@ async function rpcEvent(response, id) {
           try {
             rpc = JSON.parse(data);
           } catch {
-            continue;
+            throw new InvalidResponse("Malformed MCP event");
           }
+          if (!response.ok && (rpc?.code !== void 0 || rpc?.error !== void 0)) return data;
           if (rpc?.jsonrpc === "2.0" && !rpc.method && (rpc.id === id || rpc.id === null && rpc.error)) return data;
+          if (!rpc?.method) throw new InvalidResponse("Uncorrelated MCP event");
         }
       }
       pending = pending.slice(start);
@@ -376,6 +378,9 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
       failure = err;
     } finally {
       clearTimeout(timer);
+    }
+    if (failure instanceof InvalidResponse && response && !response.ok && rpcId !== void 0) {
+      throw apiError(read ? "GET" : method, response, text2);
     }
     if (failure instanceof InvalidResponse && response?.ok) {
       throw read ? failure : lostWriteError(failure);
