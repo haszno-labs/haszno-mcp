@@ -25,11 +25,11 @@ const text = (r: unknown) => (r as { content: Array<{ text: string }> }).content
 const isError = (r: unknown) => !!(r as { isError?: boolean }).isError
 
 describe('external job tools', () => {
-  it('registers all six tools, also through registerJobTools', () => {
+  it('registers all eight tools, also through registerJobTools', () => {
     const { tools } = setup()
     expect([...tools.keys()].sort()).toEqual([
-      'haszno_job_apply_packet', 'haszno_job_external_applications', 'haszno_job_form_answers', 'haszno_job_get',
-      'haszno_job_report_application', 'haszno_jobs_search',
+      'haszno_job_apply_packet', 'haszno_job_chance', 'haszno_job_external_applications', 'haszno_job_form_answers', 'haszno_job_get',
+      'haszno_job_report_application', 'haszno_jobs_best', 'haszno_jobs_search',
     ])
     const names: string[] = []
     registerJobTools({ registerTool: (n: string) => { names.push(n); return {} } } as unknown as McpServer, { baseUrl: 'https://x', apiKey: 'haszno_t' })
@@ -45,6 +45,36 @@ describe('external job tools', () => {
     expect(Object.fromEntries(u.searchParams)).toEqual({ q: 'react', country: 'SK', remote: '1', salary: '1', trust: 'high', minTrust: '70', sort: 'salary_desc', pageSize: '10' })
     await tool('haszno_jobs_search')({})
     expect(calls[1].url).toBe('https://test.haszno.com/api/v1/shop/agent/jobs')
+  })
+
+  it('a town goes into place and km', async () => {
+    const { tool, calls } = setup(200, { items: [], total: 0 })
+    await tool('haszno_jobs_search')({ q: 'raktáros', place: 'Békéscsaba', km: 0 })
+    expect(Object.fromEntries(new URL(calls[0].url).searchParams)).toEqual({ q: 'raktáros', place: 'Békéscsaba', km: '0' })
+  })
+
+  it('haszno_jobs_best and haszno_job_chance read the two routes', async () => {
+    const { tool, calls } = setup(200, { items: [] })
+    await tool('haszno_jobs_best')({ place: 'Szeged', km: 50, country: 'hu', remote: true, limit: 5 })
+    await tool('haszno_job_chance')({ id: 7 })
+    const best = new URL(calls[0].url)
+    expect(best.pathname).toBe('/api/v1/shop/agent/jobs/best')
+    expect(Object.fromEntries(best.searchParams)).toEqual({ place: 'Szeged', km: '50', country: 'HU', remote: '1', limit: '5' })
+    expect(calls[1]).toMatchObject({ url: 'https://test.haszno.com/api/v1/shop/agent/jobs/7/chance', method: 'GET' })
+  })
+
+  it('tells a missing job, a missing CV and a server without these routes apart', async () => {
+    const said = async (name: string, status: number, body: unknown) => {
+      const r = await setup(status, body).tool(name)({ id: 7 })
+      expect(isError(r)).toBe(true)
+      return text(r)
+    }
+    expect(await said('haszno_job_chance', 404, { error: 'Nem található', code: 'not_found' })).toContain('még nem ismeri')
+    expect(await said('haszno_jobs_best', 400, { error: 'Érvénytelen állás.' })).toContain('még nem ismeri')
+    const gone = await said('haszno_job_chance', 404, { error: 'Állás nem található.' })
+    expect(gone).toContain('Állás nem található')
+    expect(gone).not.toContain('még nem ismeri')
+    expect(await said('haszno_jobs_best', 409, { error: 'x', code: 'no_cv' })).toContain('haszno.com/oneletrajzom')
   })
 
   it('haszno_job_get calls the detail route; 410 gets a hint', async () => {
