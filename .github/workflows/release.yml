@@ -125,12 +125,22 @@ jobs:
           else
             verify_tag
           fi
-          if jq -e 'any(.assets[]; .name == "npm-sha512.txt")' <<< "$release" >/dev/null; then
-            gh release download "$version" -p npm-sha512.txt -D existing
-            cmp npm-sha512.txt existing/npm-sha512.txt
-          else
+          asset=$(jq -c '.assets[] | select(.name == "npm-sha512.txt")' <<< "$release")
+          # GitHub can retain a zero-byte starter after an interrupted upload.
+          # Retire only that exact asset in our own verified draft, never an uploaded digest.
+          if [[ "$draft" == true && -n "$asset" ]] && jq -e '.state == "starter" and .size == 0' <<< "$asset" >/dev/null; then
+            id=$(jq -r '.apiUrl | split("/") | last' <<< "$asset")
+            [[ "$id" =~ ^[0-9]+$ ]]
+            path="repos/$GH_REPO/releases/assets/$id"
+            gh api "$path" | jq -e '.name == "npm-sha512.txt" and .state == "starter" and .size == 0' >/dev/null
+            gh api -X DELETE "$path" --silent
+            asset=''
+          fi
+          if [[ -z "$asset" ]]; then
             gh release upload "$version" npm-sha512.txt
           fi
+          gh release download "$version" -p npm-sha512.txt -D existing
+          cmp npm-sha512.txt existing/npm-sha512.txt
           if [[ "$draft" == true ]]; then
             if [[ -z "$tags" ]]; then
               gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$version" -f sha="$GITHUB_SHA" --silent
