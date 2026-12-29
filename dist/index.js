@@ -124,7 +124,7 @@ var HasznoApiError = class extends Error {
 // package.json
 var package_default = {
   name: "@haszno/mcp",
-  version: "0.16.2",
+  version: "0.16.3",
   mcpName: "io.github.haszno-labs/haszno",
   description: "MCP server for Haszno: SEO data (keywords, backlinks, competitors, site audits), market prices, and your webshop's products, pricing and orders",
   keywords: [
@@ -6525,7 +6525,7 @@ function registerBookingTools(server, client) {
     {
       title: "Upsert a booking service",
       description: "Create or update a service, matched by id, else by name. An update changes only the fields you pass. Returns the created or updated service with its id. Requires write scope.",
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         id: z20.number().int().positive().optional().describe("Service id to update or rename. Omit to match by name."),
         ...ServiceBodySchema.shape
@@ -6565,7 +6565,7 @@ function registerBookingTools(server, client) {
     {
       title: "Upsert a booking resource",
       description: "Create or update a bookable resource (staff member, room, table or equipment), matched by id, else by name. An update changes only the fields you pass. Returns the created or updated resource with its id. Requires write scope.",
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         id: z20.number().int().positive().optional().describe("Resource id to update or rename. Omit to match by name."),
         ...ResourceBodySchema.shape

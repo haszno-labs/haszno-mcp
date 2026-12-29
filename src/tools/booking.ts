@@ -265,7 +265,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
         'An update changes only the fields you pass. ' +
         'Returns the created or updated service with its id. ' +
         'Requires write scope.',
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         id: z.number().int().positive().optional().describe('Service id to update or rename. Omit to match by name.'),
         ...ServiceBodySchema.shape,
@@ -321,7 +321,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
         'An update changes only the fields you pass. ' +
         'Returns the created or updated resource with its id. ' +
         'Requires write scope.',
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         id: z.number().int().positive().optional().describe('Resource id to update or rename. Omit to match by name.'),
         ...ResourceBodySchema.shape,
