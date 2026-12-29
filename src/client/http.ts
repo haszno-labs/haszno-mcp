@@ -314,7 +314,8 @@ export async function request<T>(
         const refused = ['-32600', '-32601', '-32602', '401', '403', 'unauthenticated', 'unauthorized', 'forbidden',
           'token_area_forbidden', 'token_store_forbidden', 'write_scope_required', 'key_not_accepted_here',
           'token_daily_cap']
-        const denial = [rpc?.code, rpc?.error?.code].find(code => refused.includes(String(code)))
+        if (!read && rpc && ('result' in Object(rpc) || rpc.id === null)) throw lostWriteError('Uncertain RPC response')
+        const denial = [rpc?.code, rpc?.error?.data?.code, rpc?.error?.code].find(code => refused.includes(String(code)))
         const code = denial ?? rpc?.error?.code ?? rpc?.code
         if (rpc?.error && typeof rpc.error === 'object') {
           text = JSON.stringify({ code: code == null ? undefined : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs })
@@ -327,7 +328,7 @@ export async function request<T>(
         }
       }
     }
-    if ((response.status === 429 || (read && response.status >= 500)) && attempt < maxRetries - 1) {
+    if (((response.status === 429 && (read || path !== '/api/mcp')) || (read && response.status >= 500)) && attempt < maxRetries - 1) {
       retryAfter = retryAfterMs(response)
       continue
     }

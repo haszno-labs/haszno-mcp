@@ -17,7 +17,9 @@ const opts = { apiKey: 'haszno_test_fixture', baseUrl: 'https://shop.example' }
 
 it('retains the uncertain write warning on 5xx even if another RPC was refused', async () => {
   const body = { jsonrpc: '2.0', id: 2, error: { code: -32602, message: 'refused' } }
-  for (const response of [Response.json(body, { status: 500 }), new Response('data: ' + JSON.stringify(body) + '\n\n', {
+  for (const response of [Response.json({ ...body, id: null }),
+    Response.json({ jsonrpc: '2.0', id: 1, result: { content: [] } }, { status: 429 }),
+    Response.json(body, { status: 500 }), new Response('data: ' + JSON.stringify(body) + '\n\n', {
     status: 500, headers: { 'Content-Type': 'text/event-stream' },
   })]) {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(response)
