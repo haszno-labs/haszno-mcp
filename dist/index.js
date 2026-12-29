@@ -408,7 +408,10 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
         try {
           rpc = JSON.parse(text2);
         } catch {
-          if (hostedWrite429) throw lostWriteError("Malformed RPC response");
+          if (!read2) throw lostWriteError("Malformed RPC response");
+        }
+        if (!read2 && rpc && typeof rpc === "object" && ("result" in rpc || "method" in rpc)) {
+          throw lostWriteError("Uncertain RPC response");
         }
         if (rpc && typeof rpc === "object" && ("id" in rpc || "jsonrpc" in rpc) && (rpc.jsonrpc !== "2.0" || rpc.id !== rpcId && !(rpc.id === null && rpc.error))) {
           if (!read2) throw lostWriteError("Mismatched hosted MCP response");
@@ -431,7 +434,7 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
         ];
         if (hostedWrite429) {
           const refusal = rpc.jsonrpc ? rpc.id === rpcId && [-32600, -32601, -32602].includes(rpc.error?.code) && typeof rpc.error.message === "string" : typeof rpc.error === "string" && (refused.includes(rpc.code) || rpc.code === "rate_limited");
-          if (!refusal || "result" in rpc || "method" in rpc) throw lostWriteError("Uncertain RPC response");
+          if (!refusal) throw lostWriteError("Uncertain RPC response");
         }
         const denial = [rpc?.code, rpc?.error?.data?.code, rpc?.error?.code].find((code2) => refused.includes(String(code2)));
         const code = denial ?? rpc?.error?.code ?? rpc?.code;
