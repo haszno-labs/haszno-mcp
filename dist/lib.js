@@ -601,7 +601,8 @@ function registerExternalJobTools(server, opts) {
         set("page", args.page);
         set("pageSize", args.pageSize);
         const suffix = qs.toString() ? `?${qs}` : "";
-        return json(await get(`/api/v1/shop/agent/jobs${suffix}`, opts));
+        const found = await get(`/api/v1/shop/agent/jobs${suffix}`, opts);
+        return json(args.place && !found.understood ? { warning: "A szerver a telep\xFCl\xE9s sz\u0171r\xE9s\xE9t m\xE9g nem ismeri: ezek az \xE1ll\xE1sok b\xE1rhol lehetnek. N\xE9zd meg mindegyikn\xE9l a location mez\u0151t.", ...found } : found);
       } catch (e) {
         return fail(e, "jobs_search");
       }
