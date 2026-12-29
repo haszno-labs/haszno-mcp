@@ -3189,6 +3189,7 @@ function registerRepoTools(server, client) {
 }
 
 // src/client/hosted.ts
+import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 var REFUSED = [-32600, -32601, -32602];
 var TIMEOUT_MS = 12e4;
 async function callHostedTool(name, args, opts, { read }) {
@@ -3208,13 +3209,13 @@ async function callHostedTool(name, args, opts, { read }) {
     throw lostWriteError("Ambiguous hosted MCP response");
   }
   const result = answer?.result;
-  if (!answer?.error && Array.isArray(result?.content) && result.content.every((block) => block?.type === "text" && typeof block.text === "string") && (result.isError === void 0 || typeof result.isError === "boolean")) return result;
+  if (!answer?.error && Array.isArray(result?.content) && CallToolResultSchema.safeParse(result).success) return result;
   const message2 = answer?.error?.message ?? "The hosted server gave no result.";
   throw read || REFUSED.includes(answer?.error?.code ?? 0) ? new Error(message2) : lostWriteError(message2);
 }
 async function readThroughHosted(path3, query, opts) {
   const result = await callHostedTool("haszno_api_read", { path: path3, ...query && { query } }, opts, { read: true });
-  const text2 = result.content[0]?.text ?? "";
+  const text2 = result.content.find((block) => block.type === "text")?.text ?? "";
   let answer;
   try {
     answer = JSON.parse(text2);

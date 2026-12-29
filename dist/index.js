@@ -4,6 +4,9 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
+// src/client/hosted.ts
+import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+
 // src/client/tool-context.ts
 import { AsyncLocalStorage } from "async_hooks";
 
@@ -569,13 +572,13 @@ async function callHostedTool(name, args, opts, { read: read2 }) {
     throw lostWriteError("Ambiguous hosted MCP response");
   }
   const result = answer2?.result;
-  if (!answer2?.error && Array.isArray(result?.content) && result.content.every((block) => block?.type === "text" && typeof block.text === "string") && (result.isError === void 0 || typeof result.isError === "boolean")) return result;
+  if (!answer2?.error && Array.isArray(result?.content) && CallToolResultSchema.safeParse(result).success) return result;
   const message2 = answer2?.error?.message ?? "The hosted server gave no result.";
   throw read2 || REFUSED.includes(answer2?.error?.code ?? 0) ? new Error(message2) : lostWriteError(message2);
 }
 async function readThroughHosted(path5, query2, opts) {
   const result = await callHostedTool("haszno_api_read", { path: path5, ...query2 && { query: query2 } }, opts, { read: true });
-  const text2 = result.content[0]?.text ?? "";
+  const text2 = result.content.find((block) => block.type === "text")?.text ?? "";
   let answer2;
   try {
     answer2 = JSON.parse(text2);
