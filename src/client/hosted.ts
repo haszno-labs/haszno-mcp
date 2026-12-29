@@ -65,8 +65,9 @@ export async function callHostedTool(
     const message = 'Mismatched hosted MCP response'
     throw read ? new Error(message) : lostWriteError(message)
   }
-  if (!read && answer && answer.result !== undefined && 'error' in answer) {
-    throw lostWriteError('Conflicting hosted MCP result and error')
+  if (!read && answer && ('method' in answer || ('error' in answer &&
+      ('result' in answer || typeof answer.error?.message !== 'string')))) {
+    throw lostWriteError('Ambiguous hosted MCP response')
   }
   if (!answer?.error && Array.isArray(answer?.result?.content)) return answer.result
   const message = answer?.error?.message ?? 'The hosted server gave no result.'

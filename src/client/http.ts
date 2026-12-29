@@ -322,10 +322,11 @@ export async function request<T>(
         const refused = ['-32600', '-32601', '-32602', '401', '403', 'unauthenticated', 'unauthorized', 'forbidden',
           'token_area_forbidden', 'token_store_forbidden', 'write_scope_required', 'key_not_accepted_here',
           'token_daily_cap']
-        if (!read && rpc) {
+        if (!read) {
+          // Only a known pre-dispatch rejection is evidence that a write did not run.
           const refusal = rpc.jsonrpc
-            ? rpc.id === rpcId && typeof rpc.error?.code === 'number' && typeof rpc.error.message === 'string'
-            : typeof rpc.code === 'string' || typeof rpc.error === 'string'
+            ? rpc.id === rpcId && [-32600, -32601, -32602, 429].includes(rpc.error?.code) && typeof rpc.error.message === 'string'
+            : typeof rpc.error === 'string' && (refused.includes(rpc.code) || rpc.code === 'rate_limited')
           if (!refusal || 'result' in rpc || 'method' in rpc) throw lostWriteError('Uncertain RPC response')
         }
         const denial = [rpc?.code, rpc?.error?.data?.code, rpc?.error?.code].find(code => refused.includes(String(code)))
