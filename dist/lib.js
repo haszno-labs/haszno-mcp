@@ -547,8 +547,10 @@ function fail(e, context, opts = {}) {
   }
   return { content: [{ type: "text", text: text2 }], isError: true };
 }
-function notServedYet(e) {
-  return e instanceof HasznoApiError && (e.status === 404 ? !/^(?:Állás nem található|Job not found)/.test(e.message) : e.status === 400 && /^(?:Érvénytelen állás|Invalid job posting)\.?$/.test(e.message));
+function notServedYet(e, route) {
+  if (!(e instanceof HasznoApiError)) return false;
+  if (route === "best") return e.status === 400 && /^(?:Érvénytelen állás|Invalid job posting)\.?$/.test(e.message);
+  return e.status === 404 && (e.code === "not_found" || !e.code) && !/^(?:Állás nem található|Job not found)/.test(e.message);
 }
 var NOT_YET = "a Haszno szervere ezt a h\xEDv\xE1st m\xE9g nem ismeri (nem az \xE1ll\xE1s hi\xE1nyzik). Haszn\xE1ld a haszno_jobs_search \xE9s a haszno_job_get eszk\xF6zt.";
 var CHANCE = "chance {score 0\u2013100, level high (70+)/medium (40+)/low, method ai|keywords, met, missing (not mentioned in the CV), blockers (a missing licence, language, degree or experience that may decide), summary}. The score says how well the CV covers the posting: never present it as the probability of being hired. ";
@@ -640,7 +642,7 @@ function registerExternalJobTools(server, opts) {
         const suffix = qs.toString() ? `?${qs}` : "";
         return json(await get(`/api/v1/shop/agent/jobs/best${suffix}`, opts));
       } catch (e) {
-        return fail(notServedYet(e) ? NOT_YET : e, "jobs_best");
+        return fail(notServedYet(e, "best") ? NOT_YET : e, "jobs_best");
       }
     }
   );
@@ -656,7 +658,7 @@ function registerExternalJobTools(server, opts) {
       try {
         return json(await get(`/api/v1/shop/agent/jobs/${args.id}/chance`, opts));
       } catch (e) {
-        return fail(notServedYet(e) ? NOT_YET : e, "job_chance");
+        return fail(notServedYet(e, "chance") ? NOT_YET : e, "job_chance");
       }
     }
   );
