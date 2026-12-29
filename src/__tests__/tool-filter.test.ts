@@ -62,6 +62,7 @@ describe('HASZNO_TOOLS', () => {
     const { kept } = registered('booking', ['haszno_api_call_status', 'haszno_api_call', 'haszno_booking_get_setup'])
     expect(kept).toEqual(['haszno_api_call_status', 'haszno_booking_get_setup'])
     expect(registered('booking_upsert', ['haszno_api_call_status', 'haszno_api_call']).kept).toEqual(['haszno_api_call_status'])
+    expect(registered('booking_typo', ['haszno_api_call_status']).unmatched).toEqual(['booking_typo'])
   })
 
   it('keeps whole groups only, on both registration methods', () => {

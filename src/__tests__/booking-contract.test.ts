@@ -11,7 +11,7 @@ import { registerBookingTools } from '../tools/booking.js'
 
 type Sent = { method: string; path: string; body: any }
 
-async function connect(answer: (sent: Sent) => unknown = () => ({ ok: true })) {
+async function connect(answer: (sent: Sent) => unknown = () => ({ ok: true }), approval: unknown = { id: 21 }) {
   const sent: Sent[] = []
   const fetch = vi.fn<typeof globalThis.fetch>(async (url, init) => {
     const request = {
@@ -20,7 +20,7 @@ async function connect(answer: (sent: Sent) => unknown = () => ({ ok: true })) {
       body: init?.body ? JSON.parse(String(init.body)) : undefined,
     }
     sent.push(request)
-    return Response.json(request.path === '/api/agent/api-calls' ? { id: 21 } : answer(request))
+    return Response.json(request.path === '/api/agent/api-calls' ? approval : answer(request))
   })
   const server = new McpServer({ name: 't', version: '1' })
   registerBookingTools(server, createClient({ apiKey: 'haszno_test', baseUrl: 'https://api.example', fetch, noEnvFallback: true }))
@@ -104,7 +104,7 @@ describe('services and resources', () => {
     const service = await call('upsert_service', { name: ' HAJVÁGÁS ', priceHuf: 5000, confirm: true })
     const resource = await call('upsert_resource', { name: 'anna', active: false })
     await call('upsert_service', { name: 'New', confirm: false })
-    expect(JSON.parse(service.text)).toMatchObject({ preview: true, id: 7, changes: [{ field: 'priceHuf', after: 5000 }] })
+    expect(JSON.parse(service.text)).toMatchObject({ preview: true, id: 7, name: 'Hajvágás', changes: [{ field: 'priceHuf', after: 5000 }] })
     expect(JSON.parse(resource.text)).toMatchObject({ preview: true, id: 9 })
     expect(sent.every(r => r.method === 'GET')).toBe(true)
   })
@@ -114,6 +114,16 @@ describe('services and resources', () => {
     const result = await call('upsert_service', { id: 7, name: 'Hajvágás', confirm: true })
     expect(JSON.parse(result.text)).toMatchObject({ changed: false })
     expect(sent.every(r => r.method === 'GET')).toBe(true)
+  })
+
+  it('does not report missing or decided resource requests as pending', async () => {
+    const args = { id: 9, name: 'Anna', active: false, confirm: true }
+    const missing = await connect(lists, {})
+    expect((await missing.call('upsert_resource', args)).isError).toBe(true)
+    const decided = await connect(lists, { id: 11, status: 'rejected' })
+    expect(JSON.parse((await decided.call('upsert_resource', args)).text)).toMatchObject({
+      pending: false, status: 'rejected', next: { actionId: 11 },
+    })
   })
 
   it('only queues fields that differ from the current row', async () => {

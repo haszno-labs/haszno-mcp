@@ -6,9 +6,9 @@
  *   haszno_booking_get_setup        — read current booking config (page, services, resources, hours, checklist)
  *   haszno_booking_apply_setup      — bulk-apply setup; dryRun returns a change-list; confirm:true requests approval
  *   haszno_booking_set_theme        — partial theme update (accent, background, radius, font, logo, cover, headline, button)
- *   haszno_booking_upsert_service   — create or update a service (matched by id or name)
+ *   haszno_booking_upsert_service   — create a service; preview by name, request updates by id
  *   haszno_booking_delete_service   — soft-delete a service by id (confirm required)
- *   haszno_booking_upsert_resource  — create or update a resource (matched by id or name)
+ *   haszno_booking_upsert_resource  — create a resource; preview by name, request updates by id
  *   haszno_booking_delete_resource  — soft-delete a resource by id (confirm required)
  *   haszno_booking_set_hours        — replace the full weekly schedule (confirm required)
  *   haszno_booking_add_closure      — add a date exception / closure
@@ -143,8 +143,8 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
       return before === after ? [] : [{ field, before, after }]
     })
     if (id === undefined || !confirm || dryRun) {
-      return text({ preview: true, dryRun: true, id: row.id, changes,
-        message: 'Nothing changed. Review the fields and send the id and confirm:true to request owner approval.' })
+      return text({ preview: true, dryRun: true, id: row.id, name: row.name, changes,
+        message: 'Nothing changed. Review the fields and send the id, the exact returned name unless renaming, and confirm:true to request owner approval.' })
     }
     if (!changes.length) return text({ changed: false, id, message: 'Already up to date.' })
     return queue('PATCH', `${list}/${id}`, Object.fromEntries(changes.map(({ field, after }) => [field, after])), changes)
@@ -153,6 +153,9 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
   async function queue(method: 'PATCH' | 'PUT' | 'POST' | 'DELETE', path: string, body?: Record<string, unknown>, changes?: unknown[]) {
     const request = await client.booking.requestApproval(method, path, body)
     if (!Number.isSafeInteger(request?.id)) return refuse('No approval id returned. Check pending requests before retrying.')
+    if (request.status && request.status !== 'pending') {
+      return text({ pending: false, status: request.status, next: { tool: 'haszno_api_call_status', actionId: request.id } })
+    }
     return text({ pending: true, approvalUrl: request.approvalUrl, expiresAt: request.expiresAt, changes,
       message: 'Nothing changed. The owner must approve this request.', next: { tool: 'haszno_api_call_status', actionId: request.id } })
   }

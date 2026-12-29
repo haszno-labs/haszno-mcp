@@ -30,7 +30,7 @@ export const CORE_TOOLS: readonly string[] = [
 
 const inGroup = (tool: string, group: string) =>
   group === 'core' ? CORE_TOOLS.includes(tool) :
-    ((group === 'booking' || group.startsWith('booking_')) && tool === 'haszno_api_call_status') ||
+    // Additional status access below must not count as a matching booking tool.
     tool === `haszno_${group}` || tool.startsWith(`haszno_${group}_`)
 
 /**
@@ -132,7 +132,8 @@ export function filterTools(server: object, groups: string[]): () => string[] {
     target[method] = (name, ...rest) => {
       const matching = groups.filter((group) => inGroup(name, group))
       matching.forEach((group) => unmatched.delete(group))
-      return matching.length || ALWAYS.includes(name) ? original(name, ...rest) : undefined
+      const bookingStatus = name === 'haszno_api_call_status' && groups.some(g => g === 'booking' || g.startsWith('booking_'))
+      return matching.length || bookingStatus || ALWAYS.includes(name) ? original(name, ...rest) : undefined
     }
   }
   return () => [...unmatched]
