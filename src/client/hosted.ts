@@ -61,8 +61,7 @@ export async function callHostedTool(
     { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS },
     { read, accept: 'application/json, text/event-stream', rpcId: 1 },
   )
-  // Some older bridges omit both envelope fields. Never accept a conflicting identity.
-  if (answer && ('id' in Object(answer) || 'jsonrpc' in Object(answer)) && (answer.id !== 1 || answer.jsonrpc !== '2.0')) {
+  if (answer && (answer.id !== 1 || answer.jsonrpc !== '2.0')) {
     const message = 'Mismatched hosted MCP response'
     throw read ? new Error(message) : lostWriteError(message)
   }

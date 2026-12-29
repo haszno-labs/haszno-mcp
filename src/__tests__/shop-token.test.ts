@@ -358,7 +358,7 @@ describe('createClient() — manager methods HTTP contract (shop-token mode)', (
   })
 
   it('manager.listReports() → haszno_api_read of /api/daily-reports on the hosted server, Bearer', async () => {
-    const { fn, calls } = makeFetch(200, { result: { content: [{ type: 'text', text: '{"status":200,"ok":true,"data":[]}' }] } })
+    const { fn, calls } = makeFetch(200, { jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: '{"status":200,"ok":true,"data":[]}' }] } })
     const client = createClient({ apiKey: SHOP_TOKEN, fetch: fn as typeof fetch })
     await client.manager.listReports()
     expect(calls).toHaveLength(1)

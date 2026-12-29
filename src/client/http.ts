@@ -199,6 +199,7 @@ async function rpcEvent(response: Response, id: number): Promise<string> {
   try {
     while (true) {
       const { done, value } = await reader.read()
+      if (done && !response.ok && !bytes) return ''
       if (done) throw new InvalidResponse('MCP stream ended before its response')
       if ((bytes += value.byteLength) > MAX_BINARY_BYTES) throw new InvalidResponse('MCP stream exceeded the size limit')
       const boundary = /(?:\r\n|\n|\r(?!\n)){2}/g
@@ -279,7 +280,7 @@ export async function request<T>(
       clearTimeout(timer)
     }
 
-    if (failure instanceof InvalidResponse && response?.status !== 401 && response?.status !== 403) {
+    if (failure instanceof InvalidResponse && response?.ok) {
       throw read ? failure : lostWriteError(failure)
     }
     // No answer, or a successful one whose body was lost. A refusal keeps its status even without a body.

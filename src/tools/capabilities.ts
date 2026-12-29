@@ -19,7 +19,9 @@ async function discover(payload: unknown, query: string, limit: number, opts: Ht
   }))
   // Match exact names too, including new hosted operations not yet in the capability map.
   const exact = 'haszno_' + query.toLowerCase().replace(/^haszno_/, '').replace(/\s+/g, '_')
-  if (!isShopToken(opts.apiKey)) return { matches, hasMore: map.hasMore || map.matches.length > limit }
+  if (!isShopToken(opts.apiKey) || opts.apiKey.startsWith('haszno_adm_')) {
+    return { matches, hasMore: map.hasMore || map.matches.length > limit }
+  }
   const blocked = new Set(map.matches.filter(m => m.access !== 'allowed').map(m => m.mcp))
   const names = new Set([exact, ...matches.map(m => m.mcp)])
   const hosted = await listHostedTools(opts).catch(() => null)
