@@ -30,6 +30,7 @@ export const SHOP_TOKEN_PREFIX = 'haszno_'
 /** Transport failure, distinct from an HTTP refusal or a malformed RPC answer. */
 export class NetworkFailure extends Error {}
 export class EmptyGatewayFailure extends HasznoApiError {}
+class InvalidResponse extends Error {}
 
 /** Returns true when `key` is a server-issued shop API token. */
 export function isShopToken(key: string | undefined): key is string {
@@ -98,7 +99,7 @@ export async function readCapped(response: Response, maxBytes = MAX_BINARY_BYTES
   let size = 0
   for await (const chunk of response.body ?? []) {
     size += chunk.byteLength
-    if (size > maxBytes) throw new Error(`The answer is larger than ${maxBytes} bytes`)
+    if (size > maxBytes) throw new InvalidResponse(`The answer is larger than ${maxBytes} bytes`)
     chunks.push(chunk)
   }
   return Buffer.concat(chunks)
@@ -198,8 +199,8 @@ async function rpcEvent(response: Response, id: number): Promise<string> {
   try {
     while (true) {
       const { done, value } = await reader.read()
-      if (done) throw new Error('MCP stream ended before its response')
-      if ((bytes += value.byteLength) > MAX_BINARY_BYTES) throw new Error('MCP stream exceeded the size limit')
+      if (done) throw new InvalidResponse('MCP stream ended before its response')
+      if ((bytes += value.byteLength) > MAX_BINARY_BYTES) throw new InvalidResponse('MCP stream exceeded the size limit')
       const boundary = /(?:\r\n|\n|\r(?!\n)){2}/g
       boundary.lastIndex = Math.max(0, pending.length - 3)
       pending += decoder.decode(value, { stream: true })
@@ -270,7 +271,7 @@ export async function request<T>(
       }, opts.fetch)
       if (rpcId !== undefined) {
         text = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'text/event-stream'
-          ? await rpcEvent(response, rpcId) : (await readCapped(response)).toString('utf8')
+          ? await rpcEvent(response, rpcId) : new TextDecoder().decode(await readCapped(response))
       } else text = await response.text()
     } catch (err) {
       failure = err
@@ -278,6 +279,9 @@ export async function request<T>(
       clearTimeout(timer)
     }
 
+    if (failure instanceof InvalidResponse && response?.status !== 401 && response?.status !== 403) {
+      throw read ? failure : lostWriteError(failure)
+    }
     // No answer, or a successful one whose body was lost. A refusal keeps its status even without a body.
     if (!response || (failure !== undefined && response.ok)) {
       if (!read) throw lostWriteError(failure)
@@ -291,15 +295,15 @@ export async function request<T>(
       if (path === '/api/mcp' && response.status >= 500 && text.trimStart().startsWith('{')) {
         let rpc
         try { rpc = JSON.parse(text) } catch { /* malformed gateway body: normal HTTP backoff */ }
-        const code = rpc?.error?.code ?? rpc?.code
+        const refused = ['-32600', '-32601', '-32602', '401', '403', 'unauthenticated', 'unauthorized', 'forbidden',
+          'token_area_forbidden', 'token_store_forbidden', 'write_scope_required', 'key_not_accepted_here',
+          'token_daily_cap']
+        const denial = [rpc?.code, rpc?.error?.code].find(code => refused.includes(String(code)))
+        const code = denial ?? rpc?.error?.code ?? rpc?.code
         if (rpc?.error && typeof rpc.error === 'object') {
           text = JSON.stringify({ code: code == null ? undefined : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs })
         }
-        if (['-32600', '-32601', '-32602', '401', '403', 'unauthenticated', 'unauthorized', 'forbidden',
-          'token_area_forbidden', 'token_store_forbidden', 'write_scope_required', 'key_not_accepted_here',
-          'token_daily_cap'].includes(String(code))) {
-          throw apiError(read ? 'GET' : method, response, text)
-        }
+        if (denial !== undefined) throw apiError(read ? 'GET' : method, response, text)
       }
     }
     if ((response.status === 429 || (read && response.status >= 500)) && attempt < maxRetries - 1) {
