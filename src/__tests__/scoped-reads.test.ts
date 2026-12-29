@@ -38,6 +38,21 @@ it.each([
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
+it.each([429, 503])('does not retry after losing an HTTP %i error body', async status => {
+  const body = new ReadableStream<Uint8Array>({ start(controller) { controller.error(new Error('reset')) } })
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(body, { status }))
+  await expect(callHostedTool('haszno_today', {}, { ...opts, fetch, maxRetries: 2, retryDelayMs: 0 }, { read: true })).rejects.toThrow()
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('waits for the requested SSE result after an unrelated answer', async () => {
+  const result = { content: [{ type: 'text', text: 'matched' }] }
+  const body = [{ jsonrpc: '2.0', id: 2, result: { content: [] } }, { jsonrpc: '2.0', id: 1, result }]
+    .map(rpc => 'data: ' + JSON.stringify(rpc) + '\n\n').join('')
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }))
+  await expect(callHostedTool('haszno_today', {}, { ...opts, fetch }, { read: true })).resolves.toEqual(result)
+})
+
 it.each(['application/json', 'text/event-stream'])('never treats ambiguous %s writes as refusals', async type => {
   const refusal = { jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'refused' } }
   const cases = [

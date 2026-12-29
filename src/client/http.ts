@@ -227,6 +227,8 @@ async function rpcEvent(response: Response, id: number): Promise<string> {
           if (!response.ok && rpc && !('jsonrpc' in Object(rpc)) && !('id' in Object(rpc)) &&
             (rpc.code !== undefined || typeof rpc.error === 'string')) return data
           if (rpc?.jsonrpc === '2.0' && (rpc.id === id || (rpc.id === null && rpc.error))) return data
+          if (rpc?.jsonrpc === '2.0' && (typeof rpc.id === 'string' || Number.isSafeInteger(rpc.id)) &&
+              ('result' in rpc) !== ('error' in rpc)) continue
           throw new InvalidResponse('Uncorrelated MCP event')
         }
       }
@@ -287,7 +289,7 @@ export async function request<T>(
           ? await rpcEvent(response, rpcId) : new TextDecoder().decode(await readCapped(response))
       } else text = await response.text()
     } catch (err) {
-      failure = err
+      failure = err ?? new InvalidResponse('Missing response body')
     } finally {
       clearTimeout(timer)
     }
@@ -297,7 +299,7 @@ export async function request<T>(
       throw lostWriteError('Uncertain RPC response')
     }
     if (!read && rpcId !== undefined && failure !== undefined) throw lostWriteError(failure)
-    if (failure instanceof InvalidResponse && response && !response.ok && rpcId !== undefined) {
+    if (failure !== undefined && response && !response.ok && rpcId !== undefined) {
       throw apiError(read ? 'GET' : method, response, text)
     }
     if (failure instanceof InvalidResponse && response?.ok) {
