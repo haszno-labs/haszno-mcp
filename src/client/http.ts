@@ -292,9 +292,8 @@ export async function request<T>(
       clearTimeout(timer)
     }
 
-    // A 429 alone cannot establish that this particular hosted write was refused.
-    const hostedWrite429 = !read && rpcId !== undefined && response?.status === 429
-    if (hostedWrite429 && (failure !== undefined || !text.trimStart().startsWith('{'))) {
+    // No HTTP status alone establishes that this particular hosted write was refused.
+    if (!read && rpcId !== undefined && !response?.ok && !text.trimStart().startsWith('{')) {
       throw lostWriteError('Uncertain RPC response')
     }
     if (!read && rpcId !== undefined && failure !== undefined) throw lostWriteError(failure)

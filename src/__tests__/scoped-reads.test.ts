@@ -21,6 +21,13 @@ it('preserves valid mixed content returned by hosted writes', async () => {
   await expect(callHostedTool('haszno_api_call', {}, { ...opts, fetch }, { read: false })).resolves.toEqual(result)
 })
 
+it.each([[400, ''], [401, '<html>'], [403, '[]'], [408, 'null'], [409, 'lost']] as const)(
+  'does not infer refusal from a bare HTTP %i', async (status, body) => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(body, { status }))
+    await expect(callHostedTool('haszno_api_call', {}, { ...opts, fetch }, { read: false })).rejects.toThrow(UNCERTAIN_WRITE)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
 it.each(['application/json', 'text/event-stream'])('never treats ambiguous %s writes as refusals', async type => {
   const refusal = { jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'refused' } }
   const cases = [

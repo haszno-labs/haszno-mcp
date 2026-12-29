@@ -132,6 +132,10 @@ jobs:
             gh release upload "$version" npm-sha512.txt
           fi
           if [[ "$draft" == true ]]; then
+            if [[ -z "$tags" ]]; then
+              gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$version" -f sha="$GITHUB_SHA" --silent
+            fi
+            verify_tag
             gh release edit "$version" --draft=false
           fi
           verify_tag
