@@ -379,6 +379,10 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
     } finally {
       clearTimeout(timer);
     }
+    const hostedWrite429 = !read && rpcId !== void 0 && response?.status === 429;
+    if (hostedWrite429 && (failure !== void 0 || !text2.trimStart().startsWith("{"))) {
+      throw lostWriteError("Uncertain RPC response");
+    }
     if (failure instanceof InvalidResponse && response && !response.ok && rpcId !== void 0) {
       throw apiError(read ? "GET" : method, response, text2);
     }
@@ -397,9 +401,11 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
         try {
           rpc = JSON.parse(text2);
         } catch {
+          if (hostedWrite429) throw lostWriteError("Malformed RPC response");
         }
         if (rpc && typeof rpc === "object" && ("id" in rpc || "jsonrpc" in rpc) && (rpc.jsonrpc !== "2.0" || rpc.id !== rpcId && !(rpc.id === null && rpc.error))) {
-          throw apiError(read ? "GET" : method, response, "");
+          if (!read) throw lostWriteError("Mismatched hosted MCP response");
+          throw apiError("GET", response, "");
         }
         const refused = [
           "-32600",
@@ -416,7 +422,10 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
           "key_not_accepted_here",
           "token_daily_cap"
         ];
-        if (!read && rpc && ("result" in Object(rpc) || rpc.id === null)) throw lostWriteError("Uncertain RPC response");
+        if (!read && rpc) {
+          const refusal = rpc.jsonrpc ? rpc.id === rpcId && typeof rpc.error?.code === "number" && typeof rpc.error.message === "string" : typeof rpc.code === "string" || typeof rpc.error === "string";
+          if (!refusal || "result" in rpc || "method" in rpc) throw lostWriteError("Uncertain RPC response");
+        }
         const denial = [rpc?.code, rpc?.error?.data?.code, rpc?.error?.code].find((code2) => refused.includes(String(code2)));
         const code = denial ?? rpc?.error?.code ?? rpc?.code;
         if (rpc?.error && typeof rpc.error === "object") {
@@ -3183,6 +3192,9 @@ async function callHostedTool(name, args, opts, { read }) {
   if (answer && (answer.jsonrpc !== "2.0" || answer.id !== 1 && !(read && answer.id === null && answer.error))) {
     const message3 = "Mismatched hosted MCP response";
     throw read ? new Error(message3) : lostWriteError(message3);
+  }
+  if (!read && answer && answer.result !== void 0 && "error" in answer) {
+    throw lostWriteError("Conflicting hosted MCP result and error");
   }
   if (!answer?.error && Array.isArray(answer?.result?.content)) return answer.result;
   const message2 = answer?.error?.message ?? "The hosted server gave no result.";

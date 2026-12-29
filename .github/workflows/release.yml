@@ -81,6 +81,33 @@ jobs:
           SHA512: ${{ needs.pack.outputs.sha512 }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
+  # The CLI checks the exact published archive against GitHub before an update.
+  # No checkout, npm credentials or third-party code in this job.
+  checksum:
+    needs: [pack, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the npm archive checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ARCHIVE: ${{ needs.pack.outputs.archive }}
+          SHA512: ${{ needs.pack.outputs.sha512 }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA512" =~ ^[0-9a-f]{128}$ ]]
+          [[ "$ARCHIVE" =~ ^haszno-mcp-([0-9]+\.[0-9]+\.[0-9]+)\.tgz$ ]]
+          version="v${BASH_REMATCH[1]}"
+          printf '%s\n' "$SHA512" > npm-sha512.txt
+          if gh release view "$version" >/dev/null 2>&1; then
+            gh release download "$version" -p npm-sha512.txt -D existing
+            cmp npm-sha512.txt existing/npm-sha512.txt
+          else
+            gh release create "$version" npm-sha512.txt --target "$GITHUB_SHA" --title "$version" --notes "SHA-512 of the published npm archive."
+          fi
+
   # Lists the version in the official MCP Registry, where agents and MCP directories look for servers.
   registry:
     needs: publish
