@@ -53,6 +53,13 @@ describe('external job tools', () => {
     expect(Object.fromEntries(new URL(calls[0].url).searchParams)).toEqual({ q: 'raktáros', place: 'Békéscsaba', km: '0' })
   })
 
+  it('warns when the server did not use the town', async () => {
+    const old = await setup(200, { items: [], total: 0 }).tool('haszno_jobs_search')({ place: 'Gyula' })
+    expect(text(old)).toContain('bárhol lehetnek')
+    const now = await setup(200, { items: [], total: 0, understood: { q: null, place: 'Gyula', km: 30 } }).tool('haszno_jobs_search')({ place: 'Gyula' })
+    expect(text(now)).not.toContain('warning')
+  })
+
   it('haszno_jobs_best and haszno_job_chance read the two routes', async () => {
     const { tool, calls } = setup(200, { items: [] })
     await tool('haszno_jobs_best')({ place: 'Szeged', km: 50, country: 'hu', remote: true, limit: 5 })

@@ -110,7 +110,9 @@ export function registerExternalJobTools(server: McpServer, opts: HttpOptions): 
         set('page', args.page)
         set('pageSize', args.pageSize)
         const suffix = qs.toString() ? `?${qs}` : ''
-        return json(await get(`/api/v1/shop/agent/jobs${suffix}`, opts))
+        const found = await get<Record<string, unknown>>(`/api/v1/shop/agent/jobs${suffix}`, opts)
+        // A server from before the town filter ignores it: these postings may be anywhere.
+        return json(args.place && !found.understood ? { warning: 'A szerver a település szűrését még nem ismeri: ezek az állások bárhol lehetnek. Nézd meg mindegyiknél a location mezőt.', ...found } : found)
       } catch (e) {
         return fail(e, 'jobs_search')
       }
