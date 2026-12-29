@@ -387,6 +387,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
     if (hostedWrite429 && (failure !== void 0 || !text2.trimStart().startsWith("{"))) {
       throw lostWriteError("Uncertain RPC response");
     }
+    if (!read && rpcId !== void 0 && failure !== void 0) throw lostWriteError(failure);
     if (failure instanceof InvalidResponse && response && !response.ok && rpcId !== void 0) {
       throw apiError(read ? "GET" : method, response, text2);
     }
@@ -3199,10 +3200,12 @@ async function callHostedTool(name, args, opts, { read }) {
     const message3 = "Mismatched hosted MCP response";
     throw read ? new Error(message3) : lostWriteError(message3);
   }
-  if (!read && answer && ("method" in answer || "error" in answer && ("result" in answer || typeof answer.error?.message !== "string"))) {
+  if (answer && ("method" in answer || "error" in answer && ("result" in answer || typeof answer.error?.message !== "string"))) {
+    if (read) throw new Error("Ambiguous hosted MCP response");
     throw lostWriteError("Ambiguous hosted MCP response");
   }
-  if (!answer?.error && Array.isArray(answer?.result?.content)) return answer.result;
+  const result = answer?.result;
+  if (!answer?.error && Array.isArray(result?.content) && result.content.every((block) => block?.type === "text" && typeof block.text === "string") && (result.isError === void 0 || typeof result.isError === "boolean")) return result;
   const message2 = answer?.error?.message ?? "The hosted server gave no result.";
   throw read || REFUSED.includes(answer?.error?.code ?? 0) ? new Error(message2) : lostWriteError(message2);
 }

@@ -389,6 +389,7 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
     if (hostedWrite429 && (failure !== void 0 || !text2.trimStart().startsWith("{"))) {
       throw lostWriteError("Uncertain RPC response");
     }
+    if (!read2 && rpcId !== void 0 && failure !== void 0) throw lostWriteError(failure);
     if (failure instanceof InvalidResponse && response && !response.ok && rpcId !== void 0) {
       throw apiError(read2 ? "GET" : method, response, text2);
     }
@@ -532,7 +533,7 @@ async function listHostedTools(opts) {
       { ...opts, timeoutMs, maxRetries: 1 },
       { read: true, accept: "application/json, text/event-stream", rpcId: id }
     );
-    if (answer2?.jsonrpc !== "2.0" || answer2.id !== id || answer2.error || !Array.isArray(answer2.result?.tools)) {
+    if (answer2?.jsonrpc !== "2.0" || answer2.id !== id || "method" in answer2 || "error" in answer2 || !Array.isArray(answer2.result?.tools)) {
       throw new Error("Invalid hosted tool list");
     }
     for (const tool of answer2.result.tools) {
@@ -560,10 +561,12 @@ async function callHostedTool(name, args, opts, { read: read2 }) {
     const message3 = "Mismatched hosted MCP response";
     throw read2 ? new Error(message3) : lostWriteError(message3);
   }
-  if (!read2 && answer2 && ("method" in answer2 || "error" in answer2 && ("result" in answer2 || typeof answer2.error?.message !== "string"))) {
+  if (answer2 && ("method" in answer2 || "error" in answer2 && ("result" in answer2 || typeof answer2.error?.message !== "string"))) {
+    if (read2) throw new Error("Ambiguous hosted MCP response");
     throw lostWriteError("Ambiguous hosted MCP response");
   }
-  if (!answer2?.error && Array.isArray(answer2?.result?.content)) return answer2.result;
+  const result = answer2?.result;
+  if (!answer2?.error && Array.isArray(result?.content) && result.content.every((block) => block?.type === "text" && typeof block.text === "string") && (result.isError === void 0 || typeof result.isError === "boolean")) return result;
   const message2 = answer2?.error?.message ?? "The hosted server gave no result.";
   throw read2 || REFUSED.includes(answer2?.error?.code ?? 0) ? new Error(message2) : lostWriteError(message2);
 }
