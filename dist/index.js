@@ -305,7 +305,7 @@ async function rpcEvent(response, id) {
     while (true) {
       const { done, value } = await reader.read();
       if (done || (bytes += value.byteLength) > MAX_BINARY_BYTES) return "";
-      const boundary = /\r?\n\r?\n/g;
+      const boundary = /(?:\r\n|\n|\r(?!\n)){2}/g;
       boundary.lastIndex = Math.max(0, pending.length - 3);
       pending += decoder.decode(value, { stream: true });
       let start = 0;
@@ -313,9 +313,14 @@ async function rpcEvent(response, id) {
       while (match = boundary.exec(pending)) {
         const event = pending.slice(start, match.index);
         start = boundary.lastIndex;
-        const data = event.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
+        const data = event.split(/\r\n|\r|\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
         if (data) {
-          const rpc = JSON.parse(data);
+          let rpc;
+          try {
+            rpc = JSON.parse(data);
+          } catch {
+            return "";
+          }
           if (rpc?.jsonrpc === "2.0" && rpc.id === id && !rpc.method && ("result" in rpc || "error" in rpc)) return data;
         }
       }
@@ -326,7 +331,7 @@ async function rpcEvent(response, id) {
     });
   }
 }
-async function request(method, path5, body, opts, { read: read2 = isRead(method), accept = "application/json", listId } = {}) {
+async function request(method, path5, body, opts, { read: read2 = isRead(method), accept = "application/json", rpcId } = {}) {
   const url = `${resolveBaseUrl(opts)}${path5}`;
   assertSafeUrl(url, opts.fetch);
   const maxRetries = opts.maxRetries ?? 3;
@@ -358,8 +363,9 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
         body: body !== void 0 ? JSON.stringify(body) : void 0,
         signal: controller.signal
       }, opts.fetch);
-      if (listId !== void 0) {
-        text2 = response.ok && response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "text/event-stream" ? await rpcEvent(response, listId) : (await readCapped(response)).toString("utf8");
+      if (rpcId !== void 0) {
+        if (response.ok) canRecover = false;
+        text2 = response.ok && response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "text/event-stream" ? await rpcEvent(response, rpcId) : (await readCapped(response)).toString("utf8");
       } else text2 = await response.text();
     } catch (err2) {
       failure = err2;
@@ -381,7 +387,7 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
         }
         const code = rpc?.error?.code ?? rpc?.code;
         if (rpc?.error && typeof rpc.error === "object") {
-          text2 = JSON.stringify({ code: code == null ? void 0 : String(code), message: rpc.error.message, requestId: rpc.requestId });
+          text2 = JSON.stringify({ code: code == null ? void 0 : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs });
         }
         if ([-32600, -32601, -32602, 401, 403, "unauthenticated", "unauthorized", "forbidden"].includes(code)) {
           throw apiError(read2 ? "GET" : method, response, text2);
@@ -463,14 +469,17 @@ async function getBinary(path5, opts) {
 async function listHostedTools(opts) {
   const tools = /* @__PURE__ */ new Map();
   const seen = /* @__PURE__ */ new Set();
+  const deadline = Date.now() + Math.min(opts.timeoutMs ?? 1e4, 1e4);
   let cursor;
   for (let id = 1; id <= 20; id++) {
+    const timeoutMs = deadline - Date.now();
+    if (timeoutMs <= 0) break;
     const answer2 = await request(
       "POST",
       "/api/mcp",
       { jsonrpc: "2.0", id, method: "tools/list", params: cursor ? { cursor } : {} },
-      opts,
-      { read: true, accept: "application/json, text/event-stream", listId: id }
+      { ...opts, timeoutMs, maxRetries: 1 },
+      { read: true, accept: "application/json, text/event-stream", rpcId: id }
     );
     if (answer2?.jsonrpc !== "2.0" || answer2.id !== id || answer2.error || !Array.isArray(answer2.result?.tools)) {
       throw new Error("Invalid hosted tool list");
@@ -494,7 +503,7 @@ async function callHostedTool(name, args, opts, { read: read2 }) {
     "/api/mcp",
     { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
     { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS },
-    { read: read2, accept: "application/json, text/event-stream" }
+    { read: read2, accept: "application/json, text/event-stream", rpcId: 1 }
   );
   if (Array.isArray(answer2?.result?.content)) return answer2.result;
   const message2 = answer2?.error?.message ?? "The hosted server gave no result.";
@@ -2490,12 +2499,14 @@ import { fileURLToPath } from "url";
 async function cliEntry(configured, moduleFile) {
   const mcp = dirname(dirname(moduleFile));
   const scope = dirname(mcp);
+  const automatic = configured === void 0;
   if (configured === void 0) {
     if (basename(scope) !== "@haszno" || basename(mcp) !== "mcp") return;
     configured = join2(scope, "cli", "dist", "index.js");
   }
   if (!isAbsolute(configured)) return;
   const entry = await realpath(configured);
+  if (automatic && entry !== configured) return;
   const root = dirname(dirname(entry));
   if (entry !== join2(root, "dist", "index.js")) return;
   const pkg = JSON.parse(await readFile(join2(root, "package.json"), "utf8"));

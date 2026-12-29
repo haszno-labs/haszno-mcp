@@ -303,7 +303,7 @@ async function rpcEvent(response, id) {
     while (true) {
       const { done, value } = await reader.read();
       if (done || (bytes += value.byteLength) > MAX_BINARY_BYTES) return "";
-      const boundary = /\r?\n\r?\n/g;
+      const boundary = /(?:\r\n|\n|\r(?!\n)){2}/g;
       boundary.lastIndex = Math.max(0, pending.length - 3);
       pending += decoder.decode(value, { stream: true });
       let start = 0;
@@ -311,9 +311,14 @@ async function rpcEvent(response, id) {
       while (match = boundary.exec(pending)) {
         const event = pending.slice(start, match.index);
         start = boundary.lastIndex;
-        const data = event.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
+        const data = event.split(/\r\n|\r|\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
         if (data) {
-          const rpc = JSON.parse(data);
+          let rpc;
+          try {
+            rpc = JSON.parse(data);
+          } catch {
+            return "";
+          }
           if (rpc?.jsonrpc === "2.0" && rpc.id === id && !rpc.method && ("result" in rpc || "error" in rpc)) return data;
         }
       }
@@ -324,7 +329,7 @@ async function rpcEvent(response, id) {
     });
   }
 }
-async function request(method, path3, body, opts, { read = isRead(method), accept = "application/json", listId } = {}) {
+async function request(method, path3, body, opts, { read = isRead(method), accept = "application/json", rpcId } = {}) {
   const url = `${resolveBaseUrl(opts)}${path3}`;
   assertSafeUrl(url, opts.fetch);
   const maxRetries = opts.maxRetries ?? 3;
@@ -356,8 +361,9 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
         body: body !== void 0 ? JSON.stringify(body) : void 0,
         signal: controller.signal
       }, opts.fetch);
-      if (listId !== void 0) {
-        text2 = response.ok && response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "text/event-stream" ? await rpcEvent(response, listId) : (await readCapped(response)).toString("utf8");
+      if (rpcId !== void 0) {
+        if (response.ok) canRecover = false;
+        text2 = response.ok && response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "text/event-stream" ? await rpcEvent(response, rpcId) : (await readCapped(response)).toString("utf8");
       } else text2 = await response.text();
     } catch (err) {
       failure = err;
@@ -379,7 +385,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
         }
         const code = rpc?.error?.code ?? rpc?.code;
         if (rpc?.error && typeof rpc.error === "object") {
-          text2 = JSON.stringify({ code: code == null ? void 0 : String(code), message: rpc.error.message, requestId: rpc.requestId });
+          text2 = JSON.stringify({ code: code == null ? void 0 : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs });
         }
         if ([-32600, -32601, -32602, 401, 403, "unauthenticated", "unauthorized", "forbidden"].includes(code)) {
           throw apiError(read ? "GET" : method, response, text2);
@@ -3103,7 +3109,7 @@ async function callHostedTool(name, args, opts, { read }) {
     "/api/mcp",
     { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
     { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS },
-    { read, accept: "application/json, text/event-stream" }
+    { read, accept: "application/json, text/event-stream", rpcId: 1 }
   );
   if (Array.isArray(answer?.result?.content)) return answer.result;
   const message2 = answer?.error?.message ?? "The hosted server gave no result.";
