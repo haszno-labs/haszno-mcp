@@ -388,8 +388,7 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
     } finally {
       clearTimeout(timer);
     }
-    const hostedWrite429 = !read2 && rpcId !== void 0 && response?.status === 429;
-    if (hostedWrite429 && (failure !== void 0 || !text2.trimStart().startsWith("{"))) {
+    if (!read2 && rpcId !== void 0 && !response?.ok && !text2.trimStart().startsWith("{")) {
       throw lostWriteError("Uncertain RPC response");
     }
     if (!read2 && rpcId !== void 0 && failure !== void 0) throw lostWriteError(failure);
