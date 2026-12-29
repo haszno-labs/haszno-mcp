@@ -324,7 +324,7 @@ export async function request<T>(
           throw lostWriteError('Uncertain RPC response')
         }
         if (rpc && typeof rpc === 'object' && ('id' in rpc || 'jsonrpc' in rpc) &&
-          (rpc.jsonrpc !== '2.0' || (rpc.id !== rpcId && !(rpc.id === null && rpc.error)))) {
+          (rpc.jsonrpc !== '2.0' || (rpc.id !== rpcId && !(read && rpc.id === null && rpc.error)))) {
           if (!read) throw lostWriteError('Mismatched hosted MCP response')
           throw apiError('GET', response, '')
         }
