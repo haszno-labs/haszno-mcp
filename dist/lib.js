@@ -333,6 +333,7 @@ async function rpcEvent(response, id) {
           }
           if (!response.ok && rpc && !("jsonrpc" in Object(rpc)) && !("id" in Object(rpc)) && (rpc.code !== void 0 || typeof rpc.error === "string")) return data;
           if (rpc?.jsonrpc === "2.0" && (rpc.id === id || rpc.id === null && rpc.error)) return data;
+          if (rpc?.jsonrpc === "2.0" && (typeof rpc.id === "string" || Number.isSafeInteger(rpc.id)) && "result" in rpc !== "error" in rpc) continue;
           throw new InvalidResponse("Uncorrelated MCP event");
         }
       }
@@ -379,7 +380,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
         text2 = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "text/event-stream" ? await rpcEvent(response, rpcId) : new TextDecoder().decode(await readCapped(response));
       } else text2 = await response.text();
     } catch (err) {
-      failure = err;
+      failure = err ?? new InvalidResponse("Missing response body");
     } finally {
       clearTimeout(timer);
     }
@@ -387,7 +388,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
       throw lostWriteError("Uncertain RPC response");
     }
     if (!read && rpcId !== void 0 && failure !== void 0) throw lostWriteError(failure);
-    if (failure instanceof InvalidResponse && response && !response.ok && rpcId !== void 0) {
+    if (failure !== void 0 && response && !response.ok && rpcId !== void 0) {
       throw apiError(read ? "GET" : method, response, text2);
     }
     if (failure instanceof InvalidResponse && response?.ok) {
