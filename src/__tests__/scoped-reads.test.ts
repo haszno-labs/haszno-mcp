@@ -89,7 +89,7 @@ it('recovers today through a compatible sibling CLI with a pinned origin and std
     fetch.mockResolvedValueOnce(new Response(null, { status: 429 }))
     expect((await client.callTool({ name: 'haszno_today', arguments: {} })).isError).toBe(true)
     expect(fetch).toHaveBeenCalledTimes(5)
-    const refusal = JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'refused' } })
+    const refusal = JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32602, message: 'refused' } })
     fetch.mockResolvedValueOnce(new Response('data: ' + refusal + '\r\r', { headers: { 'Content-Type': 'text/event-stream' } }))
     expect((await client.callTool({ name: 'haszno_today', arguments: {} })).isError).toBe(true)
     expect(fetch).toHaveBeenCalledTimes(6)

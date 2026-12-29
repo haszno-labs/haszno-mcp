@@ -61,7 +61,7 @@ export async function callHostedTool(
     { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS },
     { read, accept: 'application/json, text/event-stream', rpcId: 1 },
   )
-  if (answer && (answer.id !== 1 || answer.jsonrpc !== '2.0')) {
+  if (answer && (answer.jsonrpc !== '2.0' || (answer.id !== 1 && !(answer.id === null && answer.error)))) {
     const message = 'Mismatched hosted MCP response'
     throw read ? new Error(message) : lostWriteError(message)
   }

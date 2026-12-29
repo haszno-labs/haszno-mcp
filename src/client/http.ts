@@ -192,7 +192,11 @@ function retryAfterMs(response: Response): number | undefined {
 
 /** An MCP stream can remain open after its answer. Ignore notifications and other IDs. */
 async function rpcEvent(response: Response, id: number): Promise<string> {
-  const reader = response.body!.getReader()
+  if (!response.body) {
+    if (!response.ok) return ''
+    throw new InvalidResponse('Missing MCP stream')
+  }
+  const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let pending = ''
   let bytes = 0
@@ -215,7 +219,7 @@ async function rpcEvent(response: Response, id: number): Promise<string> {
         if (data) {
           let rpc
           try { rpc = JSON.parse(data) } catch { continue }
-          if (rpc?.jsonrpc === '2.0' && rpc.id === id && !rpc.method && ('result' in rpc || 'error' in rpc)) return data
+          if (rpc?.jsonrpc === '2.0' && !rpc.method && (rpc.id === id || (rpc.id === null && rpc.error))) return data
         }
       }
       pending = pending.slice(start)
@@ -293,7 +297,7 @@ export async function request<T>(
     // Keep ordinary HTTP backoff separate from CLI eligibility across the entire attempt history.
     if (!response.ok && (failure || text.trim() || ![502, 503, 504].includes(response.status))) {
       canRecover = false
-      if (path === '/api/mcp' && response.status >= 500 && text.trimStart().startsWith('{')) {
+      if (path === '/api/mcp' && (response.status >= 500 || response.status === 429) && text.trimStart().startsWith('{')) {
         let rpc
         try { rpc = JSON.parse(text) } catch { /* malformed gateway body: normal HTTP backoff */ }
         const refused = ['-32600', '-32601', '-32602', '401', '403', 'unauthenticated', 'unauthorized', 'forbidden',
