@@ -690,7 +690,7 @@ function createShopTokenClient(opts) {
       setTheme: (body) => put("/api/agent/booking/theme", body, o),
       // The API wraps the list: { services: [...] }.
       listServices: async () => listOf(await get("/api/agent/booking/services", o), "services"),
-      requestEdit: (list, id, body) => post("/api/agent/api-calls", { method: "PATCH", path: `/api/agent/booking/${list}/${id}`, body }, o),
+      requestApproval: (method, path5, body) => post("/api/agent/api-calls", { method, path: `/api/agent/booking/${path5}`, body }, o),
       createService: (body) => post("/api/agent/booking/services", body, o),
       updateService: (id, body) => patch(`/api/agent/booking/services/${id}`, body, o),
       deleteService: (id) => del(`/api/agent/booking/services/${id}`, o),
@@ -904,7 +904,7 @@ function createLegacyClient(opts) {
       applySetup: notSupportedLegacy("booking.applySetup"),
       setTheme: notSupportedLegacy("booking.setTheme"),
       listServices: notSupportedLegacy("booking.listServices"),
-      requestEdit: notSupportedLegacy("booking.requestEdit"),
+      requestApproval: notSupportedLegacy("booking.requestApproval"),
       createService: notSupportedLegacy("booking.createService"),
       updateService: notSupportedLegacy("booking.updateService"),
       deleteService: notSupportedLegacy("booking.deleteService"),
@@ -1001,7 +1001,7 @@ var CORE_TOOLS = [
   "haszno_connections_list",
   "haszno_modules_manifest"
 ];
-var inGroup = (tool, group) => group === "core" ? CORE_TOOLS.includes(tool) : tool === `haszno_${group}` || tool.startsWith(`haszno_${group}_`);
+var inGroup = (tool, group) => group === "core" ? CORE_TOOLS.includes(tool) : group === "booking" && tool === "haszno_api_call_status" || tool === `haszno_${group}` || tool.startsWith(`haszno_${group}_`);
 function parseReadOnly(value) {
   if (value === void 0) return false;
   const v = value.trim().toLowerCase();
@@ -6464,7 +6464,12 @@ function registerBookingTools(server, client) {
         message: "Nothing changed. Review the fields and send the id and confirm:true to request owner approval."
       });
     }
-    const request2 = await client.booking.requestEdit(list, id, input);
+    if (!changes.length) return text({ changed: false, id, message: "Already up to date." });
+    return queue("PATCH", `${list}/${id}`, input, changes);
+  }
+  async function queue(method, path5, body, changes) {
+    const request2 = await client.booking.requestApproval(method, path5, body);
+    if (!Number.isSafeInteger(request2?.id)) return refuse("No approval id returned. Check pending requests before retrying.");
     return text({
       pending: true,
       approvalUrl: request2.approvalUrl,
@@ -6493,7 +6498,7 @@ function registerBookingTools(server, client) {
     "haszno_booking_apply_setup",
     {
       title: "Apply booking setup",
-      description: "Bulk-apply a booking setup in one call. RECOMMENDED WORKFLOW: (1) call haszno_booking_get_setup to see current state, (2) call this tool with dryRun:true to see what would change, (3) show the diff to the user and ask for confirmation, (4) call again with confirm:true to write. Either dryRun:true OR confirm:true is required (not both). Omitting both returns guidance without making any change. Requires write scope.",
+      description: "Bulk-apply a booking setup in one call. RECOMMENDED WORKFLOW: (1) call haszno_booking_get_setup to see current state, (2) call this tool with dryRun:true to see what would change, (3) show the diff to the user and ask for confirmation, (4) call again with confirm:true to request owner approval. Either dryRun:true OR confirm:true is required (not both). Omitting both returns guidance without making any change. Requires write scope.",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         dryRun: z20.boolean().optional().describe("true = return a list of changes without writing (no confirm needed)."),
@@ -6519,7 +6524,7 @@ function registerBookingTools(server, client) {
               type: "text",
               text: JSON.stringify(
                 {
-                  guidance: "Pass dryRun:true to preview changes without writing, or confirm:true to apply. Recommended: preview first (dryRun), show the user, then confirm."
+                  guidance: "Pass dryRun:true to preview changes without writing, or confirm:true to request owner approval. Recommended: preview first (dryRun), show the user, then confirm."
                 },
                 null,
                 2
@@ -6537,13 +6542,14 @@ function registerBookingTools(server, client) {
       } catch (err2) {
         return refuse(`Nothing was sent. ${err2.message}`);
       }
-      return text(await client.booking.applySetup({
+      const body = {
         dryRun: dryRun ?? false,
         ...Object.keys(page).length && { page },
         ...services && { services },
         ...resources && { resources },
         ...rows && { hours: rows }
-      }));
+      };
+      return dryRun ? text(await client.booking.applySetup(body)) : queue("PUT", "setup", body);
     }
   );
   server.registerTool(
@@ -6580,7 +6586,7 @@ function registerBookingTools(server, client) {
     "haszno_booking_delete_service",
     {
       title: "Delete a booking service",
-      description: "Soft-delete a service by its id. The service is hidden from the booking page but its appointment history is preserved. Use haszno_booking_get_setup to discover service ids before calling this. Requires confirm:true and write scope.",
+      description: "Soft-delete a service by its id. The service is hidden from the booking page but its appointment history is preserved. Use haszno_booking_get_setup to discover service ids before calling this. Requires write scope. confirm:true requests owner approval.",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         id: z20.number().int().positive().describe("Service id (from haszno_booking_get_setup or haszno_booking_upsert_service)."),
@@ -6590,13 +6596,10 @@ function registerBookingTools(server, client) {
     async (args) => {
       if (args.confirm !== true) {
         return {
-          content: [{ type: "text", text: "Confirm required: set confirm:true to delete the service." }]
+          content: [{ type: "text", text: "Confirm required: set confirm:true to request deletion of the service." }]
         };
       }
-      const result = await client.booking.deleteService(args.id);
-      return {
-        content: [{ type: "text", text: JSON.stringify(result) }]
-      };
+      return queue("DELETE", `services/${args.id}`);
     }
   );
   server.registerTool(
@@ -6618,7 +6621,7 @@ function registerBookingTools(server, client) {
     "haszno_booking_delete_resource",
     {
       title: "Delete a booking resource",
-      description: "Soft-delete a bookable resource by its id. The resource is removed from future availability but history is preserved. Use haszno_booking_get_setup to discover resource ids. Requires confirm:true and write scope.",
+      description: "Soft-delete a bookable resource by its id. The resource is removed from future availability but history is preserved. Use haszno_booking_get_setup to discover resource ids. Requires write scope. confirm:true requests owner approval.",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         id: z20.number().int().positive().describe("Resource id (from haszno_booking_get_setup or haszno_booking_upsert_resource)."),
@@ -6628,13 +6631,10 @@ function registerBookingTools(server, client) {
     async (args) => {
       if (args.confirm !== true) {
         return {
-          content: [{ type: "text", text: "Confirm required: set confirm:true to delete the resource." }]
+          content: [{ type: "text", text: "Confirm required: set confirm:true to request deletion of the resource." }]
         };
       }
-      const result = await client.booking.deleteResource(args.id);
-      return {
-        content: [{ type: "text", text: JSON.stringify(result) }]
-      };
+      return queue("DELETE", `resources/${args.id}`);
     }
   );
   server.registerTool(
@@ -6657,9 +6657,9 @@ function registerBookingTools(server, client) {
       } catch (err2) {
         return refuse(`Nothing was sent. ${err2.message}`);
       }
-      if (args.confirm === true) return text(await client.booking.setHours({ rows }));
+      if (args.confirm === true) return queue("PUT", "hours", { rows });
       const setup = await client.booking.getSetup();
-      return text({ applied: false, before: setup.hours ?? [], after: rows, next: "Show this to the user, then call again with confirm:true." });
+      return text({ applied: false, before: setup.hours ?? [], after: rows, next: "Show this to the user, then request owner approval with confirm:true." });
     }
   );
   server.registerTool(
@@ -6698,7 +6698,7 @@ function registerBookingTools(server, client) {
     "haszno_booking_publish",
     {
       title: "Publish or unpublish the booking page",
-      description: "Publish (published:true) or unpublish (published:false) the booking page. Publishing fails with 422 if the checklist is incomplete (no services, no resources, or no hours). Call haszno_booking_get_setup first to verify the checklist before publishing. Requires confirm:true and write scope.",
+      description: "Publish (published:true) or unpublish (published:false) the booking page. Publishing fails with 422 if the checklist is incomplete (no services, no resources, or no hours). Call haszno_booking_get_setup first to verify the checklist before publishing. Requires write scope. confirm:true requests owner approval.",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         published: z20.boolean().describe("true = visible to customers; false = hidden draft."),
@@ -6711,15 +6711,12 @@ function registerBookingTools(server, client) {
           content: [
             {
               type: "text",
-              text: "Confirm required: set confirm:true to publish or unpublish the booking page."
+              text: "Confirm required: set confirm:true to request publishing or unpublishing the booking page."
             }
           ]
         };
       }
-      const result = await client.booking.publish({ published: args.published });
-      return {
-        content: [{ type: "text", text: JSON.stringify(result) }]
-      };
+      return queue("POST", "publish", { published: args.published });
     }
   );
   server.registerTool(
@@ -7798,7 +7795,7 @@ async function main() {
       booking: ["haszno_booking_*"],
       repos: ["haszno_repo_*"],
       docs: ["haszno_docs_search", "haszno_docs_read"],
-      seoAndMarketData: ["haszno_market_*"],
+      ...!readOnlyMode && { seoAndMarketData: ["haszno_market_*"] },
       notes: [
         "haszno_proposals_approve / reject / rollback are NOT available \u2014 requires human session",
         "Tools a shop token cannot use are not listed",
