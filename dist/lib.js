@@ -339,9 +339,6 @@ async function rpcEvent(response, id) {
       }
       pending = pending.slice(start);
     }
-  } catch (error) {
-    if (bytes && !(error instanceof InvalidResponse)) throw new InvalidResponse("Interrupted MCP stream");
-    throw error;
   } finally {
     void reader.cancel().catch(() => {
     });
@@ -391,8 +388,9 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
       throw lostWriteError("Uncertain RPC response");
     }
     if (!read && rpcId !== void 0 && failure !== void 0) throw lostWriteError(failure);
-    if (failure !== void 0 && response && !response.ok && rpcId !== void 0) {
-      throw apiError(read ? "GET" : method, response, text2);
+    if (failure !== void 0 && response && rpcId !== void 0) {
+      if (!response.ok) throw apiError(read ? "GET" : method, response, text2);
+      throw failure instanceof InvalidResponse ? failure : new InvalidResponse("Interrupted MCP response");
     }
     if (failure instanceof InvalidResponse && response?.ok) {
       throw read ? failure : lostWriteError(failure);
