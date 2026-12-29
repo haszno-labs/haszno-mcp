@@ -85,6 +85,9 @@ jobs:
   # No checkout, npm credentials or third-party code in this job.
   checksum:
     needs: [pack, publish]
+    concurrency:
+      group: npm-checksum-${{ needs.pack.outputs.archive }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -116,7 +119,9 @@ jobs:
           if ! gh release view "$version" >/dev/null 2>&1; then
             gh release create "$version" --draft --target "$GITHUB_SHA" --title "$version" --notes "$notes"
           fi
-          release=$(gh release view "$version" --json assets,isDraft,body,targetCommitish)
+          release=$(gh release view "$version" --json databaseId,assets,isDraft,body,targetCommitish)
+          release_id=$(jq -r '.databaseId' <<< "$release")
+          [[ "$release_id" =~ ^[0-9]+$ ]]
           draft=$(jq -r '.isDraft' <<< "$release")
           if [[ "$draft" == true ]]; then
             jq -e --arg notes "$notes" --arg sha "$GITHUB_SHA" '
@@ -146,7 +151,16 @@ jobs:
               gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$version" -f sha="$GITHUB_SHA" --silent
             fi
             verify_tag
-            gh release edit "$version" --draft=false
+            # Re-read by immutable release ID, not a mutable tag lookup. Verify
+            # the bytes on GitHub immediately before publishing that draft.
+            digest="sha256:$(sha256sum npm-sha512.txt | cut -d' ' -f1)"
+            route="repos/$GH_REPO/releases/$release_id"
+            gh api "$route" | jq -e --arg version "$version" --arg sha "$GITHUB_SHA" \
+                --arg notes "$notes" --arg digest "$digest" '
+              .draft == true and .tag_name == $version and .target_commitish == $sha and .body == $notes and
+              (.assets | length) == 1 and .assets[0].name == "npm-sha512.txt" and
+              .assets[0].state == "uploaded" and .assets[0].digest == $digest' >/dev/null
+            gh api -X PATCH "$route" -F draft=false --silent
           fi
           verify_tag
 
