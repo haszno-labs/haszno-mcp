@@ -38,6 +38,18 @@ Tools for webshops worldwide: the products, pricing, orders and supplier catalog
 `haszno_api_list` finds the API route of anything else, with a shop token. Ask `haszno_capabilities` when you do not know the tool.
 Everything Haszno does: [What Haszno can do](https://docs.haszno.com/en/capabilities.html).
 
+For a short task-specific answer, call `haszno_capabilities` with
+`{"query":"diagnose","compact":true,"limit":3}`. With a shop token, `hostedTools` checks
+the current hosted catalogue for mapped tools and the exact name (`haszno_diagnose` here).
+A listing is not authorization. Discovery does not run tools or change the local tool set.
+
+After transport or uncoded gateway failures, local stdio can retry only `haszno_today`
+and `haszno_stores_overview` via the matching `@haszno/cli` 0.35.x installed alongside
+the MCP package, or set `HASZNO_CLI_PATH` to its trusted absolute executable path.
+The CLI gets the same origin and shop token (stdin), not your saved profile.
+Both reads still need the hosted service. No CLI recovery for refusals, writes,
+generic API calls, paid operations or unknown tools.
+
 ---
 
 ## Try it before installing

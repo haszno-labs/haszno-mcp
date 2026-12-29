@@ -27,6 +27,9 @@ import { USER_AGENT } from '../version.js'
 /** Prefix that server-issued shop API tokens always carry. */
 export const SHOP_TOKEN_PREFIX = 'haszno_'
 
+/** Transport failure, distinct from an HTTP refusal or a malformed RPC answer. */
+export class NetworkFailure extends Error {}
+
 /** Returns true when `key` is a server-issued shop API token. */
 export function isShopToken(key: string | undefined): key is string {
   return !!key?.startsWith(SHOP_TOKEN_PREFIX)
@@ -262,7 +265,7 @@ export async function request<T>(
 
   const message = `Network error after ${maxRetries} attempts: ${String(lastError)}`
   recordFailure({ message })
-  throw new Error(message)
+  throw new NetworkFailure(message)
 }
 
 export function get<T>(path: string, opts: HttpOptions): Promise<T> {

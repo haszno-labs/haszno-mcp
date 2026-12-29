@@ -10,6 +10,34 @@ import { lostWriteError, request, type HttpOptions } from './http.js'
 
 export type HostedResult = { content: Array<{ type: 'text'; text: string }>; isError?: boolean }
 
+interface ToolPage {
+  tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean } }>
+  nextCursor?: string
+}
+
+/** Request-local: never share a shop's catalogue with another connection. */
+export async function listHostedTools(opts: HttpOptions): Promise<Map<string, boolean>> {
+  const tools = new Map<string, boolean>()
+  const seen = new Set<string>()
+  let cursor: string | undefined
+  for (let id = 1; id <= 20; id++) {
+    const answer: { result?: ToolPage; error?: unknown } = await request(
+      'POST', '/api/mcp',
+      { jsonrpc: '2.0', id, method: 'tools/list', params: cursor ? { cursor } : {} },
+      opts, { read: true, accept: 'application/json, text/event-stream' },
+    )
+    if (answer.error || !Array.isArray(answer.result?.tools)) throw new Error('Invalid hosted tool list')
+    for (const tool of answer.result.tools) {
+      if (/^haszno_[a-z0-9_]+$/.test(tool.name)) tools.set(tool.name, tool.annotations?.readOnlyHint === true)
+    }
+    cursor = answer.result.nextCursor
+    if (!cursor) return tools
+    if (typeof cursor !== 'string' || seen.has(cursor)) break
+    seen.add(cursor)
+  }
+  throw new Error('Incomplete hosted tool list')
+}
+
 type RpcAnswer = { result?: HostedResult; error?: { code?: number; message?: string } } | undefined
 
 /** JSON-RPC: invalid request, unknown method, invalid params. The tool was not run. */
