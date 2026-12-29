@@ -28,6 +28,16 @@ it.each([[400, ''], [401, '<html>'], [403, '[]'], [408, 'null'], [409, 'lost']] 
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
+it.each([
+  [503, { jsonrpc: '2.0', id: 1, result: { isError: true, content: [{ type: 'text', text: 'denied' }] } }],
+  [429, { code: 'unknown_denial', error: 'refused' }],
+  [503, { code: ['service_unavailable'] }],
+] as const)('does not retry a hosted refusal on HTTP %i', async (status, body) => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json(body, { status }))
+  await expect(callHostedTool('haszno_today', {}, { ...opts, fetch, maxRetries: 2, retryDelayMs: 0 }, { read: true })).rejects.toThrow()
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
 it.each(['application/json', 'text/event-stream'])('never treats ambiguous %s writes as refusals', async type => {
   const refusal = { jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'refused' } }
   const cases = [

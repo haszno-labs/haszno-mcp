@@ -340,8 +340,10 @@ export async function request<T>(
               (response.status === 429 && ['token_daily_cap', 'rate_limited'].includes(rpc.code)))
           if (!rpcRefusal && !gatewayRefusal) throw lostWriteError('Uncertain RPC response')
         }
-        const denial = [rpc?.code, rpc?.error?.data?.code, rpc?.error?.code].find(code => refused.includes(String(code)))
-        const code = denial ?? rpc?.error?.code ?? rpc?.code
+        const codes = [rpc?.code, rpc?.error?.data?.code, rpc?.error?.code]
+          .filter(code => typeof code === 'string' || typeof code === 'number')
+        const denial = codes.find(code => refused.includes(String(code)))
+        const code = denial ?? codes[0]
         if (rpc?.error && typeof rpc.error === 'object') {
           text = JSON.stringify({ code: code == null ? undefined : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs })
         }
@@ -353,6 +355,16 @@ export async function request<T>(
               : ['401', 'unauthorized', 'unauthenticated', 'key_not_accepted_here'].includes(String(denial)) ? 401 : 403
           throw apiError(read ? 'GET' : method, new Response(null, { status, headers: response.headers }), text)
         }
+        if (read && rpcId !== undefined && text.trim()) {
+          // Only a plain, recognized gateway backoff can be retried. Never repeat an RPC result.
+          const backoff = rpc && !('id' in rpc || 'jsonrpc' in rpc || 'result' in rpc || 'method' in rpc) &&
+            (rpc.error === undefined || typeof rpc.error === 'string') &&
+            ((response.status === 429 && rpc.code === 'rate_limited') ||
+              (response.status === 503 && rpc.code === 'service_unavailable'))
+          if (!backoff) throw apiError('GET', response, text)
+        }
+      } else if (read && rpcId !== undefined && text.trim()) {
+        throw apiError('GET', response, text)
       }
     }
     if (((response.status === 429 && (read || path !== '/api/mcp')) || (read && response.status >= 500)) && attempt < maxRetries - 1) {
