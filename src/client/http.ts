@@ -234,11 +234,6 @@ async function rpcEvent(response: Response, id: number): Promise<string> {
       }
       pending = pending.slice(start)
     }
-  } catch (error) {
-    // Once events have arrived, losing the stream before the matching answer
-    // is a protocol failure, not evidence that the remote service was down.
-    if (bytes && !(error instanceof InvalidResponse)) throw new InvalidResponse('Interrupted MCP stream')
-    throw error
   } finally {
     void reader.cancel().catch(() => {})
   }
@@ -304,8 +299,11 @@ export async function request<T>(
       throw lostWriteError('Uncertain RPC response')
     }
     if (!read && rpcId !== undefined && failure !== undefined) throw lostWriteError(failure)
-    if (failure !== undefined && response && !response.ok && rpcId !== undefined) {
-      throw apiError(read ? 'GET' : method, response, text)
+    if (failure !== undefined && response && rpcId !== undefined) {
+      // Once headers arrive, losing either JSON or SSE may hide a refusal.
+      // Never replay it as an outage or pass it to CLI recovery.
+      if (!response.ok) throw apiError(read ? 'GET' : method, response, text)
+      throw failure instanceof InvalidResponse ? failure : new InvalidResponse('Interrupted MCP response')
     }
     if (failure instanceof InvalidResponse && response?.ok) {
       throw read ? failure : lostWriteError(failure)

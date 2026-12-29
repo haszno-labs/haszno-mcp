@@ -45,15 +45,17 @@ it.each([429, 503])('does not retry after losing an HTTP %i error body', async s
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
-it('does not retry or fall back after an unrelated refusal followed by an interrupted SSE stream', async () => {
+it.each(['application/json', 'text/event-stream'])('does not retry an interrupted %s response', async type => {
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
-      controller.enqueue(new TextEncoder().encode('data: {"jsonrpc":"2.0","id":2,"error":{"code":403,"message":"denied"}}\n\n'))
+      const partial = type === 'application/json' ? '{"jsonrpc":"2.0","id":1,"error":'
+        : 'data: {"jsonrpc":"2.0","id":2,"error":{"code":403,"message":"denied"}}\n\n'
+      controller.enqueue(new TextEncoder().encode(partial))
     },
     pull(controller) { controller.error(new Error('interrupted')) },
   })
-  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }))
-  await expect(callHostedTool('haszno_today', {}, { ...opts, fetch, maxRetries: 2, retryDelayMs: 0 }, { read: true })).rejects.toThrow('Interrupted MCP stream')
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': type } }))
+  await expect(callHostedTool('haszno_today', {}, { ...opts, fetch, maxRetries: 2, retryDelayMs: 0 }, { read: true })).rejects.toThrow('Interrupted MCP response')
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
