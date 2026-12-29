@@ -394,7 +394,7 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
     }
     if (!response.ok && (failure || text2.trim() || ![502, 503, 504].includes(response.status))) {
       canRecover = false;
-      if (path5 === "/api/mcp" && (response.status >= 500 || response.status === 429) && text2.trimStart().startsWith("{")) {
+      if (path5 === "/api/mcp" && text2.trimStart().startsWith("{")) {
         let rpc;
         try {
           rpc = JSON.parse(text2);
@@ -420,7 +420,10 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
         if (rpc?.error && typeof rpc.error === "object") {
           text2 = JSON.stringify({ code: code == null ? void 0 : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs });
         }
-        if (denial !== void 0) throw apiError(read2 ? "GET" : method, response, text2);
+        if (denial !== void 0) {
+          const status = denial === "token_daily_cap" ? 429 : String(denial).startsWith("-326") ? 400 : ["401", "unauthorized", "unauthenticated"].includes(String(denial)) ? 401 : 403;
+          throw apiError(read2 ? "GET" : method, new Response(null, { status, headers: response.headers }), text2);
+        }
       }
     }
     if ((response.status === 429 || read2 && response.status >= 500) && attempt < maxRetries - 1) {
@@ -2536,26 +2539,17 @@ import { z as z8 } from "zod";
 // src/client/cli-read.ts
 import { execFile } from "child_process";
 import { readFile, realpath } from "fs/promises";
-import { basename, dirname, isAbsolute, join as join2 } from "path";
-import { fileURLToPath } from "url";
-async function cliEntry(configured, moduleFile) {
-  const mcp = dirname(dirname(moduleFile));
-  const scope = dirname(mcp);
-  const automatic = configured === void 0;
-  if (configured === void 0) {
-    if (basename(scope) !== "@haszno" || basename(mcp) !== "mcp") return;
-    configured = join2(scope, "cli", "dist", "index.js");
-  }
-  if (!isAbsolute(configured)) return;
+import { dirname, isAbsolute, join as join2 } from "path";
+async function cliEntry(configured) {
+  if (!configured || !isAbsolute(configured)) return;
   const entry = await realpath(configured);
-  if (automatic && entry !== configured) return;
   const root = dirname(dirname(entry));
   if (entry !== join2(root, "dist", "index.js")) return;
   const pkg = JSON.parse(await readFile(join2(root, "package.json"), "utf8"));
   if (pkg.name === "@haszno/cli" && pkg.bin?.haszno === "dist/index.js" && /^0\.35\.\d+$/.test(pkg.version)) return entry;
 }
 async function runCli(command, token, url) {
-  const entry = await cliEntry(process.env.HASZNO_CLI_PATH, fileURLToPath(import.meta.url));
+  const entry = await cliEntry(process.env.HASZNO_CLI_PATH);
   if (!entry) return;
   return new Promise((resolve) => {
     const child = execFile(
@@ -7536,7 +7530,7 @@ async function discover(payload, query2, limit2, opts) {
     return { matches, hasMore: map.hasMore || map.matches.length > limit2 };
   }
   const blocked = new Set(map.matches.filter((m) => m.access !== "allowed").flatMap((m) => [m.mcp, "haszno_" + m.id.toLowerCase().replace(/^haszno_/, "").replace(/[.\s-]+/g, "_")]));
-  const names = /* @__PURE__ */ new Set([exact, ...matches.map((m) => m.mcp)]);
+  const names = /* @__PURE__ */ new Set([...map.hasMore ? [] : [exact], ...matches.map((m) => m.mcp)]);
   const hosted = await listHostedTools(opts).catch(() => null);
   const hostedTools = hosted && [...names].flatMap((name) => name && !blocked.has(name) && hosted.has(name) ? [{ name, readOnlyHint: hosted.get(name) }] : []);
   const hasMore = map.hasMore || map.matches.length > limit2 || (hostedTools?.length ?? 0) > limit2;

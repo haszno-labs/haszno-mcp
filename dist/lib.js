@@ -392,7 +392,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
     }
     if (!response.ok && (failure || text2.trim() || ![502, 503, 504].includes(response.status))) {
       canRecover = false;
-      if (path3 === "/api/mcp" && (response.status >= 500 || response.status === 429) && text2.trimStart().startsWith("{")) {
+      if (path3 === "/api/mcp" && text2.trimStart().startsWith("{")) {
         let rpc;
         try {
           rpc = JSON.parse(text2);
@@ -418,7 +418,10 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
         if (rpc?.error && typeof rpc.error === "object") {
           text2 = JSON.stringify({ code: code == null ? void 0 : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs });
         }
-        if (denial !== void 0) throw apiError(read ? "GET" : method, response, text2);
+        if (denial !== void 0) {
+          const status = denial === "token_daily_cap" ? 429 : String(denial).startsWith("-326") ? 400 : ["401", "unauthorized", "unauthenticated"].includes(String(denial)) ? 401 : 403;
+          throw apiError(read ? "GET" : method, new Response(null, { status, headers: response.headers }), text2);
+        }
       }
     }
     if ((response.status === 429 || read && response.status >= 500) && attempt < maxRetries - 1) {
