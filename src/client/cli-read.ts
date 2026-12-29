@@ -10,12 +10,14 @@ export async function cliEntry(configured: string | undefined, moduleFile: strin
   // tsup bundles this module into @haszno/mcp/dist/index.js.
   const mcp = dirname(dirname(moduleFile))
   const scope = dirname(mcp)
+  const automatic = configured === undefined
   if (configured === undefined) {
     if (basename(scope) !== '@haszno' || basename(mcp) !== 'mcp') return
     configured = join(scope, 'cli', 'dist', 'index.js')
   }
   if (!isAbsolute(configured)) return
   const entry = await realpath(configured)
+  if (automatic && entry !== configured) return
   const root = dirname(dirname(entry))
   if (entry !== join(root, 'dist', 'index.js')) return
   const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))

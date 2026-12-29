@@ -19,12 +19,15 @@ interface ToolPage {
 export async function listHostedTools(opts: HttpOptions): Promise<Map<string, boolean>> {
   const tools = new Map<string, boolean>()
   const seen = new Set<string>()
+  const deadline = Date.now() + Math.min(opts.timeoutMs ?? 10_000, 10_000)
   let cursor: string | undefined
   for (let id = 1; id <= 20; id++) {
+    const timeoutMs = deadline - Date.now()
+    if (timeoutMs <= 0) break
     const answer: { jsonrpc: string; id: number; result?: ToolPage; error?: unknown } = await request(
       'POST', '/api/mcp',
       { jsonrpc: '2.0', id, method: 'tools/list', params: cursor ? { cursor } : {} },
-      opts, { read: true, accept: 'application/json, text/event-stream', listId: id },
+      { ...opts, timeoutMs, maxRetries: 1 }, { read: true, accept: 'application/json, text/event-stream', rpcId: id },
     )
     if (answer?.jsonrpc !== '2.0' || answer.id !== id || answer.error || !Array.isArray(answer.result?.tools)) {
       throw new Error('Invalid hosted tool list')
@@ -56,7 +59,7 @@ export async function callHostedTool(
     'POST', '/api/mcp',
     { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
     { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS },
-    { read, accept: 'application/json, text/event-stream' },
+    { read, accept: 'application/json, text/event-stream', rpcId: 1 },
   )
   if (Array.isArray(answer?.result?.content)) return answer.result
   const message = answer?.error?.message ?? 'The hosted server gave no result.'

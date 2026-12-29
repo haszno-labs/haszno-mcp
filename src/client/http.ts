@@ -189,7 +189,7 @@ function retryAfterMs(response: Response): number | undefined {
   return ms <= MAX_RETRY_AFTER_MS ? ms : undefined
 }
 
-/** A tools/list stream can remain open after its answer. Ignore notifications and other IDs. */
+/** An MCP stream can remain open after its answer. Ignore notifications and other IDs. */
 async function rpcEvent(response: Response, id: number): Promise<string> {
   const reader = response.body!.getReader()
   const decoder = new TextDecoder()
@@ -199,7 +199,7 @@ async function rpcEvent(response: Response, id: number): Promise<string> {
     while (true) {
       const { done, value } = await reader.read()
       if (done || (bytes += value.byteLength) > MAX_BINARY_BYTES) return ''
-      const boundary = /\r?\n\r?\n/g
+      const boundary = /(?:\r\n|\n|\r(?!\n)){2}/g
       boundary.lastIndex = Math.max(0, pending.length - 3)
       pending += decoder.decode(value, { stream: true })
       let start = 0
@@ -207,10 +207,11 @@ async function rpcEvent(response: Response, id: number): Promise<string> {
       while ((match = boundary.exec(pending))) {
         const event = pending.slice(start, match.index)
         start = boundary.lastIndex
-        const data = event.split(/\r?\n/).filter(line => line.startsWith('data:'))
+        const data = event.split(/\r\n|\r|\n/).filter(line => line.startsWith('data:'))
           .map(line => line.slice(5).trimStart()).join('\n')
         if (data) {
-          const rpc = JSON.parse(data)
+          let rpc
+          try { rpc = JSON.parse(data) } catch { return '' }
           if (rpc?.jsonrpc === '2.0' && rpc.id === id && !rpc.method && ('result' in rpc || 'error' in rpc)) return data
         }
       }
@@ -227,7 +228,7 @@ export async function request<T>(
   body: unknown,
   opts: HttpOptions,
   // read: a POST that changes nothing, so it is retried like a GET.
-  { read = isRead(method), accept = 'application/json', listId }: { read?: boolean; accept?: string; listId?: number } = {},
+  { read = isRead(method), accept = 'application/json', rpcId }: { read?: boolean; accept?: string; rpcId?: number } = {},
 ): Promise<T> {
   const url = `${resolveBaseUrl(opts)}${path}`
   // Before the attempts: a refused URL is not a lost write.
@@ -266,9 +267,10 @@ export async function request<T>(
         body: body !== undefined ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       }, opts.fetch)
-      if (listId !== undefined) {
+      if (rpcId !== undefined) {
+        if (response.ok) canRecover = false
         text = response.ok && response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'text/event-stream'
-          ? await rpcEvent(response, listId) : (await readCapped(response)).toString('utf8')
+          ? await rpcEvent(response, rpcId) : (await readCapped(response)).toString('utf8')
       } else text = await response.text()
     } catch (err) {
       failure = err
@@ -291,7 +293,7 @@ export async function request<T>(
         try { rpc = JSON.parse(text) } catch { /* malformed gateway body: normal HTTP backoff */ }
         const code = rpc?.error?.code ?? rpc?.code
         if (rpc?.error && typeof rpc.error === 'object') {
-          text = JSON.stringify({ code: code == null ? undefined : String(code), message: rpc.error.message, requestId: rpc.requestId })
+          text = JSON.stringify({ code: code == null ? undefined : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs })
         }
         if ([-32600, -32601, -32602, 401, 403, 'unauthenticated', 'unauthorized', 'forbidden'].includes(code)) {
           throw apiError(read ? 'GET' : method, response, text)
