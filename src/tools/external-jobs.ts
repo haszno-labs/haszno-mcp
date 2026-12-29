@@ -42,9 +42,11 @@ function fail(e: unknown, context: string, opts: { write?: boolean } = {}): { co
   return { content: [{ type: 'text' as const, text }], isError: true }
 }
 
-/** A server from before these two routes takes „best” for a job id, and has nothing at /chance. */
-function notServedYet(e: unknown): boolean {
-  return e instanceof HasznoApiError && (e.status === 404 ? !/^(?:Állás nem található|Job not found)/.test(e.message) : e.status === 400 && /^(?:Érvénytelen állás|Invalid job posting)\.?$/.test(e.message))
+/** A server from before these two routes takes „best” for a job id (400), and has nothing at /chance (404 not_found). */
+function notServedYet(e: unknown, route: 'best' | 'chance'): boolean {
+  if (!(e instanceof HasznoApiError)) return false
+  if (route === 'best') return e.status === 400 && /^(?:Érvénytelen állás|Invalid job posting)\.?$/.test(e.message)
+  return e.status === 404 && (e.code === 'not_found' || !e.code) && !/^(?:Állás nem található|Job not found)/.test(e.message)
 }
 const NOT_YET = 'a Haszno szervere ezt a hívást még nem ismeri (nem az állás hiányzik). Használd a haszno_jobs_search és a haszno_job_get eszközt.'
 
@@ -152,7 +154,7 @@ export function registerExternalJobTools(server: McpServer, opts: HttpOptions): 
         const suffix = qs.toString() ? `?${qs}` : ''
         return json(await get(`/api/v1/shop/agent/jobs/best${suffix}`, opts))
       } catch (e) {
-        return fail(notServedYet(e) ? NOT_YET : e, 'jobs_best')
+        return fail(notServedYet(e, 'best') ? NOT_YET : e, 'jobs_best')
       }
     },
   )
@@ -172,7 +174,7 @@ export function registerExternalJobTools(server: McpServer, opts: HttpOptions): 
       try {
         return json(await get(`/api/v1/shop/agent/jobs/${args.id}/chance`, opts))
       } catch (e) {
-        return fail(notServedYet(e) ? NOT_YET : e, 'job_chance')
+        return fail(notServedYet(e, 'chance') ? NOT_YET : e, 'job_chance')
       }
     },
   )

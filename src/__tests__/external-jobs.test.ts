@@ -81,6 +81,8 @@ describe('external job tools', () => {
     const gone = await said('haszno_job_chance', 404, { error: 'Állás nem található.' })
     expect(gone).toContain('Állás nem található')
     expect(gone).not.toContain('még nem ismeri')
+    expect(await said('haszno_job_chance', 400, { error: 'Érvénytelen állás.' })).not.toContain('még nem ismeri')
+    expect(await said('haszno_job_chance', 404, { error: 'x', code: 'no_profile' })).not.toContain('még nem ismeri')
     expect(await said('haszno_jobs_best', 409, { error: 'x', code: 'no_cv' })).toContain('haszno.com/oneletrajzom')
   })
 
