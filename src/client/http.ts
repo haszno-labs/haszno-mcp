@@ -331,6 +331,10 @@ export async function request<T>(
         const refused = ['-32600', '-32601', '-32602', '401', '403', 'unauthenticated', 'unauthorized', 'forbidden',
           'token_area_forbidden', 'token_store_forbidden', 'write_scope_required', 'key_not_accepted_here',
           'token_daily_cap']
+        if (!read && rpc?.jsonrpc === '2.0' &&
+          (![-32600, -32601, -32602].includes(rpc.error?.code) || typeof rpc.error?.message !== 'string')) {
+          throw lostWriteError('Uncertain RPC response')
+        }
         if (hostedWrite429) {
           // Only a known pre-dispatch rejection is evidence that a write did not run.
           const refusal = rpc.jsonrpc
