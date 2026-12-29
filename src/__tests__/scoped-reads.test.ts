@@ -23,6 +23,8 @@ it.each(['application/json', 'text/event-stream'])('never treats ambiguous %s wr
     { status: 429, body: '{broken' },
     { status: 429, body: JSON.stringify({ error: refusal.error }) },
     { status: 429, body: JSON.stringify({ ...refusal, error: { code: -32603, message: 'internal' } }) },
+    { status: 429, body: JSON.stringify({ ...refusal, error: { code: 429, message: 'unknown' } }) },
+    { status: 200, body: JSON.stringify({ ...refusal, method: 'ping' }) },
     { status: 429, body: JSON.stringify({ code: 'other', error: 'unknown' }) },
     { status: 200, body: JSON.stringify({ ...refusal, error: { code: -32602 } }) },
     ...[-32600, -32601, -32602].map(code => ({

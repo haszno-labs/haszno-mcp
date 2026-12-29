@@ -219,10 +219,15 @@ async function rpcEvent(response: Response, id: number): Promise<string> {
         if (data) {
           let rpc
           try { rpc = JSON.parse(data) } catch { throw new InvalidResponse('Malformed MCP event') }
+          if (rpc && typeof rpc === 'object' && 'method' in rpc) {
+            if (rpc.jsonrpc !== '2.0' || typeof rpc.method !== 'string' || !rpc.method ||
+                'result' in rpc || 'error' in rpc) throw new InvalidResponse('Malformed MCP notification')
+            continue
+          }
           if (!response.ok && rpc && !('jsonrpc' in Object(rpc)) && !('id' in Object(rpc)) &&
             (rpc.code !== undefined || typeof rpc.error === 'string')) return data
-          if (rpc?.jsonrpc === '2.0' && !rpc.method && (rpc.id === id || (rpc.id === null && rpc.error))) return data
-          if (!rpc?.method) throw new InvalidResponse('Uncorrelated MCP event')
+          if (rpc?.jsonrpc === '2.0' && (rpc.id === id || (rpc.id === null && rpc.error))) return data
+          throw new InvalidResponse('Uncorrelated MCP event')
         }
       }
       pending = pending.slice(start)
@@ -309,7 +314,7 @@ export async function request<T>(
     if (!response.ok && (failure || text.trim() || ![502, 503, 504].includes(response.status))) {
       canRecover = false
       // Never downgrade an uncertain 5xx write to a definite refusal based on an error body.
-      if ((read || response.status === 429) && path === '/api/mcp' && text.trimStart().startsWith('{')) {
+      if (path === '/api/mcp' && text.trimStart().startsWith('{')) {
         let rpc
         try { rpc = JSON.parse(text) } catch {
           if (hostedWrite429) throw lostWriteError('Malformed RPC response')
@@ -322,10 +327,10 @@ export async function request<T>(
         const refused = ['-32600', '-32601', '-32602', '401', '403', 'unauthenticated', 'unauthorized', 'forbidden',
           'token_area_forbidden', 'token_store_forbidden', 'write_scope_required', 'key_not_accepted_here',
           'token_daily_cap']
-        if (!read) {
+        if (hostedWrite429) {
           // Only a known pre-dispatch rejection is evidence that a write did not run.
           const refusal = rpc.jsonrpc
-            ? rpc.id === rpcId && [-32600, -32601, -32602, 429].includes(rpc.error?.code) && typeof rpc.error.message === 'string'
+            ? rpc.id === rpcId && [-32600, -32601, -32602].includes(rpc.error?.code) && typeof rpc.error.message === 'string'
             : typeof rpc.error === 'string' && (refused.includes(rpc.code) || rpc.code === 'rate_limited')
           if (!refusal || 'result' in rpc || 'method' in rpc) throw lostWriteError('Uncertain RPC response')
         }
@@ -334,6 +339,8 @@ export async function request<T>(
         if (rpc?.error && typeof rpc.error === 'object') {
           text = JSON.stringify({ code: code == null ? undefined : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs })
         }
+        if (!read && response.status >= 500) throw apiError(method, response, text)
+        if (response.status === 401 || response.status === 403) throw apiError(read ? 'GET' : method, response, text)
         if (denial !== undefined) {
           const status = denial === 'token_daily_cap' ? 429
             : String(denial).startsWith('-326') ? 400
