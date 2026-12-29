@@ -209,6 +209,8 @@ var NetworkFailure = class extends Error {
 };
 var EmptyGatewayFailure = class extends HasznoApiError {
 };
+var InvalidResponse = class extends Error {
+};
 function isShopToken(key) {
   return !!key?.startsWith(SHOP_TOKEN_PREFIX);
 }
@@ -236,7 +238,7 @@ async function readCapped(response, maxBytes = MAX_BINARY_BYTES) {
   let size = 0;
   for await (const chunk of response.body ?? []) {
     size += chunk.byteLength;
-    if (size > maxBytes) throw new Error(`The answer is larger than ${maxBytes} bytes`);
+    if (size > maxBytes) throw new InvalidResponse(`The answer is larger than ${maxBytes} bytes`);
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -302,8 +304,8 @@ async function rpcEvent(response, id) {
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) throw new Error("MCP stream ended before its response");
-      if ((bytes += value.byteLength) > MAX_BINARY_BYTES) throw new Error("MCP stream exceeded the size limit");
+      if (done) throw new InvalidResponse("MCP stream ended before its response");
+      if ((bytes += value.byteLength) > MAX_BINARY_BYTES) throw new InvalidResponse("MCP stream exceeded the size limit");
       const boundary = /(?:\r\n|\n|\r(?!\n)){2}/g;
       boundary.lastIndex = Math.max(0, pending.length - 3);
       pending += decoder.decode(value, { stream: true });
@@ -363,12 +365,15 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
         signal: controller.signal
       }, opts.fetch);
       if (rpcId !== void 0) {
-        text2 = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "text/event-stream" ? await rpcEvent(response, rpcId) : (await readCapped(response)).toString("utf8");
+        text2 = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "text/event-stream" ? await rpcEvent(response, rpcId) : new TextDecoder().decode(await readCapped(response));
       } else text2 = await response.text();
     } catch (err) {
       failure = err;
     } finally {
       clearTimeout(timer);
+    }
+    if (failure instanceof InvalidResponse && response?.status !== 401 && response?.status !== 403) {
+      throw read ? failure : lostWriteError(failure);
     }
     if (!response || failure !== void 0 && response.ok) {
       if (!read) throw lostWriteError(failure);
@@ -383,11 +388,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
           rpc = JSON.parse(text2);
         } catch {
         }
-        const code = rpc?.error?.code ?? rpc?.code;
-        if (rpc?.error && typeof rpc.error === "object") {
-          text2 = JSON.stringify({ code: code == null ? void 0 : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs });
-        }
-        if ([
+        const refused = [
           "-32600",
           "-32601",
           "-32602",
@@ -401,9 +402,13 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
           "write_scope_required",
           "key_not_accepted_here",
           "token_daily_cap"
-        ].includes(String(code))) {
-          throw apiError(read ? "GET" : method, response, text2);
+        ];
+        const denial = [rpc?.code, rpc?.error?.code].find((code2) => refused.includes(String(code2)));
+        const code = denial ?? rpc?.error?.code ?? rpc?.code;
+        if (rpc?.error && typeof rpc.error === "object") {
+          text2 = JSON.stringify({ code: code == null ? void 0 : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs });
         }
+        if (denial !== void 0) throw apiError(read ? "GET" : method, response, text2);
       }
     }
     if ((response.status === 429 || read && response.status >= 500) && attempt < maxRetries - 1) {
