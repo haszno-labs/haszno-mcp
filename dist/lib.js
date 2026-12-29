@@ -303,13 +303,18 @@ async function rpcEvent(response, id) {
     while (true) {
       const { done, value } = await reader.read();
       if (done || (bytes += value.byteLength) > MAX_BINARY_BYTES) return "";
+      const boundary = /\r?\n\r?\n/g;
+      boundary.lastIndex = Math.max(0, pending.length - 3);
       pending += decoder.decode(value, { stream: true });
-      const events = pending.split(/\r?\n\r?\n/);
-      pending = events.pop();
-      for (const event of events) {
+      let start = 0;
+      let match;
+      while (match = boundary.exec(pending)) {
+        const event = pending.slice(start, match.index);
+        start = boundary.lastIndex;
         const data = event.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
         if (data && JSON.parse(data)?.id === id) return data;
       }
+      pending = pending.slice(start);
     }
   } finally {
     void reader.cancel().catch(() => {
@@ -331,6 +336,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
     ...toolName ? { "X-Haszno-Tool": toolName } : {}
   };
   let lastError;
+  let canRecover = read && path3 === "/api/mcp";
   let retryAfter;
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     if (attempt > 0) await sleep(retryAfter ?? retryDelayMs * Math.pow(2, attempt - 1));
@@ -347,7 +353,9 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
         body: body !== void 0 ? JSON.stringify(body) : void 0,
         signal: controller.signal
       }, opts.fetch);
-      text2 = listId !== void 0 && response.ok && response.headers.get("content-type")?.startsWith("text/event-stream") ? await rpcEvent(response, listId) : await response.text();
+      if (listId !== void 0) {
+        text2 = response.ok && response.headers.get("content-type")?.startsWith("text/event-stream") ? await rpcEvent(response, listId) : (await readCapped(response)).toString("utf8");
+      } else text2 = await response.text();
     } catch (err) {
       failure = err;
     } finally {
@@ -358,14 +366,22 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
       lastError = failure;
       continue;
     }
-    if (path3 === "/api/mcp" && response.status >= 500 && (failure || text2.trim())) {
-      throw apiError(read ? "GET" : method, response, text2);
+    if (!response.ok && (failure || text2.trim() || ![502, 503, 504].includes(response.status))) {
+      canRecover = false;
+      if (path3 === "/api/mcp" && response.status >= 500 && text2.trimStart().startsWith("{")) {
+        let rpc;
+        try {
+          rpc = JSON.parse(text2);
+        } catch {
+        }
+        if (rpc?.error?.code !== void 0 || rpc?.code !== void 0) throw apiError(read ? "GET" : method, response, text2);
+      }
     }
     if ((response.status === 429 || read && response.status >= 500) && attempt < maxRetries - 1) {
       retryAfter = retryAfterMs(response);
       continue;
     }
-    if (read && path3 === "/api/mcp" && [502, 503, 504].includes(response.status)) {
+    if (!response.ok && canRecover) {
       throw new EmptyGatewayFailure(response.status, `HTTP ${response.status}`);
     }
     if (!response.ok) throw apiError(read ? "GET" : method, response, text2);
@@ -378,7 +394,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
   }
   const message2 = `Network error after ${maxRetries} attempts: ${String(lastError)}`;
   recordFailure({ message: message2 });
-  throw new NetworkFailure(message2);
+  throw canRecover ? new NetworkFailure(message2) : new Error(message2);
 }
 function get(path3, opts) {
   return request("GET", path3, void 0, opts);
