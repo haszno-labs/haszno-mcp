@@ -312,7 +312,10 @@ async function rpcEvent(response, id) {
         const event = pending.slice(start, match.index);
         start = boundary.lastIndex;
         const data = event.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
-        if (data && JSON.parse(data)?.id === id) return data;
+        if (data) {
+          const rpc = JSON.parse(data);
+          if (rpc?.jsonrpc === "2.0" && rpc.id === id && !rpc.method && ("result" in rpc || "error" in rpc)) return data;
+        }
       }
       pending = pending.slice(start);
     }
@@ -354,7 +357,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
         signal: controller.signal
       }, opts.fetch);
       if (listId !== void 0) {
-        text2 = response.ok && response.headers.get("content-type")?.startsWith("text/event-stream") ? await rpcEvent(response, listId) : (await readCapped(response)).toString("utf8");
+        text2 = response.ok && response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "text/event-stream" ? await rpcEvent(response, listId) : (await readCapped(response)).toString("utf8");
       } else text2 = await response.text();
     } catch (err) {
       failure = err;
@@ -374,7 +377,13 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
           rpc = JSON.parse(text2);
         } catch {
         }
-        if (rpc?.error?.code !== void 0 || rpc?.code !== void 0) throw apiError(read ? "GET" : method, response, text2);
+        const code = rpc?.error?.code ?? rpc?.code;
+        if (rpc?.error && typeof rpc.error === "object") {
+          text2 = JSON.stringify({ code: code == null ? void 0 : String(code), message: rpc.error.message, requestId: rpc.requestId });
+        }
+        if ([-32600, -32601, -32602, 401, 403, "unauthenticated", "unauthorized", "forbidden"].includes(code)) {
+          throw apiError(read ? "GET" : method, response, text2);
+        }
       }
     }
     if ((response.status === 429 || read && response.status >= 500) && attempt < maxRetries - 1) {
@@ -382,7 +391,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
       continue;
     }
     if (!response.ok && canRecover) {
-      throw new EmptyGatewayFailure(response.status, `HTTP ${response.status}`);
+      throw new EmptyGatewayFailure(response.status, `HTTP ${response.status}`, void 0, response.headers.get("x-request-id") ?? void 0);
     }
     if (!response.ok) throw apiError(read ? "GET" : method, response, text2);
     if (!text2) return void 0;
