@@ -228,7 +228,9 @@ shop token. `HASZNO_TOOLS=core` cuts it to just over 20 tools and about 6,000 to
 
 `HASZNO_READ_ONLY=1` hides the write tools of **this MCP server** so an agent never sees them. It is not a
 permission: an agent with another HTTP client can still call write endpoints. For real protection, use a read-only
-API token (tokenScope `read` or `mcp:read`). The `haszno_market_*` tools stay, and their calls use Data API credits. Both `HASZNO_TOOLS` and `HASZNO_READ_ONLY` apply when both are set.
+API token (tokenScope `read` or `mcp:read`). Read-only mode hides market tools that spend Data API credits. Both `HASZNO_TOOLS` and `HASZNO_READ_ONLY` apply when both are set.
+
+Booking name matches only preview changes. An existing service or resource needs its ID and `confirm:true` to request owner approval. Check `haszno_api_call_status` before reporting success.
 
 ---
 
