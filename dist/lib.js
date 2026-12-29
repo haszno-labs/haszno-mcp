@@ -122,7 +122,7 @@ var HasznoApiError = class extends Error {
 // package.json
 var package_default = {
   name: "@haszno/mcp",
-  version: "0.17.0",
+  version: "0.18.0",
   mcpName: "io.github.haszno-labs/haszno",
   description: "MCP server for Haszno: SEO data (keywords, backlinks, competitors, site audits), market prices, and your webshop's products, pricing and orders",
   keywords: [
@@ -205,6 +205,12 @@ var USER_AGENT = `haszno-mcp/${VERSION}`;
 
 // src/client/http.ts
 var SHOP_TOKEN_PREFIX = "haszno_";
+var NetworkFailure = class extends Error {
+};
+var EmptyGatewayFailure = class extends HasznoApiError {
+};
+var InvalidResponse = class extends Error {
+};
 function isShopToken(key) {
   return !!key?.startsWith(SHOP_TOKEN_PREFIX);
 }
@@ -232,7 +238,7 @@ async function readCapped(response, maxBytes = MAX_BINARY_BYTES) {
   let size = 0;
   for await (const chunk of response.body ?? []) {
     size += chunk.byteLength;
-    if (size > maxBytes) throw new Error(`The answer is larger than ${maxBytes} bytes`);
+    if (size > maxBytes) throw new InvalidResponse(`The answer is larger than ${maxBytes} bytes`);
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -290,7 +296,44 @@ function retryAfterMs(response) {
   const ms = /^\d+$/.test(value) ? Number(value) * 1e3 : Math.max(0, Date.parse(value) - Date.now());
   return ms <= MAX_RETRY_AFTER_MS ? ms : void 0;
 }
-async function request(method, path3, body, opts, { read = isRead(method), accept = "application/json" } = {}) {
+async function rpcEvent(response, id) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  let bytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done && !response.ok && !bytes) return "";
+      if (done) throw new InvalidResponse("MCP stream ended before its response");
+      if ((bytes += value.byteLength) > MAX_BINARY_BYTES) throw new InvalidResponse("MCP stream exceeded the size limit");
+      const boundary = /(?:\r\n|\n|\r(?!\n)){2}/g;
+      boundary.lastIndex = Math.max(0, pending.length - 3);
+      pending += decoder.decode(value, { stream: true });
+      let start = 0;
+      let match;
+      while (match = boundary.exec(pending)) {
+        const event = pending.slice(start, match.index);
+        start = boundary.lastIndex;
+        const data = event.split(/\r\n|\r|\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
+        if (data) {
+          let rpc;
+          try {
+            rpc = JSON.parse(data);
+          } catch {
+            continue;
+          }
+          if (rpc?.jsonrpc === "2.0" && rpc.id === id && !rpc.method && ("result" in rpc || "error" in rpc)) return data;
+        }
+      }
+      pending = pending.slice(start);
+    }
+  } finally {
+    void reader.cancel().catch(() => {
+    });
+  }
+}
+async function request(method, path3, body, opts, { read = isRead(method), accept = "application/json", rpcId } = {}) {
   const url = `${resolveBaseUrl(opts)}${path3}`;
   assertSafeUrl(url, opts.fetch);
   const maxRetries = opts.maxRetries ?? 3;
@@ -305,6 +348,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
     ...toolName ? { "X-Haszno-Tool": toolName } : {}
   };
   let lastError;
+  let canRecover = read && path3 === "/api/mcp";
   let retryAfter;
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     if (attempt > 0) await sleep(retryAfter ?? retryDelayMs * Math.pow(2, attempt - 1));
@@ -321,20 +365,59 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
         body: body !== void 0 ? JSON.stringify(body) : void 0,
         signal: controller.signal
       }, opts.fetch);
-      text2 = await response.text();
+      if (rpcId !== void 0) {
+        text2 = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "text/event-stream" ? await rpcEvent(response, rpcId) : new TextDecoder().decode(await readCapped(response));
+      } else text2 = await response.text();
     } catch (err) {
       failure = err;
     } finally {
       clearTimeout(timer);
+    }
+    if (failure instanceof InvalidResponse && response?.ok) {
+      throw read ? failure : lostWriteError(failure);
     }
     if (!response || failure !== void 0 && response.ok) {
       if (!read) throw lostWriteError(failure);
       lastError = failure;
       continue;
     }
+    if (!response.ok && (failure || text2.trim() || ![502, 503, 504].includes(response.status))) {
+      canRecover = false;
+      if (path3 === "/api/mcp" && response.status >= 500 && text2.trimStart().startsWith("{")) {
+        let rpc;
+        try {
+          rpc = JSON.parse(text2);
+        } catch {
+        }
+        const refused = [
+          "-32600",
+          "-32601",
+          "-32602",
+          "401",
+          "403",
+          "unauthenticated",
+          "unauthorized",
+          "forbidden",
+          "token_area_forbidden",
+          "token_store_forbidden",
+          "write_scope_required",
+          "key_not_accepted_here",
+          "token_daily_cap"
+        ];
+        const denial = [rpc?.code, rpc?.error?.code].find((code2) => refused.includes(String(code2)));
+        const code = denial ?? rpc?.error?.code ?? rpc?.code;
+        if (rpc?.error && typeof rpc.error === "object") {
+          text2 = JSON.stringify({ code: code == null ? void 0 : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs });
+        }
+        if (denial !== void 0) throw apiError(read ? "GET" : method, response, text2);
+      }
+    }
     if ((response.status === 429 || read && response.status >= 500) && attempt < maxRetries - 1) {
       retryAfter = retryAfterMs(response);
       continue;
+    }
+    if (!response.ok && canRecover) {
+      throw new EmptyGatewayFailure(response.status, `HTTP ${response.status}`, void 0, response.headers.get("x-request-id") ?? void 0);
     }
     if (!response.ok) throw apiError(read ? "GET" : method, response, text2);
     if (!text2) return void 0;
@@ -346,7 +429,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
   }
   const message2 = `Network error after ${maxRetries} attempts: ${String(lastError)}`;
   recordFailure({ message: message2 });
-  throw new Error(message2);
+  throw canRecover ? new NetworkFailure(message2) : new Error(message2);
 }
 function get(path3, opts) {
   return request("GET", path3, void 0, opts);
@@ -3079,9 +3162,13 @@ async function callHostedTool(name, args, opts, { read }) {
     "/api/mcp",
     { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
     { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS },
-    { read, accept: "application/json, text/event-stream" }
+    { read, accept: "application/json, text/event-stream", rpcId: 1 }
   );
-  if (Array.isArray(answer?.result?.content)) return answer.result;
+  if (answer && (answer.id !== 1 || answer.jsonrpc !== "2.0")) {
+    const message3 = "Mismatched hosted MCP response";
+    throw read ? new Error(message3) : lostWriteError(message3);
+  }
+  if (!answer?.error && Array.isArray(answer?.result?.content)) return answer.result;
   const message2 = answer?.error?.message ?? "The hosted server gave no result.";
   throw read || REFUSED.includes(answer?.error?.code ?? 0) ? new Error(message2) : lostWriteError(message2);
 }
