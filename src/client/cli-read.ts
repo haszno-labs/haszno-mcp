@@ -1,23 +1,13 @@
 import { execFile } from 'node:child_process'
 import { readFile, realpath } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { dirname, isAbsolute, join } from 'node:path'
 import { EmptyGatewayFailure, isShopToken, NetworkFailure, resolveBaseUrl, type HttpOptions } from './http.js'
 import type { HostedResult } from './hosted.js'
 
 // Never search PATH or the caller's working directory for a program that will receive a token.
-export async function cliEntry(configured: string | undefined, moduleFile: string): Promise<string | undefined> {
-  // tsup bundles this module into @haszno/mcp/dist/index.js.
-  const mcp = dirname(dirname(moduleFile))
-  const scope = dirname(mcp)
-  const automatic = configured === undefined
-  if (configured === undefined) {
-    if (basename(scope) !== '@haszno' || basename(mcp) !== 'mcp') return
-    configured = join(scope, 'cli', 'dist', 'index.js')
-  }
-  if (!isAbsolute(configured)) return
+async function cliEntry(configured: string | undefined): Promise<string | undefined> {
+  if (!configured || !isAbsolute(configured)) return
   const entry = await realpath(configured)
-  if (automatic && entry !== configured) return
   const root = dirname(dirname(entry))
   if (entry !== join(root, 'dist', 'index.js')) return
   const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
@@ -25,7 +15,7 @@ export async function cliEntry(configured: string | undefined, moduleFile: strin
 }
 
 async function runCli(command: string[], token: string, url: string): Promise<string | undefined> {
-  const entry = await cliEntry(process.env.HASZNO_CLI_PATH, fileURLToPath(import.meta.url))
+  const entry = await cliEntry(process.env.HASZNO_CLI_PATH)
   if (!entry) return
   return new Promise(resolve => {
     const child = execFile(process.execPath, [entry, '--api-url', url, '--api-key', '-', '--json', ...command],

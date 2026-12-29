@@ -302,7 +302,7 @@ export async function request<T>(
     // Keep ordinary HTTP backoff separate from CLI eligibility across the entire attempt history.
     if (!response.ok && (failure || text.trim() || ![502, 503, 504].includes(response.status))) {
       canRecover = false
-      if (path === '/api/mcp' && (response.status >= 500 || response.status === 429) && text.trimStart().startsWith('{')) {
+      if (path === '/api/mcp' && text.trimStart().startsWith('{')) {
         let rpc
         try { rpc = JSON.parse(text) } catch { /* malformed gateway body: normal HTTP backoff */ }
         const refused = ['-32600', '-32601', '-32602', '401', '403', 'unauthenticated', 'unauthorized', 'forbidden',
@@ -313,7 +313,12 @@ export async function request<T>(
         if (rpc?.error && typeof rpc.error === 'object') {
           text = JSON.stringify({ code: code == null ? undefined : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs })
         }
-        if (denial !== undefined) throw apiError(read ? 'GET' : method, response, text)
+        if (denial !== undefined) {
+          const status = denial === 'token_daily_cap' ? 429
+            : String(denial).startsWith('-326') ? 400
+              : ['401', 'unauthorized', 'unauthenticated'].includes(String(denial)) ? 401 : 403
+          throw apiError(read ? 'GET' : method, new Response(null, { status, headers: response.headers }), text)
+        }
       }
     }
     if ((response.status === 429 || (read && response.status >= 500)) && attempt < maxRetries - 1) {

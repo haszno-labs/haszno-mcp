@@ -45,8 +45,8 @@ A listing is not authorization. A null `hostedTools` means verification was unav
 Discovery does not run tools or change the local tool set.
 
 After transport or empty gateway failures, local stdio can retry only `haszno_today`
-and `haszno_stores_overview` via the matching `@haszno/cli` 0.35.x installed alongside
-the MCP package, or set `HASZNO_CLI_PATH` to its trusted absolute executable path.
+and `haszno_stores_overview` via `@haszno/cli` 0.35.x. To enable automatic recovery,
+set `HASZNO_CLI_PATH` to the trusted CLI's absolute executable path. No PATH lookup.
 The CLI gets the same origin and shop token (stdin), not your saved profile.
 Both reads still need the hosted service. No CLI recovery for refusals, writes,
 generic API calls, paid operations or unknown tools.

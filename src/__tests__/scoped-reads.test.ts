@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { cliEntry, recoverRead } from '../client/cli-read.js'
+import { recoverRead } from '../client/cli-read.js'
 import { registerHostedTools } from '../tools/hosted.js'
 import { HasznoApiError } from '../client/error.js'
 import { NetworkFailure } from '../client/http.js'
@@ -54,7 +54,7 @@ it('intersects task matches with the paged hosted list and never executes a sugg
   }
 })
 
-it('recovers today through a compatible sibling CLI with a pinned origin and stdin token', async () => {
+it('recovers today through an explicitly trusted CLI with a pinned origin and stdin token', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'scoped-read-'))
   const root = join(dir, '@haszno', 'cli')
   const entry = join(root, 'dist', 'index.js')
@@ -72,8 +72,6 @@ it('recovers today through a compatible sibling CLI with a pinned origin and std
           process.env.HASZNO_ADMIN_TOKEN) process.exit(1)
       console.log(JSON.stringify({ calm: true, todos: [], notChecked: [] }))
     `)
-    const bundle = join(dir, '@haszno', 'mcp', 'dist', 'index.js')
-    expect(await cliEntry(undefined, bundle)).toBe(entry)
     vi.stubEnv('HASZNO_CLI_PATH', entry)
     vi.stubEnv('HASZNO_ADMIN_TOKEN', 'must-not-inherit')
     const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 503 }))

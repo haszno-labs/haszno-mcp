@@ -24,7 +24,7 @@ async function discover(payload: unknown, query: string, limit: number, opts: Ht
   }
   const blocked = new Set(map.matches.filter(m => m.access !== 'allowed').flatMap(m =>
     [m.mcp, 'haszno_' + m.id.toLowerCase().replace(/^haszno_/, '').replace(/[.\s-]+/g, '_')]))
-  const names = new Set([exact, ...matches.map(m => m.mcp)])
+  const names = new Set([...(map.hasMore ? [] : [exact]), ...matches.map(m => m.mcp)])
   const hosted = await listHostedTools(opts).catch(() => null)
   const hostedTools = hosted && [...names].flatMap(name => name && !blocked.has(name) && hosted.has(name)
     ? [{ name, readOnlyHint: hosted.get(name) }] : [])
