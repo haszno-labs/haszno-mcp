@@ -302,7 +302,8 @@ async function rpcEvent(response, id) {
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done || (bytes += value.byteLength) > MAX_BINARY_BYTES) return "";
+      if (done) throw new Error("MCP stream ended before its response");
+      if ((bytes += value.byteLength) > MAX_BINARY_BYTES) throw new Error("MCP stream exceeded the size limit");
       const boundary = /(?:\r\n|\n|\r(?!\n)){2}/g;
       boundary.lastIndex = Math.max(0, pending.length - 3);
       pending += decoder.decode(value, { stream: true });
@@ -317,7 +318,7 @@ async function rpcEvent(response, id) {
           try {
             rpc = JSON.parse(data);
           } catch {
-            return "";
+            continue;
           }
           if (rpc?.jsonrpc === "2.0" && rpc.id === id && !rpc.method && ("result" in rpc || "error" in rpc)) return data;
         }
@@ -362,8 +363,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
         signal: controller.signal
       }, opts.fetch);
       if (rpcId !== void 0) {
-        if (response.ok) canRecover = false;
-        text2 = response.ok && response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "text/event-stream" ? await rpcEvent(response, rpcId) : (await readCapped(response)).toString("utf8");
+        text2 = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "text/event-stream" ? await rpcEvent(response, rpcId) : (await readCapped(response)).toString("utf8");
       } else text2 = await response.text();
     } catch (err) {
       failure = err;
@@ -387,7 +387,21 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
         if (rpc?.error && typeof rpc.error === "object") {
           text2 = JSON.stringify({ code: code == null ? void 0 : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs });
         }
-        if ([-32600, -32601, -32602, 401, 403, "unauthenticated", "unauthorized", "forbidden"].includes(code)) {
+        if ([
+          "-32600",
+          "-32601",
+          "-32602",
+          "401",
+          "403",
+          "unauthenticated",
+          "unauthorized",
+          "forbidden",
+          "token_area_forbidden",
+          "token_store_forbidden",
+          "write_scope_required",
+          "key_not_accepted_here",
+          "token_daily_cap"
+        ].includes(String(code))) {
           throw apiError(read ? "GET" : method, response, text2);
         }
       }
@@ -3111,7 +3125,11 @@ async function callHostedTool(name, args, opts, { read }) {
     { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS },
     { read, accept: "application/json, text/event-stream", rpcId: 1 }
   );
-  if (Array.isArray(answer?.result?.content)) return answer.result;
+  if (answer && ("id" in Object(answer) || "jsonrpc" in Object(answer)) && (answer.id !== 1 || answer.jsonrpc !== "2.0")) {
+    const message3 = "Mismatched hosted MCP response";
+    throw read ? new Error(message3) : lostWriteError(message3);
+  }
+  if (!answer?.error && Array.isArray(answer?.result?.content)) return answer.result;
   const message2 = answer?.error?.message ?? "The hosted server gave no result.";
   throw read || REFUSED.includes(answer?.error?.code ?? 0) ? new Error(message2) : lostWriteError(message2);
 }
