@@ -19,6 +19,8 @@ it.each(['application/json', 'text/event-stream'])('never treats ambiguous %s wr
   const refusal = { jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'refused' } }
   const cases = [
     { status: 400, body: JSON.stringify({ ...refusal, id: 2 }) },
+    { status: 400, body: JSON.stringify({ ...refusal, result: { content: [] } }) },
+    { status: 400, body: JSON.stringify({ ...refusal, method: 'ping' }) },
     { status: 200, body: JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [null] } }) },
     { status: 200, body: JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [], isError: 'no' } }) },
     { status: 429, body: JSON.stringify({ ...refusal, id: 2 }) },

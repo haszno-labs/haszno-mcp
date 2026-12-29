@@ -318,7 +318,10 @@ export async function request<T>(
       if (path === '/api/mcp' && text.trimStart().startsWith('{')) {
         let rpc
         try { rpc = JSON.parse(text) } catch {
-          if (hostedWrite429) throw lostWriteError('Malformed RPC response')
+          if (!read) throw lostWriteError('Malformed RPC response')
+        }
+        if (!read && rpc && typeof rpc === 'object' && ('result' in rpc || 'method' in rpc)) {
+          throw lostWriteError('Uncertain RPC response')
         }
         if (rpc && typeof rpc === 'object' && ('id' in rpc || 'jsonrpc' in rpc) &&
           (rpc.jsonrpc !== '2.0' || (rpc.id !== rpcId && !(rpc.id === null && rpc.error)))) {
@@ -333,7 +336,7 @@ export async function request<T>(
           const refusal = rpc.jsonrpc
             ? rpc.id === rpcId && [-32600, -32601, -32602].includes(rpc.error?.code) && typeof rpc.error.message === 'string'
             : typeof rpc.error === 'string' && (refused.includes(rpc.code) || rpc.code === 'rate_limited')
-          if (!refusal || 'result' in rpc || 'method' in rpc) throw lostWriteError('Uncertain RPC response')
+          if (!refusal) throw lostWriteError('Uncertain RPC response')
         }
         const denial = [rpc?.code, rpc?.error?.data?.code, rpc?.error?.code].find(code => refused.includes(String(code)))
         const code = denial ?? rpc?.error?.code ?? rpc?.code
