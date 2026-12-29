@@ -14,15 +14,19 @@ const compactMap = z.object({
 
 async function discover(payload: unknown, query: string, limit: number, opts: HttpOptions) {
   const map = compactMap.parse(payload)
-  const hosted = isShopToken(opts.apiKey) ? await listHostedTools(opts) : undefined
   const matches = map.matches.slice(0, limit).map(({ id, risk, access, mcp, cli }) => ({
     id, risk, access, ...(access === 'allowed' && { mcp, cli }),
   }))
   // Match exact names too, including new hosted operations not yet in the capability map.
   const exact = 'haszno_' + query.toLowerCase().replace(/^haszno_/, '').replace(/\s+/g, '_')
-  const names = new Set(matches.map(m => m.mcp))
-  if (!map.matches.some(m => m.mcp === exact && m.access !== 'allowed')) names.add(exact)
-  const hostedTools = hosted && [...names].flatMap(name => name && hosted.has(name)
+  if (!isShopToken(opts.apiKey)) return { matches, hasMore: map.hasMore || map.matches.length > limit }
+  const blocked = new Set(map.matches.filter(m => m.access !== 'allowed').map(m => m.mcp))
+  const names = new Set([exact, ...matches.map(m => m.mcp)])
+  const hosted = await listHostedTools(opts).catch(error => {
+    if (error instanceof HasznoApiError && [401, 403].includes(error.status)) throw error
+    return null
+  })
+  const hostedTools = hosted && [...names].flatMap(name => name && !blocked.has(name) && hosted.has(name)
     ? [{ name, readOnlyHint: hosted.get(name) }] : []).slice(0, limit)
   return { matches, hasMore: map.hasMore || map.matches.length > limit, hostedTools }
 }

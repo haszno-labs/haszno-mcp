@@ -2,7 +2,11 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { expect, it, vi } from 'vitest'
-import { recoverRead } from '../client/cli-read.js'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { cliEntry, recoverRead } from '../client/cli-read.js'
+import { registerHostedTools } from '../tools/hosted.js'
 import { HasznoApiError } from '../client/error.js'
 import { NetworkFailure } from '../client/http.js'
 import { registerCapabilityTools } from '../tools/capabilities.js'
@@ -33,9 +37,55 @@ it('intersects task matches with the paged hosted list and never executes a sugg
     expect(fetch.mock.calls.slice(1).map(([, init]) => JSON.parse(String(init?.body)))).toMatchObject([
       { method: 'tools/list', params: {} }, { method: 'tools/list', params: { cursor: 'page2' } },
     ])
+    const lookup = () => client.callTool({ name: 'haszno_capabilities', arguments: { query: 'context', compact: true, limit: 1 } })
+    const map = { matches: [{ id: 'report', access: 'allowed', mcp: 'haszno_today' }] }
+    fetch.mockResolvedValueOnce(Response.json(map)).mockResolvedValueOnce(Response.json({ result: {
+      tools: [{ name: 'haszno_today' }, { name: 'haszno_context' }],
+    } }))
+    expect(JSON.stringify((await lookup()).content)).toContain('haszno_context')
+    fetch.mockResolvedValueOnce(Response.json(map))
+    for (let i = 0; i < 2; i++) fetch.mockResolvedValueOnce(Response.json({ result: { tools: [], nextCursor: 'loop' } }))
+    expect((await lookup()).content).toEqual([{ type: 'text', text: JSON.stringify({ ...map, hasMore: false, hostedTools: null }) }])
   } finally {
     await client.close()
     await server.close()
+  }
+})
+
+it('recovers today through a compatible sibling CLI with a pinned origin and stdin token', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'scoped-read-'))
+  const root = join(dir, '@haszno', 'cli')
+  const entry = join(root, 'dist', 'index.js')
+  const server = new McpServer({ name: 's', version: '1' })
+  const client = new Client({ name: 'c', version: '1' })
+  try {
+    await mkdir(join(root, 'dist'), { recursive: true })
+    await writeFile(join(root, 'package.json'), JSON.stringify({
+      name: '@haszno/cli', version: '0.35.0', bin: { haszno: 'dist/index.js' },
+    }))
+    await writeFile(entry, `
+      const expected = ['--api-url', 'https://shop.example', '--api-key', '-', '--json', 'today']
+      if (JSON.stringify(process.argv.slice(2)) !== JSON.stringify(expected) ||
+          require('node:fs').readFileSync(0, 'utf8').trim() !== 'haszno_test_fixture' ||
+          process.env.HASZNO_ADMIN_TOKEN) process.exit(1)
+      console.log(JSON.stringify({ calm: true, todos: [], notChecked: [] }))
+    `)
+    const bundle = join(dir, '@haszno', 'mcp', 'dist', 'index.js')
+    expect(await cliEntry(undefined, bundle)).toBe(entry)
+    vi.stubEnv('HASZNO_CLI_PATH', entry)
+    vi.stubEnv('HASZNO_ADMIN_TOKEN', 'must-not-inherit')
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 503 }))
+    registerHostedTools(server, { ...opts, fetch, maxRetries: 2, retryDelayMs: 0 })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    await Promise.all([client.connect(a), server.connect(b)])
+    const result = await client.callTool({ name: 'haszno_today', arguments: {} })
+    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify({ calm: true, todos: [], notChecked: [] }) }])
+    expect(fetch).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.unstubAllEnvs()
+    await client.close()
+    await server.close()
+    await rm(dir, { recursive: true, force: true })
   }
 })
 

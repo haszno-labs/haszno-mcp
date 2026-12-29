@@ -41,7 +41,8 @@ Everything Haszno does: [What Haszno can do](https://docs.haszno.com/en/capabili
 For a short task-specific answer, call `haszno_capabilities` with
 `{"query":"diagnose","compact":true,"limit":3}`. With a shop token, `hostedTools` checks
 the current hosted catalogue for mapped tools and the exact name (`haszno_diagnose` here).
-A listing is not authorization. Discovery does not run tools or change the local tool set.
+A listing is not authorization. A null `hostedTools` means verification was unavailable.
+Discovery does not run tools or change the local tool set.
 
 After transport or uncoded gateway failures, local stdio can retry only `haszno_today`
 and `haszno_stores_overview` via the matching `@haszno/cli` 0.35.x installed alongside
