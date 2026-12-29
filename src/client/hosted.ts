@@ -5,10 +5,11 @@
  * and applies the same rules on every route: the scope and areas of the key, the owner's approval, the size limit
  * and the hiding of customer contacts. So the general API tools run there instead of being rebuilt here.
  */
+import { CallToolResultSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { HasznoApiError } from './error.js'
 import { lostWriteError, request, type HttpOptions } from './http.js'
 
-export type HostedResult = { content: Array<{ type: 'text'; text: string }>; isError?: boolean }
+export type HostedResult = CallToolResult
 
 interface ToolPage {
   tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean } }>
@@ -71,9 +72,7 @@ export async function callHostedTool(
     throw lostWriteError('Ambiguous hosted MCP response')
   }
   const result = answer?.result
-  if (!answer?.error && Array.isArray(result?.content) &&
-      result.content.every(block => block?.type === 'text' && typeof block.text === 'string') &&
-      (result.isError === undefined || typeof result.isError === 'boolean')) return result
+  if (!answer?.error && Array.isArray(result?.content) && CallToolResultSchema.safeParse(result).success) return result
   const message = answer?.error?.message ?? 'The hosted server gave no result.'
   throw read || REFUSED.includes(answer?.error?.code ?? 0) ? new Error(message) : lostWriteError(message)
 }
@@ -83,7 +82,7 @@ export interface HostedRead<T> { data: T; truncated?: boolean; total?: number }
 /** Reads one GET route through haszno_api_read. */
 export async function readThroughHosted<T>(path: string, query: Record<string, string> | undefined, opts: HttpOptions): Promise<HostedRead<T>> {
   const result = await callHostedTool('haszno_api_read', { path, ...(query && { query }) }, opts, { read: true })
-  const text = result.content[0]?.text ?? ''
+  const text = result.content.find(block => block.type === 'text')?.text ?? ''
   let answer: HostedRead<T> & { ok?: boolean; status?: number; error?: string }
   try {
     answer = JSON.parse(text) as typeof answer

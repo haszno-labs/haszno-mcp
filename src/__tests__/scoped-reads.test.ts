@@ -15,6 +15,12 @@ import { registerCapabilityTools } from '../tools/capabilities.js'
 
 const opts = { apiKey: 'haszno_test_fixture', baseUrl: 'https://shop.example' }
 
+it('preserves valid mixed content returned by hosted writes', async () => {
+  const result = { content: [{ type: 'text', text: 'ok' }, { type: 'image', data: 'AA==', mimeType: 'image/png' }] }
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json({ jsonrpc: '2.0', id: 1, result }))
+  await expect(callHostedTool('haszno_api_call', {}, { ...opts, fetch }, { read: false })).resolves.toEqual(result)
+})
+
 it.each(['application/json', 'text/event-stream'])('never treats ambiguous %s writes as refusals', async type => {
   const refusal = { jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'refused' } }
   const cases = [
