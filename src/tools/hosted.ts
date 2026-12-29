@@ -8,6 +8,7 @@
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { callHostedTool } from '../client/hosted.js'
+import { recoverRead } from '../client/cli-read.js'
 import type { HttpOptions } from '../client/http.js'
 
 const query = z.record(z.string(), z.string()).optional()
@@ -115,6 +116,16 @@ export function registerHostedTools(server: McpServer, opts: HttpOptions): void 
       description: tool.description,
       inputSchema: tool.input,
       annotations: { readOnlyHint: !tool.write, destructiveHint: tool.write ?? false, openWorldHint: tool.openWorld ?? false },
-    }, (args: Record<string, unknown>) => callHostedTool(tool.name, args, opts, { read: !tool.write }))
+    }, async (args: Record<string, unknown>) => {
+      try {
+        return await callHostedTool(tool.name, args, opts, { read: !tool.write })
+      } catch (error) {
+        if (!tool.write && !tool.openWorld) {
+          const recovered = await recoverRead(error, tool.name, args, opts)
+          if (recovered) return recovered
+        }
+        throw error
+      }
+    })
   }
 }

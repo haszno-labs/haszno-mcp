@@ -27,6 +27,11 @@ import { USER_AGENT } from '../version.js'
 /** Prefix that server-issued shop API tokens always carry. */
 export const SHOP_TOKEN_PREFIX = 'haszno_'
 
+/** Transport failure, distinct from an HTTP refusal or a malformed RPC answer. */
+export class NetworkFailure extends Error {}
+export class EmptyGatewayFailure extends HasznoApiError {}
+class InvalidResponse extends Error {}
+
 /** Returns true when `key` is a server-issued shop API token. */
 export function isShopToken(key: string | undefined): key is string {
   return !!key?.startsWith(SHOP_TOKEN_PREFIX)
@@ -94,7 +99,7 @@ export async function readCapped(response: Response, maxBytes = MAX_BINARY_BYTES
   let size = 0
   for await (const chunk of response.body ?? []) {
     size += chunk.byteLength
-    if (size > maxBytes) throw new Error(`The answer is larger than ${maxBytes} bytes`)
+    if (size > maxBytes) throw new InvalidResponse(`The answer is larger than ${maxBytes} bytes`)
     chunks.push(chunk)
   }
   return Buffer.concat(chunks)
@@ -185,13 +190,62 @@ function retryAfterMs(response: Response): number | undefined {
   return ms <= MAX_RETRY_AFTER_MS ? ms : undefined
 }
 
+/** An MCP stream can remain open after its answer. Ignore notifications and other IDs. */
+async function rpcEvent(response: Response, id: number): Promise<string> {
+  if (!response.body) {
+    if (!response.ok) return ''
+    throw new InvalidResponse('Missing MCP stream')
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let pending = ''
+  let bytes = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done && !response.ok && !bytes) return ''
+      if (done) throw new InvalidResponse('MCP stream ended before its response')
+      if ((bytes += value.byteLength) > MAX_BINARY_BYTES) throw new InvalidResponse('MCP stream exceeded the size limit')
+      const boundary = /(?:\r\n|\n|\r(?!\n)){2}/g
+      boundary.lastIndex = Math.max(0, pending.length - 3)
+      pending += decoder.decode(value, { stream: true })
+      let start = 0
+      let match
+      while ((match = boundary.exec(pending))) {
+        const event = pending.slice(start, match.index)
+        start = boundary.lastIndex
+        const data = event.split(/\r\n|\r|\n/).filter(line => line.startsWith('data:'))
+          .map(line => line.slice(5).trimStart()).join('\n')
+        if (data) {
+          let rpc
+          try { rpc = JSON.parse(data) } catch { throw new InvalidResponse('Malformed MCP event') }
+          if (rpc && typeof rpc === 'object' && 'method' in rpc) {
+            if (rpc.jsonrpc !== '2.0' || typeof rpc.method !== 'string' || !rpc.method ||
+                'result' in rpc || 'error' in rpc) throw new InvalidResponse('Malformed MCP notification')
+            continue
+          }
+          if (!response.ok && rpc && !('jsonrpc' in Object(rpc)) && !('id' in Object(rpc)) &&
+            (rpc.code !== undefined || typeof rpc.error === 'string')) return data
+          if (rpc?.jsonrpc === '2.0' && (rpc.id === id || (rpc.id === null && rpc.error))) return data
+          if (rpc?.jsonrpc === '2.0' && (typeof rpc.id === 'string' || Number.isSafeInteger(rpc.id)) &&
+              ('result' in rpc) !== ('error' in rpc)) continue
+          throw new InvalidResponse('Uncorrelated MCP event')
+        }
+      }
+      pending = pending.slice(start)
+    }
+  } finally {
+    void reader.cancel().catch(() => {})
+  }
+}
+
 export async function request<T>(
   method: string,
   path: string,
   body: unknown,
   opts: HttpOptions,
   // read: a POST that changes nothing, so it is retried like a GET.
-  { read = isRead(method), accept = 'application/json' }: { read?: boolean; accept?: string } = {},
+  { read = isRead(method), accept = 'application/json', rpcId }: { read?: boolean; accept?: string; rpcId?: number } = {},
 ): Promise<T> {
   const url = `${resolveBaseUrl(opts)}${path}`
   // Before the attempts: a refused URL is not a lost write.
@@ -211,6 +265,7 @@ export async function request<T>(
   }
 
   let lastError: unknown
+  let canRecover = read && path === '/api/mcp'
   let retryAfter: number | undefined
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     if (attempt > 0) await sleep(retryAfter ?? retryDelayMs * Math.pow(2, attempt - 1))
@@ -229,13 +284,30 @@ export async function request<T>(
         body: body !== undefined ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       }, opts.fetch)
-      text = await response.text()
+      if (rpcId !== undefined) {
+        text = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'text/event-stream'
+          ? await rpcEvent(response, rpcId) : new TextDecoder().decode(await readCapped(response))
+      } else text = await response.text()
     } catch (err) {
-      failure = err
+      failure = err ?? new InvalidResponse('Missing response body')
     } finally {
       clearTimeout(timer)
     }
 
+    // No HTTP status alone establishes that this particular hosted write was refused.
+    if (!read && rpcId !== undefined && !response?.ok && !text.trimStart().startsWith('{')) {
+      throw lostWriteError('Uncertain RPC response')
+    }
+    if (!read && rpcId !== undefined && failure !== undefined) throw lostWriteError(failure)
+    if (failure !== undefined && response && rpcId !== undefined) {
+      // Once headers arrive, losing either JSON or SSE may hide a refusal.
+      // Never replay it as an outage or pass it to CLI recovery.
+      if (!response.ok) throw apiError(read ? 'GET' : method, response, text)
+      throw failure instanceof InvalidResponse ? failure : new InvalidResponse('Interrupted MCP response')
+    }
+    if (failure instanceof InvalidResponse && response?.ok) {
+      throw read ? failure : lostWriteError(failure)
+    }
     // No answer, or a successful one whose body was lost. A refusal keeps its status even without a body.
     if (!response || (failure !== undefined && response.ok)) {
       if (!read) throw lostWriteError(failure)
@@ -243,11 +315,71 @@ export async function request<T>(
       continue
     }
 
-    if ((response.status === 429 || (read && response.status >= 500)) && attempt < maxRetries - 1) {
+    // Keep ordinary HTTP backoff separate from CLI eligibility across the entire attempt history.
+    if (!response.ok && (failure || text.trim() || ![502, 503, 504].includes(response.status))) {
+      canRecover = false
+      // Never downgrade an uncertain 5xx write to a definite refusal based on an error body.
+      if (path === '/api/mcp' && text.trimStart().startsWith('{')) {
+        let rpc
+        try { rpc = JSON.parse(text) } catch {
+          if (!read) throw lostWriteError('Malformed RPC response')
+        }
+        if (!read && rpc && typeof rpc === 'object' && ('result' in rpc || 'method' in rpc)) {
+          throw lostWriteError('Uncertain RPC response')
+        }
+        if (rpc && typeof rpc === 'object' && ('id' in rpc || 'jsonrpc' in rpc) &&
+          (rpc.jsonrpc !== '2.0' || (rpc.id !== rpcId && !(read && rpc.id === null && rpc.error)))) {
+          if (!read) throw lostWriteError('Mismatched hosted MCP response')
+          throw apiError('GET', response, '')
+        }
+        const refused = ['-32600', '-32601', '-32602', '401', '403', 'unauthenticated', 'unauthorized', 'forbidden',
+          'token_area_forbidden', 'token_store_forbidden', 'write_scope_required', 'key_not_accepted_here',
+          'token_daily_cap']
+        if (!read && rpcId !== undefined) {
+          // A protocol error only proves refusal for this exact request. Plain
+          // gateway denials have string errors and no JSON-RPC envelope.
+          const rpcRefusal = rpc.jsonrpc === '2.0' && rpc.id === rpcId &&
+            [-32600, -32601, -32602].includes(rpc.error?.code) && typeof rpc.error.message === 'string'
+          const gatewayRefusal = !('jsonrpc' in rpc) && !('id' in rpc) && typeof rpc.error === 'string' &&
+            (response.status === 401 || response.status === 403 ||
+              (response.status === 429 && ['token_daily_cap', 'rate_limited'].includes(rpc.code)))
+          if (!rpcRefusal && !gatewayRefusal) throw lostWriteError('Uncertain RPC response')
+        }
+        const codes = [rpc?.code, rpc?.error?.data?.code, rpc?.error?.code]
+          .filter(code => typeof code === 'string' || typeof code === 'number')
+        const denial = codes.find(code => refused.includes(String(code)))
+        const code = denial ?? codes[0]
+        if (rpc?.error && typeof rpc.error === 'object') {
+          text = JSON.stringify({ code: code == null ? undefined : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs })
+        }
+        if (!read && response.status >= 500) throw apiError(method, response, text)
+        if (response.status === 401 || response.status === 403) throw apiError(read ? 'GET' : method, response, text)
+        if (denial !== undefined) {
+          const status = denial === 'token_daily_cap' ? 429
+            : String(denial).startsWith('-326') ? 400
+              : ['401', 'unauthorized', 'unauthenticated', 'key_not_accepted_here'].includes(String(denial)) ? 401 : 403
+          throw apiError(read ? 'GET' : method, new Response(null, { status, headers: response.headers }), text)
+        }
+        if (read && rpcId !== undefined && text.trim()) {
+          // Only a plain, recognized gateway backoff can be retried. Never repeat an RPC result.
+          const backoff = rpc && !('id' in rpc || 'jsonrpc' in rpc || 'result' in rpc || 'method' in rpc) &&
+            (rpc.error === undefined || typeof rpc.error === 'string') &&
+            ((response.status === 429 && rpc.code === 'rate_limited') ||
+              (response.status === 503 && rpc.code === 'service_unavailable'))
+          if (!backoff) throw apiError('GET', response, text)
+        }
+      } else if (read && rpcId !== undefined && text.trim()) {
+        throw apiError('GET', response, text)
+      }
+    }
+    if (((response.status === 429 && (read || path !== '/api/mcp')) || (read && response.status >= 500)) && attempt < maxRetries - 1) {
       retryAfter = retryAfterMs(response)
       continue
     }
 
+    if (!response.ok && canRecover) {
+      throw new EmptyGatewayFailure(response.status, `HTTP ${response.status}`, undefined, response.headers.get('x-request-id') ?? undefined)
+    }
     if (!response.ok) throw apiError(read ? 'GET' : method, response, text)
 
     // 204 or empty body
@@ -262,7 +394,7 @@ export async function request<T>(
 
   const message = `Network error after ${maxRetries} attempts: ${String(lastError)}`
   recordFailure({ message })
-  throw new Error(message)
+  throw canRecover ? new NetworkFailure(message) : new Error(message)
 }
 
 export function get<T>(path: string, opts: HttpOptions): Promise<T> {

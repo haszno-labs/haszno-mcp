@@ -122,7 +122,7 @@ var HasznoApiError = class extends Error {
 // package.json
 var package_default = {
   name: "@haszno/mcp",
-  version: "0.17.0",
+  version: "0.18.0",
   mcpName: "io.github.haszno-labs/haszno",
   description: "MCP server for Haszno: SEO data (keywords, backlinks, competitors, site audits), market prices, and your webshop's products, pricing and orders",
   keywords: [
@@ -205,6 +205,12 @@ var USER_AGENT = `haszno-mcp/${VERSION}`;
 
 // src/client/http.ts
 var SHOP_TOKEN_PREFIX = "haszno_";
+var NetworkFailure = class extends Error {
+};
+var EmptyGatewayFailure = class extends HasznoApiError {
+};
+var InvalidResponse = class extends Error {
+};
 function isShopToken(key) {
   return !!key?.startsWith(SHOP_TOKEN_PREFIX);
 }
@@ -232,7 +238,7 @@ async function readCapped(response, maxBytes = MAX_BINARY_BYTES) {
   let size = 0;
   for await (const chunk of response.body ?? []) {
     size += chunk.byteLength;
-    if (size > maxBytes) throw new Error(`The answer is larger than ${maxBytes} bytes`);
+    if (size > maxBytes) throw new InvalidResponse(`The answer is larger than ${maxBytes} bytes`);
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -290,7 +296,55 @@ function retryAfterMs(response) {
   const ms = /^\d+$/.test(value) ? Number(value) * 1e3 : Math.max(0, Date.parse(value) - Date.now());
   return ms <= MAX_RETRY_AFTER_MS ? ms : void 0;
 }
-async function request(method, path3, body, opts, { read = isRead(method), accept = "application/json" } = {}) {
+async function rpcEvent(response, id) {
+  if (!response.body) {
+    if (!response.ok) return "";
+    throw new InvalidResponse("Missing MCP stream");
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  let bytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done && !response.ok && !bytes) return "";
+      if (done) throw new InvalidResponse("MCP stream ended before its response");
+      if ((bytes += value.byteLength) > MAX_BINARY_BYTES) throw new InvalidResponse("MCP stream exceeded the size limit");
+      const boundary = /(?:\r\n|\n|\r(?!\n)){2}/g;
+      boundary.lastIndex = Math.max(0, pending.length - 3);
+      pending += decoder.decode(value, { stream: true });
+      let start = 0;
+      let match;
+      while (match = boundary.exec(pending)) {
+        const event = pending.slice(start, match.index);
+        start = boundary.lastIndex;
+        const data = event.split(/\r\n|\r|\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
+        if (data) {
+          let rpc;
+          try {
+            rpc = JSON.parse(data);
+          } catch {
+            throw new InvalidResponse("Malformed MCP event");
+          }
+          if (rpc && typeof rpc === "object" && "method" in rpc) {
+            if (rpc.jsonrpc !== "2.0" || typeof rpc.method !== "string" || !rpc.method || "result" in rpc || "error" in rpc) throw new InvalidResponse("Malformed MCP notification");
+            continue;
+          }
+          if (!response.ok && rpc && !("jsonrpc" in Object(rpc)) && !("id" in Object(rpc)) && (rpc.code !== void 0 || typeof rpc.error === "string")) return data;
+          if (rpc?.jsonrpc === "2.0" && (rpc.id === id || rpc.id === null && rpc.error)) return data;
+          if (rpc?.jsonrpc === "2.0" && (typeof rpc.id === "string" || Number.isSafeInteger(rpc.id)) && "result" in rpc !== "error" in rpc) continue;
+          throw new InvalidResponse("Uncorrelated MCP event");
+        }
+      }
+      pending = pending.slice(start);
+    }
+  } finally {
+    void reader.cancel().catch(() => {
+    });
+  }
+}
+async function request(method, path3, body, opts, { read = isRead(method), accept = "application/json", rpcId } = {}) {
   const url = `${resolveBaseUrl(opts)}${path3}`;
   assertSafeUrl(url, opts.fetch);
   const maxRetries = opts.maxRetries ?? 3;
@@ -305,6 +359,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
     ...toolName ? { "X-Haszno-Tool": toolName } : {}
   };
   let lastError;
+  let canRecover = read && path3 === "/api/mcp";
   let retryAfter;
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     if (attempt > 0) await sleep(retryAfter ?? retryDelayMs * Math.pow(2, attempt - 1));
@@ -321,20 +376,92 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
         body: body !== void 0 ? JSON.stringify(body) : void 0,
         signal: controller.signal
       }, opts.fetch);
-      text2 = await response.text();
+      if (rpcId !== void 0) {
+        text2 = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "text/event-stream" ? await rpcEvent(response, rpcId) : new TextDecoder().decode(await readCapped(response));
+      } else text2 = await response.text();
     } catch (err) {
-      failure = err;
+      failure = err ?? new InvalidResponse("Missing response body");
     } finally {
       clearTimeout(timer);
+    }
+    if (!read && rpcId !== void 0 && !response?.ok && !text2.trimStart().startsWith("{")) {
+      throw lostWriteError("Uncertain RPC response");
+    }
+    if (!read && rpcId !== void 0 && failure !== void 0) throw lostWriteError(failure);
+    if (failure !== void 0 && response && rpcId !== void 0) {
+      if (!response.ok) throw apiError(read ? "GET" : method, response, text2);
+      throw failure instanceof InvalidResponse ? failure : new InvalidResponse("Interrupted MCP response");
+    }
+    if (failure instanceof InvalidResponse && response?.ok) {
+      throw read ? failure : lostWriteError(failure);
     }
     if (!response || failure !== void 0 && response.ok) {
       if (!read) throw lostWriteError(failure);
       lastError = failure;
       continue;
     }
-    if ((response.status === 429 || read && response.status >= 500) && attempt < maxRetries - 1) {
+    if (!response.ok && (failure || text2.trim() || ![502, 503, 504].includes(response.status))) {
+      canRecover = false;
+      if (path3 === "/api/mcp" && text2.trimStart().startsWith("{")) {
+        let rpc;
+        try {
+          rpc = JSON.parse(text2);
+        } catch {
+          if (!read) throw lostWriteError("Malformed RPC response");
+        }
+        if (!read && rpc && typeof rpc === "object" && ("result" in rpc || "method" in rpc)) {
+          throw lostWriteError("Uncertain RPC response");
+        }
+        if (rpc && typeof rpc === "object" && ("id" in rpc || "jsonrpc" in rpc) && (rpc.jsonrpc !== "2.0" || rpc.id !== rpcId && !(read && rpc.id === null && rpc.error))) {
+          if (!read) throw lostWriteError("Mismatched hosted MCP response");
+          throw apiError("GET", response, "");
+        }
+        const refused = [
+          "-32600",
+          "-32601",
+          "-32602",
+          "401",
+          "403",
+          "unauthenticated",
+          "unauthorized",
+          "forbidden",
+          "token_area_forbidden",
+          "token_store_forbidden",
+          "write_scope_required",
+          "key_not_accepted_here",
+          "token_daily_cap"
+        ];
+        if (!read && rpcId !== void 0) {
+          const rpcRefusal = rpc.jsonrpc === "2.0" && rpc.id === rpcId && [-32600, -32601, -32602].includes(rpc.error?.code) && typeof rpc.error.message === "string";
+          const gatewayRefusal = !("jsonrpc" in rpc) && !("id" in rpc) && typeof rpc.error === "string" && (response.status === 401 || response.status === 403 || response.status === 429 && ["token_daily_cap", "rate_limited"].includes(rpc.code));
+          if (!rpcRefusal && !gatewayRefusal) throw lostWriteError("Uncertain RPC response");
+        }
+        const codes = [rpc?.code, rpc?.error?.data?.code, rpc?.error?.code].filter((code2) => typeof code2 === "string" || typeof code2 === "number");
+        const denial = codes.find((code2) => refused.includes(String(code2)));
+        const code = denial ?? codes[0];
+        if (rpc?.error && typeof rpc.error === "object") {
+          text2 = JSON.stringify({ code: code == null ? void 0 : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs });
+        }
+        if (!read && response.status >= 500) throw apiError(method, response, text2);
+        if (response.status === 401 || response.status === 403) throw apiError(read ? "GET" : method, response, text2);
+        if (denial !== void 0) {
+          const status = denial === "token_daily_cap" ? 429 : String(denial).startsWith("-326") ? 400 : ["401", "unauthorized", "unauthenticated", "key_not_accepted_here"].includes(String(denial)) ? 401 : 403;
+          throw apiError(read ? "GET" : method, new Response(null, { status, headers: response.headers }), text2);
+        }
+        if (read && rpcId !== void 0 && text2.trim()) {
+          const backoff = rpc && !("id" in rpc || "jsonrpc" in rpc || "result" in rpc || "method" in rpc) && (rpc.error === void 0 || typeof rpc.error === "string") && (response.status === 429 && rpc.code === "rate_limited" || response.status === 503 && rpc.code === "service_unavailable");
+          if (!backoff) throw apiError("GET", response, text2);
+        }
+      } else if (read && rpcId !== void 0 && text2.trim()) {
+        throw apiError("GET", response, text2);
+      }
+    }
+    if ((response.status === 429 && (read || path3 !== "/api/mcp") || read && response.status >= 500) && attempt < maxRetries - 1) {
       retryAfter = retryAfterMs(response);
       continue;
+    }
+    if (!response.ok && canRecover) {
+      throw new EmptyGatewayFailure(response.status, `HTTP ${response.status}`, void 0, response.headers.get("x-request-id") ?? void 0);
     }
     if (!response.ok) throw apiError(read ? "GET" : method, response, text2);
     if (!text2) return void 0;
@@ -346,7 +473,7 @@ async function request(method, path3, body, opts, { read = isRead(method), accep
   }
   const message2 = `Network error after ${maxRetries} attempts: ${String(lastError)}`;
   recordFailure({ message: message2 });
-  throw new Error(message2);
+  throw canRecover ? new NetworkFailure(message2) : new Error(message2);
 }
 function get(path3, opts) {
   return request("GET", path3, void 0, opts);
@@ -3071,6 +3198,7 @@ function registerRepoTools(server, client) {
 }
 
 // src/client/hosted.ts
+import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 var REFUSED = [-32600, -32601, -32602];
 var TIMEOUT_MS = 12e4;
 async function callHostedTool(name, args, opts, { read }) {
@@ -3079,15 +3207,24 @@ async function callHostedTool(name, args, opts, { read }) {
     "/api/mcp",
     { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
     { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS },
-    { read, accept: "application/json, text/event-stream" }
+    { read, accept: "application/json, text/event-stream", rpcId: 1 }
   );
-  if (Array.isArray(answer?.result?.content)) return answer.result;
+  if (answer && (answer.jsonrpc !== "2.0" || answer.id !== 1 && !(read && answer.id === null && answer.error))) {
+    const message3 = "Mismatched hosted MCP response";
+    throw read ? new Error(message3) : lostWriteError(message3);
+  }
+  if (answer && ("method" in answer || "error" in answer && ("result" in answer || typeof answer.error?.message !== "string"))) {
+    if (read) throw new Error("Ambiguous hosted MCP response");
+    throw lostWriteError("Ambiguous hosted MCP response");
+  }
+  const result = answer?.result;
+  if (!answer?.error && Array.isArray(result?.content) && CallToolResultSchema.safeParse(result).success) return result;
   const message2 = answer?.error?.message ?? "The hosted server gave no result.";
   throw read || REFUSED.includes(answer?.error?.code ?? 0) ? new Error(message2) : lostWriteError(message2);
 }
 async function readThroughHosted(path3, query, opts) {
   const result = await callHostedTool("haszno_api_read", { path: path3, ...query && { query } }, opts, { read: true });
-  const text2 = result.content[0]?.text ?? "";
+  const text2 = result.content.find((block) => block.type === "text")?.text ?? "";
   let answer;
   try {
     answer = JSON.parse(text2);

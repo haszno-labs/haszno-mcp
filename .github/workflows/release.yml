@@ -81,6 +81,89 @@ jobs:
           SHA512: ${{ needs.pack.outputs.sha512 }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
+  # The CLI checks the exact published archive against GitHub before an update.
+  # No checkout, npm credentials or third-party code in this job.
+  checksum:
+    needs: [pack, publish]
+    concurrency:
+      group: npm-checksum-${{ needs.pack.outputs.archive }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the npm archive checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ARCHIVE: ${{ needs.pack.outputs.archive }}
+          SHA512: ${{ needs.pack.outputs.sha512 }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA512" =~ ^[0-9a-f]{128}$ ]]
+          [[ "$ARCHIVE" =~ ^haszno-mcp-([0-9]+\.[0-9]+\.[0-9]+)\.tgz$ ]]
+          version="v${BASH_REMATCH[1]}"
+          printf '%s\n' "$SHA512" > npm-sha512.txt
+          tags=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$version" --jq ".[] | select(.ref==\"refs/tags/$version\") | .object.sha")
+          verify_tag() {
+            local sha
+            sha=$(gh api "repos/$GH_REPO/git/ref/tags/$version" --jq .object.sha)
+            if [[ "$sha" != "$GITHUB_SHA" ]]; then
+              sha=$(gh api "repos/$GH_REPO/git/tags/$sha" --jq '.object | select(.type == "commit") | .sha')
+            fi
+            [[ "$sha" == "$GITHUB_SHA" ]]
+          }
+          if [[ -n "$tags" ]]; then verify_tag; fi
+          # Only resume a draft created by this workflow for this exact archive.
+          notes="SHA-512 of the published npm archive. <!-- haszno-checksum:$GITHUB_SHA:$SHA512 -->"
+          if ! gh release view "$version" >/dev/null 2>&1; then
+            gh release create "$version" --draft --target "$GITHUB_SHA" --title "$version" --notes "$notes"
+          fi
+          release=$(gh release view "$version" --json databaseId,assets,isDraft,body,targetCommitish)
+          release_id=$(jq -r '.databaseId' <<< "$release")
+          [[ "$release_id" =~ ^[0-9]+$ ]]
+          draft=$(jq -r '.isDraft' <<< "$release")
+          if [[ "$draft" == true ]]; then
+            jq -e --arg notes "$notes" --arg sha "$GITHUB_SHA" '
+              .body == $notes and .targetCommitish == $sha and
+              all(.assets[]; .name == "npm-sha512.txt")' <<< "$release" >/dev/null
+          else
+            verify_tag
+          fi
+          asset=$(jq -c '.assets[] | select(.name == "npm-sha512.txt")' <<< "$release")
+          # GitHub can retain a zero-byte starter after an interrupted upload.
+          # Retire only that exact asset in our own verified draft, never an uploaded digest.
+          if [[ "$draft" == true && -n "$asset" ]] && jq -e '.state == "starter" and .size == 0' <<< "$asset" >/dev/null; then
+            id=$(jq -r '.apiUrl | split("/") | last' <<< "$asset")
+            [[ "$id" =~ ^[0-9]+$ ]]
+            path="repos/$GH_REPO/releases/assets/$id"
+            gh api "$path" | jq -e '.name == "npm-sha512.txt" and .state == "starter" and .size == 0' >/dev/null
+            gh api -X DELETE "$path" --silent
+            asset=''
+          fi
+          if [[ -z "$asset" ]]; then
+            gh release upload "$version" npm-sha512.txt
+          fi
+          gh release download "$version" -p npm-sha512.txt -D existing
+          cmp npm-sha512.txt existing/npm-sha512.txt
+          if [[ "$draft" == true ]]; then
+            if [[ -z "$tags" ]]; then
+              gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$version" -f sha="$GITHUB_SHA" --silent
+            fi
+            verify_tag
+            # Re-read by immutable release ID, not a mutable tag lookup. Verify
+            # the bytes on GitHub immediately before publishing that draft.
+            digest="sha256:$(sha256sum npm-sha512.txt | cut -d' ' -f1)"
+            route="repos/$GH_REPO/releases/$release_id"
+            gh api "$route" | jq -e --arg version "$version" --arg sha "$GITHUB_SHA" \
+                --arg notes "$notes" --arg digest "$digest" '
+              .draft == true and .tag_name == $version and .target_commitish == $sha and .body == $notes and
+              (.assets | length) == 1 and .assets[0].name == "npm-sha512.txt" and
+              .assets[0].state == "uploaded" and .assets[0].digest == $digest' >/dev/null
+            gh api -X PATCH "$route" -F draft=false --silent
+          fi
+          verify_tag
+
   # Lists the version in the official MCP Registry, where agents and MCP directories look for servers.
   registry:
     needs: publish

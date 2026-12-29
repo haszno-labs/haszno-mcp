@@ -4,6 +4,9 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
+// src/client/hosted.ts
+import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+
 // src/client/tool-context.ts
 import { AsyncLocalStorage } from "async_hooks";
 
@@ -124,7 +127,7 @@ var HasznoApiError = class extends Error {
 // package.json
 var package_default = {
   name: "@haszno/mcp",
-  version: "0.17.0",
+  version: "0.18.0",
   mcpName: "io.github.haszno-labs/haszno",
   description: "MCP server for Haszno: SEO data (keywords, backlinks, competitors, site audits), market prices, and your webshop's products, pricing and orders",
   keywords: [
@@ -207,6 +210,12 @@ var USER_AGENT = `haszno-mcp/${VERSION}`;
 
 // src/client/http.ts
 var SHOP_TOKEN_PREFIX = "haszno_";
+var NetworkFailure = class extends Error {
+};
+var EmptyGatewayFailure = class extends HasznoApiError {
+};
+var InvalidResponse = class extends Error {
+};
 function isShopToken(key) {
   return !!key?.startsWith(SHOP_TOKEN_PREFIX);
 }
@@ -234,7 +243,7 @@ async function readCapped(response, maxBytes = MAX_BINARY_BYTES) {
   let size = 0;
   for await (const chunk of response.body ?? []) {
     size += chunk.byteLength;
-    if (size > maxBytes) throw new Error(`The answer is larger than ${maxBytes} bytes`);
+    if (size > maxBytes) throw new InvalidResponse(`The answer is larger than ${maxBytes} bytes`);
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -292,7 +301,55 @@ function retryAfterMs(response) {
   const ms = /^\d+$/.test(value) ? Number(value) * 1e3 : Math.max(0, Date.parse(value) - Date.now());
   return ms <= MAX_RETRY_AFTER_MS ? ms : void 0;
 }
-async function request(method, path5, body, opts, { read: read2 = isRead(method), accept = "application/json" } = {}) {
+async function rpcEvent(response, id) {
+  if (!response.body) {
+    if (!response.ok) return "";
+    throw new InvalidResponse("Missing MCP stream");
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  let bytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done && !response.ok && !bytes) return "";
+      if (done) throw new InvalidResponse("MCP stream ended before its response");
+      if ((bytes += value.byteLength) > MAX_BINARY_BYTES) throw new InvalidResponse("MCP stream exceeded the size limit");
+      const boundary = /(?:\r\n|\n|\r(?!\n)){2}/g;
+      boundary.lastIndex = Math.max(0, pending.length - 3);
+      pending += decoder.decode(value, { stream: true });
+      let start = 0;
+      let match;
+      while (match = boundary.exec(pending)) {
+        const event = pending.slice(start, match.index);
+        start = boundary.lastIndex;
+        const data = event.split(/\r\n|\r|\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
+        if (data) {
+          let rpc;
+          try {
+            rpc = JSON.parse(data);
+          } catch {
+            throw new InvalidResponse("Malformed MCP event");
+          }
+          if (rpc && typeof rpc === "object" && "method" in rpc) {
+            if (rpc.jsonrpc !== "2.0" || typeof rpc.method !== "string" || !rpc.method || "result" in rpc || "error" in rpc) throw new InvalidResponse("Malformed MCP notification");
+            continue;
+          }
+          if (!response.ok && rpc && !("jsonrpc" in Object(rpc)) && !("id" in Object(rpc)) && (rpc.code !== void 0 || typeof rpc.error === "string")) return data;
+          if (rpc?.jsonrpc === "2.0" && (rpc.id === id || rpc.id === null && rpc.error)) return data;
+          if (rpc?.jsonrpc === "2.0" && (typeof rpc.id === "string" || Number.isSafeInteger(rpc.id)) && "result" in rpc !== "error" in rpc) continue;
+          throw new InvalidResponse("Uncorrelated MCP event");
+        }
+      }
+      pending = pending.slice(start);
+    }
+  } finally {
+    void reader.cancel().catch(() => {
+    });
+  }
+}
+async function request(method, path5, body, opts, { read: read2 = isRead(method), accept = "application/json", rpcId } = {}) {
   const url = `${resolveBaseUrl(opts)}${path5}`;
   assertSafeUrl(url, opts.fetch);
   const maxRetries = opts.maxRetries ?? 3;
@@ -307,6 +364,7 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
     ...toolName ? { "X-Haszno-Tool": toolName } : {}
   };
   let lastError;
+  let canRecover = read2 && path5 === "/api/mcp";
   let retryAfter;
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     if (attempt > 0) await sleep(retryAfter ?? retryDelayMs * Math.pow(2, attempt - 1));
@@ -323,20 +381,92 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
         body: body !== void 0 ? JSON.stringify(body) : void 0,
         signal: controller.signal
       }, opts.fetch);
-      text2 = await response.text();
+      if (rpcId !== void 0) {
+        text2 = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "text/event-stream" ? await rpcEvent(response, rpcId) : new TextDecoder().decode(await readCapped(response));
+      } else text2 = await response.text();
     } catch (err2) {
-      failure = err2;
+      failure = err2 ?? new InvalidResponse("Missing response body");
     } finally {
       clearTimeout(timer);
+    }
+    if (!read2 && rpcId !== void 0 && !response?.ok && !text2.trimStart().startsWith("{")) {
+      throw lostWriteError("Uncertain RPC response");
+    }
+    if (!read2 && rpcId !== void 0 && failure !== void 0) throw lostWriteError(failure);
+    if (failure !== void 0 && response && rpcId !== void 0) {
+      if (!response.ok) throw apiError(read2 ? "GET" : method, response, text2);
+      throw failure instanceof InvalidResponse ? failure : new InvalidResponse("Interrupted MCP response");
+    }
+    if (failure instanceof InvalidResponse && response?.ok) {
+      throw read2 ? failure : lostWriteError(failure);
     }
     if (!response || failure !== void 0 && response.ok) {
       if (!read2) throw lostWriteError(failure);
       lastError = failure;
       continue;
     }
-    if ((response.status === 429 || read2 && response.status >= 500) && attempt < maxRetries - 1) {
+    if (!response.ok && (failure || text2.trim() || ![502, 503, 504].includes(response.status))) {
+      canRecover = false;
+      if (path5 === "/api/mcp" && text2.trimStart().startsWith("{")) {
+        let rpc;
+        try {
+          rpc = JSON.parse(text2);
+        } catch {
+          if (!read2) throw lostWriteError("Malformed RPC response");
+        }
+        if (!read2 && rpc && typeof rpc === "object" && ("result" in rpc || "method" in rpc)) {
+          throw lostWriteError("Uncertain RPC response");
+        }
+        if (rpc && typeof rpc === "object" && ("id" in rpc || "jsonrpc" in rpc) && (rpc.jsonrpc !== "2.0" || rpc.id !== rpcId && !(read2 && rpc.id === null && rpc.error))) {
+          if (!read2) throw lostWriteError("Mismatched hosted MCP response");
+          throw apiError("GET", response, "");
+        }
+        const refused = [
+          "-32600",
+          "-32601",
+          "-32602",
+          "401",
+          "403",
+          "unauthenticated",
+          "unauthorized",
+          "forbidden",
+          "token_area_forbidden",
+          "token_store_forbidden",
+          "write_scope_required",
+          "key_not_accepted_here",
+          "token_daily_cap"
+        ];
+        if (!read2 && rpcId !== void 0) {
+          const rpcRefusal = rpc.jsonrpc === "2.0" && rpc.id === rpcId && [-32600, -32601, -32602].includes(rpc.error?.code) && typeof rpc.error.message === "string";
+          const gatewayRefusal = !("jsonrpc" in rpc) && !("id" in rpc) && typeof rpc.error === "string" && (response.status === 401 || response.status === 403 || response.status === 429 && ["token_daily_cap", "rate_limited"].includes(rpc.code));
+          if (!rpcRefusal && !gatewayRefusal) throw lostWriteError("Uncertain RPC response");
+        }
+        const codes = [rpc?.code, rpc?.error?.data?.code, rpc?.error?.code].filter((code2) => typeof code2 === "string" || typeof code2 === "number");
+        const denial = codes.find((code2) => refused.includes(String(code2)));
+        const code = denial ?? codes[0];
+        if (rpc?.error && typeof rpc.error === "object") {
+          text2 = JSON.stringify({ code: code == null ? void 0 : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs });
+        }
+        if (!read2 && response.status >= 500) throw apiError(method, response, text2);
+        if (response.status === 401 || response.status === 403) throw apiError(read2 ? "GET" : method, response, text2);
+        if (denial !== void 0) {
+          const status = denial === "token_daily_cap" ? 429 : String(denial).startsWith("-326") ? 400 : ["401", "unauthorized", "unauthenticated", "key_not_accepted_here"].includes(String(denial)) ? 401 : 403;
+          throw apiError(read2 ? "GET" : method, new Response(null, { status, headers: response.headers }), text2);
+        }
+        if (read2 && rpcId !== void 0 && text2.trim()) {
+          const backoff = rpc && !("id" in rpc || "jsonrpc" in rpc || "result" in rpc || "method" in rpc) && (rpc.error === void 0 || typeof rpc.error === "string") && (response.status === 429 && rpc.code === "rate_limited" || response.status === 503 && rpc.code === "service_unavailable");
+          if (!backoff) throw apiError("GET", response, text2);
+        }
+      } else if (read2 && rpcId !== void 0 && text2.trim()) {
+        throw apiError("GET", response, text2);
+      }
+    }
+    if ((response.status === 429 && (read2 || path5 !== "/api/mcp") || read2 && response.status >= 500) && attempt < maxRetries - 1) {
       retryAfter = retryAfterMs(response);
       continue;
+    }
+    if (!response.ok && canRecover) {
+      throw new EmptyGatewayFailure(response.status, `HTTP ${response.status}`, void 0, response.headers.get("x-request-id") ?? void 0);
     }
     if (!response.ok) throw apiError(read2 ? "GET" : method, response, text2);
     if (!text2) return void 0;
@@ -348,7 +478,7 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
   }
   const message2 = `Network error after ${maxRetries} attempts: ${String(lastError)}`;
   recordFailure({ message: message2 });
-  throw new Error(message2);
+  throw canRecover ? new NetworkFailure(message2) : new Error(message2);
 }
 function get(path5, opts) {
   return request("GET", path5, void 0, opts);
@@ -403,6 +533,35 @@ async function getBinary(path5, opts) {
 }
 
 // src/client/hosted.ts
+async function listHostedTools(opts) {
+  const tools = /* @__PURE__ */ new Map();
+  const seen = /* @__PURE__ */ new Set();
+  const deadline = Date.now() + Math.min(opts.timeoutMs ?? 1e4, 1e4);
+  let cursor;
+  for (let id = 1; id <= 20; id++) {
+    const timeoutMs = deadline - Date.now();
+    if (timeoutMs <= 0) break;
+    const answer2 = await request(
+      "POST",
+      "/api/mcp",
+      { jsonrpc: "2.0", id, method: "tools/list", params: cursor ? { cursor } : {} },
+      { ...opts, timeoutMs, maxRetries: 1 },
+      { read: true, accept: "application/json, text/event-stream", rpcId: id }
+    );
+    if (answer2?.jsonrpc !== "2.0" || answer2.id !== id || "method" in answer2 || "error" in answer2 || !Array.isArray(answer2.result?.tools)) {
+      throw new Error("Invalid hosted tool list");
+    }
+    for (const tool of answer2.result.tools) {
+      if (typeof tool?.name !== "string" || !tool.name) throw new Error("Invalid hosted tool entry");
+      if (/^haszno_[a-z0-9_]+$/.test(tool.name)) tools.set(tool.name, tool.annotations?.readOnlyHint === true);
+    }
+    cursor = answer2.result.nextCursor;
+    if (cursor === void 0) return tools;
+    if (typeof cursor !== "string" || !cursor || seen.has(cursor)) break;
+    seen.add(cursor);
+  }
+  throw new Error("Incomplete hosted tool list");
+}
 var REFUSED = [-32600, -32601, -32602];
 var TIMEOUT_MS = 12e4;
 async function callHostedTool(name, args, opts, { read: read2 }) {
@@ -411,15 +570,24 @@ async function callHostedTool(name, args, opts, { read: read2 }) {
     "/api/mcp",
     { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
     { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS },
-    { read: read2, accept: "application/json, text/event-stream" }
+    { read: read2, accept: "application/json, text/event-stream", rpcId: 1 }
   );
-  if (Array.isArray(answer2?.result?.content)) return answer2.result;
+  if (answer2 && (answer2.jsonrpc !== "2.0" || answer2.id !== 1 && !(read2 && answer2.id === null && answer2.error))) {
+    const message3 = "Mismatched hosted MCP response";
+    throw read2 ? new Error(message3) : lostWriteError(message3);
+  }
+  if (answer2 && ("method" in answer2 || "error" in answer2 && ("result" in answer2 || typeof answer2.error?.message !== "string"))) {
+    if (read2) throw new Error("Ambiguous hosted MCP response");
+    throw lostWriteError("Ambiguous hosted MCP response");
+  }
+  const result = answer2?.result;
+  if (!answer2?.error && Array.isArray(result?.content) && CallToolResultSchema.safeParse(result).success) return result;
   const message2 = answer2?.error?.message ?? "The hosted server gave no result.";
   throw read2 || REFUSED.includes(answer2?.error?.code ?? 0) ? new Error(message2) : lostWriteError(message2);
 }
 async function readThroughHosted(path5, query2, opts) {
   const result = await callHostedTool("haszno_api_read", { path: path5, ...query2 && { query: query2 } }, opts, { read: true });
-  const text2 = result.content[0]?.text ?? "";
+  const text2 = result.content.find((block) => block.type === "text")?.text ?? "";
   let answer2;
   try {
     answer2 = JSON.parse(text2);
@@ -2407,6 +2575,57 @@ function registerGoogleTools(server, httpOpts) {
 
 // src/tools/hosted.ts
 import { z as z8 } from "zod";
+
+// src/client/cli-read.ts
+import { execFile } from "child_process";
+import { readFile, realpath } from "fs/promises";
+import { dirname, isAbsolute, join as join2 } from "path";
+async function cliEntry(configured) {
+  if (!configured || !isAbsolute(configured)) return;
+  const entry = await realpath(configured);
+  const root = dirname(dirname(entry));
+  if (entry !== join2(root, "dist", "index.js")) return;
+  const pkg = JSON.parse(await readFile(join2(root, "package.json"), "utf8"));
+  if (pkg.name === "@haszno/cli" && pkg.bin?.haszno === "dist/index.js" && /^0\.35\.\d+$/.test(pkg.version)) return entry;
+}
+async function runCli(command, token, url) {
+  const entry = await cliEntry(process.env.HASZNO_CLI_PATH);
+  if (!entry) return;
+  return new Promise((resolve) => {
+    const child = execFile(
+      process.execPath,
+      [entry, "--api-url", url, "--api-key", "-", "--json", ...command],
+      { env: { HASZNO_NO_UPDATE_NOTICE: "1" }, timeout: 3e4, killSignal: "SIGKILL", maxBuffer: 512 * 1024, encoding: "utf8" },
+      (error, stdout) => resolve(error ? void 0 : stdout)
+    );
+    child.stdin?.on("error", () => child.kill("SIGKILL"));
+    child.stdin?.end(token + "\n");
+  });
+}
+async function recoverRead(error, name, args, opts, run = runCli) {
+  if (!(error instanceof NetworkFailure || error instanceof EmptyGatewayFailure)) return;
+  const token = opts.apiKey;
+  if (opts.noEnvFallback || opts.basicAuth || !isShopToken(token) || token.startsWith("haszno_adm_") || !/^haszno_[A-Za-z0-9_-]+$/.test(token)) return;
+  const period = args.period;
+  let command;
+  if (name === "haszno_today" && !Object.keys(args).length) command = ["today"];
+  else if (name === "haszno_stores_overview" && Object.keys(args).length === 1 && typeof period === "string" && ["7", "30", "90", "365"].includes(period)) command = ["stores", "--period", period];
+  else return;
+  try {
+    const url = new URL(resolveBaseUrl(opts));
+    if (url.href !== url.origin + "/") return;
+    const text2 = await run(command, token, url.origin);
+    if (!text2 || text2.includes(token)) return;
+    const data = JSON.parse(text2);
+    if (!data || data.error || data.isError || data.ok === false || JSON.stringify(data).includes(token)) return;
+    if (name === "haszno_today" ? typeof data.calm !== "boolean" || !Array.isArray(data.todos) || !Array.isArray(data.notChecked) : data.periodDays !== Number(period) || !Array.isArray(data.stores)) return;
+    return { content: [{ type: "text", text: JSON.stringify(data) }] };
+  } catch {
+    return;
+  }
+}
+
+// src/tools/hosted.ts
 var query = z8.record(z8.string(), z8.string()).optional();
 var includeCustomer = z8.boolean().optional().describe("true: also the customers' e-mail, phone and address. Only when the task needs them.");
 var PERIOD = "Length of the period in days; compared with the equal period before.";
@@ -2501,7 +2720,17 @@ function registerHostedTools(server, opts) {
       description: tool.description,
       inputSchema: tool.input,
       annotations: { readOnlyHint: !tool.write, destructiveHint: tool.write ?? false, openWorldHint: tool.openWorld ?? false }
-    }, (args) => callHostedTool(tool.name, args, opts, { read: !tool.write }));
+    }, async (args) => {
+      try {
+        return await callHostedTool(tool.name, args, opts, { read: !tool.write });
+      } catch (error) {
+        if (!tool.write && !tool.openWorld) {
+          const recovered = await recoverRead(error, tool.name, args, opts);
+          if (recovered) return recovered;
+        }
+        throw error;
+      }
+    });
   }
 }
 
@@ -7318,21 +7547,57 @@ function registerRepoTools(server, client) {
 
 // src/tools/capabilities.ts
 import { z as z23 } from "zod";
+var compactMap = z23.object({
+  matches: z23.array(z23.object({
+    id: z23.string(),
+    risk: z23.string().optional(),
+    access: z23.string(),
+    mcp: z23.string().nullable().optional(),
+    cli: z23.string().nullable().optional()
+  })),
+  hasMore: z23.boolean().optional()
+});
+async function discover(payload, query2, limit2, opts) {
+  const map = compactMap.parse(payload);
+  const matches = map.matches.slice(0, limit2).map(({ id, risk, access, mcp, cli }) => ({
+    id,
+    risk,
+    access,
+    ...access === "allowed" && { mcp, cli }
+  }));
+  const exact = "haszno_" + query2.toLowerCase().replace(/^haszno_/, "").replace(/\s+/g, "_");
+  if (!isShopToken(opts.apiKey) || opts.apiKey.startsWith("haszno_adm_")) {
+    return { matches, hasMore: map.hasMore || map.matches.length > limit2 };
+  }
+  const blocked = new Set(map.matches.filter((m) => m.access !== "allowed").flatMap((m) => [m.mcp, "haszno_" + m.id.toLowerCase().replace(/^haszno_/, "").replace(/[.\s-]+/g, "_")]));
+  const names = /* @__PURE__ */ new Set([...map.hasMore ? [] : [exact], ...matches.map((m) => m.mcp)]);
+  const hosted = await listHostedTools(opts).catch(() => null);
+  const hostedTools = hosted && [...names].flatMap((name) => name && !blocked.has(name) && hosted.has(name) ? [{ name, readOnlyHint: hosted.get(name) }] : []);
+  const hasMore = map.hasMore || map.matches.length > limit2 || (hostedTools?.length ?? 0) > limit2;
+  return {
+    matches,
+    hasMore,
+    hostedTools: hostedTools?.slice(0, limit2) ?? null,
+    ...map.hasMore && !names.has(exact) && { exactLookup: "unverified" }
+  };
+}
 function registerCapabilityTools(server, httpOpts) {
   server.registerTool("haszno_capabilities", {
-    description: "Find up to five Haszno marketplace operations by Hungarian or English task. Returns scope, risk, and MCP/CLI choices without running them. With no query, show API versions (limit is ignored).",
+    description: "Find up to five operations by Hungarian or English task. With compact:true and a query, check hosted tools/list for matching operations or an exact tool name. Listing is not permission to run. No query: API versions.",
     inputSchema: {
       query: z23.string().trim().min(1).max(160).optional(),
-      limit: z23.number().int().min(1).max(5).optional()
+      limit: z23.number().int().min(1).max(5).optional(),
+      compact: z23.boolean().optional()
     },
     annotations: { readOnlyHint: true, destructiveHint: false }
-  }, async ({ query: query2, limit: limit2 }) => {
+  }, async ({ query: query2, limit: limit2, compact }) => {
     const params = new URLSearchParams();
     if (query2) params.set("q", query2);
     if (limit2 !== void 0) params.set("limit", String(limit2));
     try {
       const payload = await get(query2 ? `/api/agent/capabilities?${params}` : "/api/versions", httpOpts);
-      return { content: [{ type: "text", text: JSON.stringify(payload) }] };
+      const result = compact && query2 ? await discover(payload, query2, limit2 ?? 5, httpOpts) : payload;
+      return { content: [{ type: "text", text: JSON.stringify(result) }] };
     } catch (error) {
       const status = error instanceof HasznoApiError ? error.status : null;
       const hint = status === 401 ? "Ellen\u0151rizd a Haszno bolt-token hiteles\xEDt\xE9s\xE9t." : status === 403 ? "Ehhez a hiteles\xEDt\xE9shez a k\xE9pess\xE9gkeres\u0151 nem el\xE9rhet\u0151." : status === 404 ? "A szerver m\xE9g nem t\xE1mogatja a k\xE9pess\xE9gkeres\u0151t. Haszn\xE1ld a skill eszk\xF6zkatal\xF3gus\xE1t." : "A k\xE9pess\xE9gjegyz\xE9k most nem \xE9rhet\u0151 el.";
