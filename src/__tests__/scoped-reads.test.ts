@@ -102,6 +102,11 @@ it('recovers today through a compatible sibling CLI with a pinned origin and std
     }))
     expect((await client.callTool({ name: 'haszno_today', arguments: {} })).isError).toBe(true)
     expect(fetch).toHaveBeenCalledTimes(8)
+    fetch.mockResolvedValueOnce(new Response('data: {"code":"token_area_forbidden"}\n\n', {
+      status: 503, headers: { 'Content-Type': 'text/event-stream' },
+    }))
+    expect((await client.callTool({ name: 'haszno_today', arguments: {} })).isError).toBe(true)
+    expect(fetch).toHaveBeenCalledTimes(9)
     fetch.mockResolvedValueOnce(Response.json({ code: 'service_unavailable' }, { status: 503 }))
       .mockResolvedValueOnce(Response.json({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: 'retried' }] } }))
     expect((await client.callTool({ name: 'haszno_today', arguments: {} })).content).toEqual([{ type: 'text', text: 'retried' }])

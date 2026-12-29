@@ -218,8 +218,10 @@ async function rpcEvent(response: Response, id: number): Promise<string> {
           .map(line => line.slice(5).trimStart()).join('\n')
         if (data) {
           let rpc
-          try { rpc = JSON.parse(data) } catch { continue }
+          try { rpc = JSON.parse(data) } catch { throw new InvalidResponse('Malformed MCP event') }
+          if (!response.ok && (rpc?.code !== undefined || rpc?.error !== undefined)) return data
           if (rpc?.jsonrpc === '2.0' && !rpc.method && (rpc.id === id || (rpc.id === null && rpc.error))) return data
+          if (!rpc?.method) throw new InvalidResponse('Uncorrelated MCP event')
         }
       }
       pending = pending.slice(start)
@@ -284,6 +286,9 @@ export async function request<T>(
       clearTimeout(timer)
     }
 
+    if (failure instanceof InvalidResponse && response && !response.ok && rpcId !== undefined) {
+      throw apiError(read ? 'GET' : method, response, text)
+    }
     if (failure instanceof InvalidResponse && response?.ok) {
       throw read ? failure : lostWriteError(failure)
     }

@@ -22,8 +22,8 @@ async function discover(payload: unknown, query: string, limit: number, opts: Ht
   if (!isShopToken(opts.apiKey) || opts.apiKey.startsWith('haszno_adm_')) {
     return { matches, hasMore: map.hasMore || map.matches.length > limit }
   }
-  const blocked = new Set(map.matches.filter(m => m.access !== 'allowed').map(m =>
-    m.mcp || 'haszno_' + m.id.toLowerCase().replace(/^haszno_/, '').replace(/[.\s-]+/g, '_')))
+  const blocked = new Set(map.matches.filter(m => m.access !== 'allowed').flatMap(m =>
+    [m.mcp, 'haszno_' + m.id.toLowerCase().replace(/^haszno_/, '').replace(/[.\s-]+/g, '_')]))
   const names = new Set([exact, ...matches.map(m => m.mcp)])
   const hosted = await listHostedTools(opts).catch(() => null)
   const hostedTools = hosted && [...names].flatMap(name => name && !blocked.has(name) && hosted.has(name)
