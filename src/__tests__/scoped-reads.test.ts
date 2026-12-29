@@ -26,6 +26,8 @@ it.each(['application/json', 'text/event-stream'])('never treats ambiguous %s wr
   const cases = [
     { status: 400, body: JSON.stringify({ ...refusal, id: 2 }) },
     { status: 400, body: JSON.stringify({ ...refusal, id: null }) },
+    { status: 400, body: JSON.stringify({ error: refusal.error }) },
+    { status: 400, body: JSON.stringify({ code: -32602, error: 'refused' }) },
     { status: 400, body: JSON.stringify({ ...refusal, error: { code: -32603, message: 'internal' } }) },
     { status: 400, body: JSON.stringify({ ...refusal, result: { content: [] } }) },
     { status: 400, body: JSON.stringify({ ...refusal, method: 'ping' }) },

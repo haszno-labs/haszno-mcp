@@ -331,16 +331,15 @@ export async function request<T>(
         const refused = ['-32600', '-32601', '-32602', '401', '403', 'unauthenticated', 'unauthorized', 'forbidden',
           'token_area_forbidden', 'token_store_forbidden', 'write_scope_required', 'key_not_accepted_here',
           'token_daily_cap']
-        if (!read && rpc?.jsonrpc === '2.0' &&
-          (![-32600, -32601, -32602].includes(rpc.error?.code) || typeof rpc.error?.message !== 'string')) {
-          throw lostWriteError('Uncertain RPC response')
-        }
-        if (hostedWrite429) {
-          // Only a known pre-dispatch rejection is evidence that a write did not run.
-          const refusal = rpc.jsonrpc
-            ? rpc.id === rpcId && [-32600, -32601, -32602].includes(rpc.error?.code) && typeof rpc.error.message === 'string'
-            : typeof rpc.error === 'string' && (refused.includes(rpc.code) || rpc.code === 'rate_limited')
-          if (!refusal) throw lostWriteError('Uncertain RPC response')
+        if (!read && rpcId !== undefined) {
+          // A protocol error only proves refusal for this exact request. Plain
+          // gateway denials have string errors and no JSON-RPC envelope.
+          const rpcRefusal = rpc.jsonrpc === '2.0' && rpc.id === rpcId &&
+            [-32600, -32601, -32602].includes(rpc.error?.code) && typeof rpc.error.message === 'string'
+          const gatewayRefusal = !('jsonrpc' in rpc) && !('id' in rpc) && typeof rpc.error === 'string' &&
+            (response.status === 401 || response.status === 403 ||
+              (response.status === 429 && ['token_daily_cap', 'rate_limited'].includes(rpc.code)))
+          if (!rpcRefusal && !gatewayRefusal) throw lostWriteError('Uncertain RPC response')
         }
         const denial = [rpc?.code, rpc?.error?.data?.code, rpc?.error?.code].find(code => refused.includes(String(code)))
         const code = denial ?? rpc?.error?.code ?? rpc?.code
