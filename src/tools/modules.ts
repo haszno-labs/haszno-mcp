@@ -250,7 +250,7 @@ export function registerModulesTools(server: McpServer, client: HasznoClient): v
         'Switches a module on (menu appears live). Free/trial modules turn on immediately. ' +
         'Paid modules without trial: result has on=false with a checkout link — give link to owner. ' +
         'Never report as on when on=false. Requires owner write-scope token.',
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       inputSchema: {
         moduleId: z.enum(AGENT_MODULE_IDS).describe('The module to switch on.'),
       },

@@ -91,7 +91,10 @@ export { isShopToken, SHOP_TOKEN_PREFIX } from './http.js'
 /** The array itself, or the one the API wrapped under `key`. */
 function listOf<T>(answer: unknown, key: string): T[] {
   const list = Array.isArray(answer) ? answer : (answer as Record<string, unknown> | null)?.[key]
-  return Array.isArray(list) ? list : []
+  if (!Array.isArray(list) || !list.every(row => Number.isSafeInteger(row?.id) && typeof row.name === 'string')) {
+    throw new Error(`Invalid booking ${key} list. Nothing changed.`)
+  }
+  return list
 }
 
 // ── Booking types ─────────────────────────────────────────────────────────────
@@ -419,6 +422,7 @@ export interface HasznoClient {
     setTheme(body: Record<string, unknown>): Promise<unknown>
     /** GET /api/agent/booking/services — list active services */
     listServices(): Promise<BookingServiceItem[]>
+    requestEdit(list: 'services' | 'resources', id: number, body: Record<string, unknown>): Promise<{ id: number; approvalUrl?: string; expiresAt?: string }>
     /** POST /api/agent/booking/services — create a service */
     createService(body: Record<string, unknown>): Promise<BookingServiceItem>
     /** PATCH /api/agent/booking/services/:id — update a service */
@@ -746,6 +750,7 @@ function createShopTokenClient(opts: HttpOptions): HasznoClient {
       setTheme: (body) => put('/api/agent/booking/theme', body, o),
       // The API wraps the list: { services: [...] }.
       listServices: async () => listOf(await get('/api/agent/booking/services', o), 'services'),
+      requestEdit: (list, id, body) => post('/api/agent/api-calls', { method: 'PATCH', path: `/api/agent/booking/${list}/${id}`, body }, o),
       createService: (body) => post('/api/agent/booking/services', body, o),
       updateService: (id, body) => patch(`/api/agent/booking/services/${id}`, body, o),
       deleteService: (id) => del(`/api/agent/booking/services/${id}`, o),
@@ -987,6 +992,7 @@ function createLegacyClient(opts: HttpOptions): HasznoClient {
       applySetup: notSupportedLegacy('booking.applySetup'),
       setTheme: notSupportedLegacy('booking.setTheme'),
       listServices: notSupportedLegacy('booking.listServices'),
+      requestEdit: notSupportedLegacy('booking.requestEdit'),
       createService: notSupportedLegacy('booking.createService'),
       updateService: notSupportedLegacy('booking.updateService'),
       deleteService: notSupportedLegacy('booking.deleteService'),

@@ -469,7 +469,7 @@ export function registerManagerTools(server: McpServer, client: HasznoClient): v
           .positive()
           .describe('A visszavonandó agent-javaslat azonosítója'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
     async (args) => {
       const action = await client.manager.rejectAction(args.id)

@@ -123,6 +123,33 @@ const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
 // ── registerBookingTools ───────────────────────────────────────────────────────
 
 export function registerBookingTools(server: McpServer, client: HasznoClient): void {
+  async function upsert(list: 'services' | 'resources', args: { name: string; id?: number; dryRun?: boolean; confirm?: boolean }) {
+    const { id, confirm, dryRun, ...input } = args
+    const rows = await (list === 'services' ? client.booking.listServices() : client.booking.listResources())
+    const matches = rows.filter(row => id === undefined ? sameName(row.name, input.name) : row.id === id)
+    if (matches.length > 1) return refuse('Ambiguous name. Choose an id from haszno_booking_get_setup.')
+    const row = matches[0]
+    if (!row) {
+      if (id !== undefined) return refuse('Unknown id. Nothing was created.')
+      const body = list === 'services' ? { durationMin: 60, ...input } : input
+      if (dryRun) return text({ preview: true, dryRun: true, action: 'create', after: body })
+      return list === 'services'
+        ? text({ action: 'created', service: await client.booking.createService(body) })
+        : text({ action: 'created', resource: await client.booking.createResource(body) })
+    }
+    const changes = Object.entries(input).flatMap(([field, after]) => {
+      const before = Reflect.get(row, field) ?? null
+      return before === after ? [] : [{ field, before, after }]
+    })
+    if (id === undefined || !confirm || dryRun) {
+      return text({ preview: true, dryRun: true, id: row.id, changes,
+        message: 'Nothing changed. Review the fields and send the id and confirm:true to request owner approval.' })
+    }
+    const request = await client.booking.requestEdit(list, id, input)
+    return text({ pending: true, approvalUrl: request.approvalUrl, expiresAt: request.expiresAt, changes,
+      message: 'Nothing changed. The owner must approve this request.', next: { tool: 'haszno_api_call_status', actionId: request.id } })
+  }
+
   // ── haszno_booking_get_setup ───────────────────────────────────────────────
 
   server.registerTool(
@@ -243,7 +270,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
         'Theme contract: accent (hex), background (light/soft/dark), radius (sharp/soft/round), ' +
         'font (inter/serif/rounded), logoUrl, coverUrl, headline (80 chars), buttonLabel (40 chars). ' +
         'Requires write scope.',
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: ThemeBodySchema.shape,
     },
     async (args) => {
@@ -260,24 +287,16 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
     'haszno_booking_upsert_service',
     {
       title: 'Upsert a booking service',
-      description:
-        'Create or update a service, matched by id, else by name. ' +
-        'An update changes only the fields you pass. ' +
-        'Returns the created or updated service with its id. ' +
-        'Requires write scope.',
+      description: 'Create a booking service. A name match only previews. To update, pass the id and confirm:true to request owner approval. Requires write scope.',
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
+        dryRun: z.boolean().optional().describe('Preview only, without writing or queuing.'),
+        confirm: z.boolean().optional().describe('Request owner approval of an edit by id.'),
         id: z.number().int().positive().optional().describe('Service id to update or rename. Omit to match by name.'),
         ...ServiceBodySchema.shape,
       },
     },
-    async ({ id, name, ...changes }) => {
-      const existing = id ?? (await client.booking.listServices()).find((item) => sameName(item.name, name))?.id
-      const service = existing === undefined
-        ? await client.booking.createService({ name, ...changes, durationMin: changes.durationMin ?? 60 })
-        : await client.booking.updateService(existing, { ...(id !== undefined && { name }), ...changes })
-      return text({ action: existing === undefined ? 'created' : 'updated', service })
-    },
+    async args => upsert('services', args),
   )
 
   // ── haszno_booking_delete_service ─────────────────────────────────────────
@@ -316,24 +335,16 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
     'haszno_booking_upsert_resource',
     {
       title: 'Upsert a booking resource',
-      description:
-        'Create or update a bookable resource (staff member, room, table or equipment), matched by id, else by name. ' +
-        'An update changes only the fields you pass. ' +
-        'Returns the created or updated resource with its id. ' +
-        'Requires write scope.',
+      description: 'Create a booking resource. A name match only previews. To update, pass the id and confirm:true to request owner approval. Requires write scope.',
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
+        dryRun: z.boolean().optional().describe('Preview only, without writing or queuing.'),
+        confirm: z.boolean().optional().describe('Request owner approval of an edit by id.'),
         id: z.number().int().positive().optional().describe('Resource id to update or rename. Omit to match by name.'),
         ...ResourceBodySchema.shape,
       },
     },
-    async ({ id, name, ...changes }) => {
-      const existing = id ?? (await client.booking.listResources()).find((item) => sameName(item.name, name))?.id
-      const resource = existing === undefined
-        ? await client.booking.createResource({ name, ...changes })
-        : await client.booking.updateResource(existing, { ...(id !== undefined && { name }), ...changes })
-      return text({ action: existing === undefined ? 'created' : 'updated', resource })
-    },
+    async args => upsert('resources', args),
   )
 
   // ── haszno_booking_delete_resource ────────────────────────────────────────
@@ -408,7 +419,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
         'Closed: date, and dateTo for several days. ' +
         'Open at other times: closed:false with opensMin and closesMin, the hours it IS open that day. ' +
         'Requires write scope.',
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD').describe('Date, or the first day (YYYY-MM-DD).'),
         dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD').nullable().optional().describe('Last day, inclusive (YYYY-MM-DD).'),

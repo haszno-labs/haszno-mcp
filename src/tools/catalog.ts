@@ -241,7 +241,7 @@ export function registerCatalogTools(server: McpServer, client: HasznoClient): v
           .boolean()
           .describe('Must be true to execute. false → dry-run preview, no changes.'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async (args) => {
       if (!args.confirm) {

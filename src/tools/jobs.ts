@@ -274,7 +274,7 @@ export function registerJobTools(
         skills: z.array(z.string().min(1).max(40)).max(30).optional().describe('Skills, replaces the list (≤30, each ≤40 characters)'),
         desiredSectors: z.array(z.string().min(1).max(40)).max(30).optional().describe(SECTOR_HINT + ' Replaces the list.'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async (args) => {
       try {
@@ -396,7 +396,7 @@ export function registerJobTools(
           base64: z.string().describe('Base64-encoded PDF data (without the data: URI prefix).'),
           fileName: z.string().min(1).max(255).describe('File name for the CV (e.g. "cv.pdf").'),
         },
-        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
       },
       async (args) => {
         let buffer: Buffer
@@ -444,7 +444,7 @@ export function registerJobTools(
           base64: z.string().optional().describe('Base64-encoded PDF data (without the data: URI prefix). Provide together with fileName.'),
           fileName: z.string().min(1).max(255).optional().describe('File name for the CV when using base64 (e.g. "cv.pdf"). Also used as the display name when filePath is provided.'),
         },
-        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
       },
       async (args) => {
         let buffer: Buffer

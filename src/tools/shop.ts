@@ -851,7 +851,7 @@ export function registerShopTools(
       inputSchema: {
         id: z.number().int().min(1).describe('Ad ID to renew'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },
     async (args) => {
       try {
@@ -908,7 +908,7 @@ export function registerShopTools(
         adId: z.number().int().min(1).describe('Ad ID'),
         save: z.boolean().describe('true to save as favorite, false to remove'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async (args) => {
       try {
@@ -1303,7 +1303,7 @@ export function registerShopTools(
         adId: z.number().int().min(1).describe('Ad ID to watch or unwatch'),
         watch: z.boolean().describe('true to subscribe to price-drop alerts, false to unsubscribe'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async (args) => {
       try {
@@ -1381,7 +1381,7 @@ export function registerShopTools(
           'Image URLs must be in /api/shop/images/<id> format (from haszno_shop_upload_image).',
         ),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async (args) => {
       try {
@@ -1441,7 +1441,7 @@ export function registerShopTools(
         ),
         taxAddress: z.string().min(5).max(200).optional().describe('Registered tax address. Default: companyAddress.'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async (args) => {
       if (args.sellerType === 'kereskedo') {
@@ -1533,7 +1533,7 @@ export function registerShopTools(
         displayName: z.string().min(2).max(60).describe('Display name shown on the partner feed (2–60 characters).'),
         confirm: z.literal(true).describe('Must be exactly true (safety gate).'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async (args) => {
       try {
@@ -1587,7 +1587,7 @@ export function registerShopTools(
         ),
         confirm: z.literal(true).describe('Must be exactly true (safety gate).'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async (args) => {
       try {

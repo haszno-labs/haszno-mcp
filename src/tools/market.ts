@@ -126,7 +126,7 @@ export function registerMarketTools(server: McpServer, opts: HttpOptions): void 
       title: tool.title,
       description: `${tool.description} Costs ${tool.cost} Data API credit${tool.cost > 1 ? 's' : ''}. ${RULES}`,
       inputSchema: tool.input,
-      annotations: { readOnlyHint: true, destructiveHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true },
     }, async (args: Record<string, unknown>) => {
       const query = new URLSearchParams()
       for (const [key, value] of Object.entries(args)) if (value !== undefined) query.set(key, String(value))
