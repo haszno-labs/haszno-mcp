@@ -42,6 +42,7 @@ For a short task-specific answer, call `haszno_capabilities` with
 `{"query":"diagnose","compact":true,"limit":3}`. With a shop token, `hostedTools` checks
 the current hosted catalogue for mapped tools and the exact name (`haszno_diagnose` here).
 A listing is not authorization. A null `hostedTools` means verification was unavailable.
+When the map has more results, `exactLookup: "unverified"` means the exact name was outside the returned matches.
 Discovery does not run tools or change the local tool set.
 
 After transport or empty gateway failures, local stdio can retry only `haszno_today`

@@ -219,7 +219,8 @@ async function rpcEvent(response: Response, id: number): Promise<string> {
         if (data) {
           let rpc
           try { rpc = JSON.parse(data) } catch { throw new InvalidResponse('Malformed MCP event') }
-          if (!response.ok && (rpc?.code !== undefined || rpc?.error !== undefined)) return data
+          if (!response.ok && rpc && !('jsonrpc' in Object(rpc)) && !('id' in Object(rpc)) &&
+            (rpc.code !== undefined || typeof rpc.error === 'string')) return data
           if (rpc?.jsonrpc === '2.0' && !rpc.method && (rpc.id === id || (rpc.id === null && rpc.error))) return data
           if (!rpc?.method) throw new InvalidResponse('Uncorrelated MCP event')
         }
@@ -302,9 +303,14 @@ export async function request<T>(
     // Keep ordinary HTTP backoff separate from CLI eligibility across the entire attempt history.
     if (!response.ok && (failure || text.trim() || ![502, 503, 504].includes(response.status))) {
       canRecover = false
-      if (path === '/api/mcp' && text.trimStart().startsWith('{')) {
+      // Never downgrade an uncertain 5xx write to a definite refusal based on an error body.
+      if ((read || response.status === 429) && path === '/api/mcp' && text.trimStart().startsWith('{')) {
         let rpc
         try { rpc = JSON.parse(text) } catch { /* malformed gateway body: normal HTTP backoff */ }
+        if (rpc && typeof rpc === 'object' && ('id' in rpc || 'jsonrpc' in rpc) &&
+          (rpc.jsonrpc !== '2.0' || (rpc.id !== rpcId && !(rpc.id === null && rpc.error)))) {
+          throw apiError(read ? 'GET' : method, response, '')
+        }
         const refused = ['-32600', '-32601', '-32602', '401', '403', 'unauthenticated', 'unauthorized', 'forbidden',
           'token_area_forbidden', 'token_store_forbidden', 'write_scope_required', 'key_not_accepted_here',
           'token_daily_cap']
@@ -316,7 +322,7 @@ export async function request<T>(
         if (denial !== undefined) {
           const status = denial === 'token_daily_cap' ? 429
             : String(denial).startsWith('-326') ? 400
-              : ['401', 'unauthorized', 'unauthenticated'].includes(String(denial)) ? 401 : 403
+              : ['401', 'unauthorized', 'unauthenticated', 'key_not_accepted_here'].includes(String(denial)) ? 401 : 403
           throw apiError(read ? 'GET' : method, new Response(null, { status, headers: response.headers }), text)
         }
       }

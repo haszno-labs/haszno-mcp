@@ -29,7 +29,8 @@ async function discover(payload: unknown, query: string, limit: number, opts: Ht
   const hostedTools = hosted && [...names].flatMap(name => name && !blocked.has(name) && hosted.has(name)
     ? [{ name, readOnlyHint: hosted.get(name) }] : [])
   const hasMore = map.hasMore || map.matches.length > limit || (hostedTools?.length ?? 0) > limit
-  return { matches, hasMore, hostedTools: hostedTools?.slice(0, limit) ?? null }
+  return { matches, hasMore, hostedTools: hostedTools?.slice(0, limit) ?? null,
+    ...(map.hasMore && !names.has(exact) && { exactLookup: 'unverified' }) }
 }
 
 export function registerCapabilityTools(server: McpServer, httpOpts: HttpOptions): void {
