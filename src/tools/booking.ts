@@ -138,6 +138,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
         : text({ action: 'created', resource: await client.booking.createResource(body) })
     }
     const changes = Object.entries(input).flatMap(([field, after]) => {
+      if (field === 'name' && id === undefined) return []
       const before = Reflect.get(row, field) ?? null
       return before === after ? [] : [{ field, before, after }]
     })
