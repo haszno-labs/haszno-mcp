@@ -198,7 +198,8 @@ async function rpcEvent(response: Response, id: number): Promise<string> {
   try {
     while (true) {
       const { done, value } = await reader.read()
-      if (done || (bytes += value.byteLength) > MAX_BINARY_BYTES) return ''
+      if (done) throw new Error('MCP stream ended before its response')
+      if ((bytes += value.byteLength) > MAX_BINARY_BYTES) throw new Error('MCP stream exceeded the size limit')
       const boundary = /(?:\r\n|\n|\r(?!\n)){2}/g
       boundary.lastIndex = Math.max(0, pending.length - 3)
       pending += decoder.decode(value, { stream: true })
@@ -211,7 +212,7 @@ async function rpcEvent(response: Response, id: number): Promise<string> {
           .map(line => line.slice(5).trimStart()).join('\n')
         if (data) {
           let rpc
-          try { rpc = JSON.parse(data) } catch { return '' }
+          try { rpc = JSON.parse(data) } catch { continue }
           if (rpc?.jsonrpc === '2.0' && rpc.id === id && !rpc.method && ('result' in rpc || 'error' in rpc)) return data
         }
       }
@@ -268,8 +269,7 @@ export async function request<T>(
         signal: controller.signal,
       }, opts.fetch)
       if (rpcId !== undefined) {
-        if (response.ok) canRecover = false
-        text = response.ok && response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'text/event-stream'
+        text = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'text/event-stream'
           ? await rpcEvent(response, rpcId) : (await readCapped(response)).toString('utf8')
       } else text = await response.text()
     } catch (err) {
@@ -295,7 +295,9 @@ export async function request<T>(
         if (rpc?.error && typeof rpc.error === 'object') {
           text = JSON.stringify({ code: code == null ? undefined : String(code), message: rpc.error.message, requestId: rpc.requestId, docs: rpc.docs })
         }
-        if ([-32600, -32601, -32602, 401, 403, 'unauthenticated', 'unauthorized', 'forbidden'].includes(code)) {
+        if (['-32600', '-32601', '-32602', '401', '403', 'unauthenticated', 'unauthorized', 'forbidden',
+          'token_area_forbidden', 'token_store_forbidden', 'write_scope_required', 'key_not_accepted_here',
+          'token_daily_cap'].includes(String(code))) {
           throw apiError(read ? 'GET' : method, response, text)
         }
       }

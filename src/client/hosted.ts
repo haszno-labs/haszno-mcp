@@ -44,7 +44,7 @@ export async function listHostedTools(opts: HttpOptions): Promise<Map<string, bo
   throw new Error('Incomplete hosted tool list')
 }
 
-type RpcAnswer = { result?: HostedResult; error?: { code?: number; message?: string } } | undefined
+type RpcAnswer = { jsonrpc?: string; id?: number; result?: HostedResult; error?: { code?: number; message?: string } } | undefined
 
 /** JSON-RPC: invalid request, unknown method, invalid params. The tool was not run. */
 const REFUSED = [-32600, -32601, -32602]
@@ -61,7 +61,12 @@ export async function callHostedTool(
     { ...opts, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS },
     { read, accept: 'application/json, text/event-stream', rpcId: 1 },
   )
-  if (Array.isArray(answer?.result?.content)) return answer.result
+  // Some older bridges omit both envelope fields. Never accept a conflicting identity.
+  if (answer && ('id' in Object(answer) || 'jsonrpc' in Object(answer)) && (answer.id !== 1 || answer.jsonrpc !== '2.0')) {
+    const message = 'Mismatched hosted MCP response'
+    throw read ? new Error(message) : lostWriteError(message)
+  }
+  if (!answer?.error && Array.isArray(answer?.result?.content)) return answer.result
   const message = answer?.error?.message ?? 'The hosted server gave no result.'
   throw read || REFUSED.includes(answer?.error?.code ?? 0) ? new Error(message) : lostWriteError(message)
 }
