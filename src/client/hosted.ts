@@ -30,6 +30,7 @@ export async function listHostedTools(opts: HttpOptions): Promise<Map<string, bo
       throw new Error('Invalid hosted tool list')
     }
     for (const tool of answer.result.tools) {
+      if (typeof tool?.name !== 'string' || !tool.name) throw new Error('Invalid hosted tool entry')
       if (/^haszno_[a-z0-9_]+$/.test(tool.name)) tools.set(tool.name, tool.annotations?.readOnlyHint === true)
     }
     cursor = answer.result.nextCursor

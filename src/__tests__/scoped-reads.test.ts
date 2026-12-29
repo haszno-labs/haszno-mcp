@@ -43,7 +43,7 @@ it('intersects task matches with the paged hosted list and never executes a sugg
       tools: [{ name: 'haszno_today' }, { name: 'haszno_context' }],
     } })
     fetch.mockResolvedValueOnce(Response.json(map)).mockResolvedValueOnce(new Response(
-      'data: {"id":2}\n\ndata: ' + page + '\n\n', { headers: { 'Content-Type': 'text/event-stream' } }))
+      'data: {"jsonrpc":"2.0","id":1,"method":"ping"}\n\ndata: ' + page + '\n\n', { headers: { 'Content-Type': 'Text/Event-Stream' } }))
     expect(JSON.stringify((await lookup()).content)).toContain('haszno_context')
     fetch.mockResolvedValueOnce(Response.json(map))
     for (const id of [1, 2]) fetch.mockResolvedValueOnce(Response.json({ jsonrpc: '2.0', id, result: { tools: [], nextCursor: 'loop' } }))
@@ -89,7 +89,7 @@ it('recovers today through a compatible sibling CLI with a pinned origin and std
     fetch.mockResolvedValueOnce(new Response(null, { status: 429 }))
     expect((await client.callTool({ name: 'haszno_today', arguments: {} })).isError).toBe(true)
     expect(fetch).toHaveBeenCalledTimes(5)
-    fetch.mockResolvedValueOnce(new Response('gateway unavailable', { status: 502 }))
+    fetch.mockResolvedValueOnce(Response.json({ code: 'service_unavailable' }, { status: 503 }))
       .mockResolvedValueOnce(Response.json({ result: { content: [{ type: 'text', text: 'retried' }] } }))
     expect((await client.callTool({ name: 'haszno_today', arguments: {} })).content).toEqual([{ type: 'text', text: 'retried' }])
   } finally {
