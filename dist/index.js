@@ -435,6 +435,9 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
           "key_not_accepted_here",
           "token_daily_cap"
         ];
+        if (!read2 && rpc?.jsonrpc === "2.0" && (![-32600, -32601, -32602].includes(rpc.error?.code) || typeof rpc.error?.message !== "string")) {
+          throw lostWriteError("Uncertain RPC response");
+        }
         if (hostedWrite429) {
           const refusal = rpc.jsonrpc ? rpc.id === rpcId && [-32600, -32601, -32602].includes(rpc.error?.code) && typeof rpc.error.message === "string" : typeof rpc.error === "string" && (refused.includes(rpc.code) || rpc.code === "rate_limited");
           if (!refusal) throw lostWriteError("Uncertain RPC response");
