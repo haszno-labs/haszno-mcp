@@ -287,6 +287,11 @@ export async function request<T>(
       clearTimeout(timer)
     }
 
+    // A 429 alone cannot establish that this particular hosted write was refused.
+    const hostedWrite429 = !read && rpcId !== undefined && response?.status === 429
+    if (hostedWrite429 && (failure !== undefined || !text.trimStart().startsWith('{'))) {
+      throw lostWriteError('Uncertain RPC response')
+    }
     if (failure instanceof InvalidResponse && response && !response.ok && rpcId !== undefined) {
       throw apiError(read ? 'GET' : method, response, text)
     }
@@ -306,15 +311,23 @@ export async function request<T>(
       // Never downgrade an uncertain 5xx write to a definite refusal based on an error body.
       if ((read || response.status === 429) && path === '/api/mcp' && text.trimStart().startsWith('{')) {
         let rpc
-        try { rpc = JSON.parse(text) } catch { /* malformed gateway body: normal HTTP backoff */ }
+        try { rpc = JSON.parse(text) } catch {
+          if (hostedWrite429) throw lostWriteError('Malformed RPC response')
+        }
         if (rpc && typeof rpc === 'object' && ('id' in rpc || 'jsonrpc' in rpc) &&
           (rpc.jsonrpc !== '2.0' || (rpc.id !== rpcId && !(rpc.id === null && rpc.error)))) {
-          throw apiError(read ? 'GET' : method, response, '')
+          if (!read) throw lostWriteError('Mismatched hosted MCP response')
+          throw apiError('GET', response, '')
         }
         const refused = ['-32600', '-32601', '-32602', '401', '403', 'unauthenticated', 'unauthorized', 'forbidden',
           'token_area_forbidden', 'token_store_forbidden', 'write_scope_required', 'key_not_accepted_here',
           'token_daily_cap']
-        if (!read && rpc && ('result' in Object(rpc) || rpc.id === null)) throw lostWriteError('Uncertain RPC response')
+        if (!read && rpc) {
+          const refusal = rpc.jsonrpc
+            ? rpc.id === rpcId && typeof rpc.error?.code === 'number' && typeof rpc.error.message === 'string'
+            : typeof rpc.code === 'string' || typeof rpc.error === 'string'
+          if (!refusal || 'result' in rpc || 'method' in rpc) throw lostWriteError('Uncertain RPC response')
+        }
         const denial = [rpc?.code, rpc?.error?.data?.code, rpc?.error?.code].find(code => refused.includes(String(code)))
         const code = denial ?? rpc?.error?.code ?? rpc?.code
         if (rpc?.error && typeof rpc.error === 'object') {
