@@ -435,12 +435,10 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
           "key_not_accepted_here",
           "token_daily_cap"
         ];
-        if (!read2 && rpc?.jsonrpc === "2.0" && (![-32600, -32601, -32602].includes(rpc.error?.code) || typeof rpc.error?.message !== "string")) {
-          throw lostWriteError("Uncertain RPC response");
-        }
-        if (hostedWrite429) {
-          const refusal = rpc.jsonrpc ? rpc.id === rpcId && [-32600, -32601, -32602].includes(rpc.error?.code) && typeof rpc.error.message === "string" : typeof rpc.error === "string" && (refused.includes(rpc.code) || rpc.code === "rate_limited");
-          if (!refusal) throw lostWriteError("Uncertain RPC response");
+        if (!read2 && rpcId !== void 0) {
+          const rpcRefusal = rpc.jsonrpc === "2.0" && rpc.id === rpcId && [-32600, -32601, -32602].includes(rpc.error?.code) && typeof rpc.error.message === "string";
+          const gatewayRefusal = !("jsonrpc" in rpc) && !("id" in rpc) && typeof rpc.error === "string" && (response.status === 401 || response.status === 403 || response.status === 429 && ["token_daily_cap", "rate_limited"].includes(rpc.code));
+          if (!rpcRefusal && !gatewayRefusal) throw lostWriteError("Uncertain RPC response");
         }
         const denial = [rpc?.code, rpc?.error?.data?.code, rpc?.error?.code].find((code2) => refused.includes(String(code2)));
         const code = denial ?? rpc?.error?.code ?? rpc?.code;
