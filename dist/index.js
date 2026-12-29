@@ -344,6 +344,9 @@ async function rpcEvent(response, id) {
       }
       pending = pending.slice(start);
     }
+  } catch (error) {
+    if (bytes && !(error instanceof InvalidResponse)) throw new InvalidResponse("Interrupted MCP stream");
+    throw error;
   } finally {
     void reader.cancel().catch(() => {
     });
