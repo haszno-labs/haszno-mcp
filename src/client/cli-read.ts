@@ -2,8 +2,7 @@ import { execFile } from 'node:child_process'
 import { readFile, realpath } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { HasznoApiError } from './error.js'
-import { isShopToken, NetworkFailure, resolveBaseUrl, type HttpOptions } from './http.js'
+import { EmptyGatewayFailure, isShopToken, NetworkFailure, resolveBaseUrl, type HttpOptions } from './http.js'
 import type { HostedResult } from './hosted.js'
 
 // Never search PATH or the caller's working directory for a program that will receive a token.
@@ -28,9 +27,9 @@ async function runCli(command: string[], token: string, url: string): Promise<st
   if (!entry) return
   return new Promise(resolve => {
     const child = execFile(process.execPath, [entry, '--api-url', url, '--api-key', '-', '--json', ...command],
-      { env: { HASZNO_NO_UPDATE_NOTICE: '1' }, timeout: 30_000, maxBuffer: 512 * 1024, encoding: 'utf8' },
+      { env: { HASZNO_NO_UPDATE_NOTICE: '1' }, timeout: 30_000, killSignal: 'SIGKILL', maxBuffer: 512 * 1024, encoding: 'utf8' },
       (error, stdout) => resolve(error ? undefined : stdout))
-    child.stdin?.on('error', () => resolve(undefined))
+    child.stdin?.on('error', () => child.kill('SIGKILL'))
     child.stdin?.end(token + '\n')
   })
 }
@@ -38,8 +37,7 @@ async function runCli(command: string[], token: string, url: string): Promise<st
 /** Local stdio only. Neither server annotations nor suggested commands grant execution. */
 export async function recoverRead(error: unknown, name: string, args: Record<string, unknown>, opts: HttpOptions,
   run = runCli): Promise<HostedResult | undefined> {
-  if (!(error instanceof NetworkFailure || (error instanceof HasznoApiError &&
-    [502, 503, 504].includes(error.status) && !error.code))) return
+  if (!(error instanceof NetworkFailure || error instanceof EmptyGatewayFailure)) return
   const token = opts.apiKey
   if (opts.noEnvFallback || opts.basicAuth || !isShopToken(token) || token.startsWith('haszno_adm_') ||
     !/^haszno_[A-Za-z0-9_-]+$/.test(token)) return
@@ -50,9 +48,9 @@ export async function recoverRead(error: unknown, name: string, args: Record<str
     typeof period === 'string' && ['7', '30', '90', '365'].includes(period)) command = ['stores', '--period', period]
   else return
   try {
-    const url = resolveBaseUrl(opts)
-    if (new URL(url).origin !== url) return
-    const text = await run(command, token, url)
+    const url = new URL(resolveBaseUrl(opts))
+    if (url.href !== url.origin + '/') return
+    const text = await run(command, token, url.origin)
     if (!text || text.includes(token)) return
     const data = JSON.parse(text)
     if (!data || data.error || data.isError || data.ok === false || JSON.stringify(data).includes(token)) return

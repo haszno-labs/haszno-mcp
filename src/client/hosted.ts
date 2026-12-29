@@ -21,18 +21,20 @@ export async function listHostedTools(opts: HttpOptions): Promise<Map<string, bo
   const seen = new Set<string>()
   let cursor: string | undefined
   for (let id = 1; id <= 20; id++) {
-    const answer: { result?: ToolPage; error?: unknown } = await request(
+    const answer: { jsonrpc: string; id: number; result?: ToolPage; error?: unknown } = await request(
       'POST', '/api/mcp',
       { jsonrpc: '2.0', id, method: 'tools/list', params: cursor ? { cursor } : {} },
-      opts, { read: true, accept: 'application/json, text/event-stream' },
+      opts, { read: true, accept: 'application/json, text/event-stream', listId: id },
     )
-    if (answer.error || !Array.isArray(answer.result?.tools)) throw new Error('Invalid hosted tool list')
+    if (answer?.jsonrpc !== '2.0' || answer.id !== id || answer.error || !Array.isArray(answer.result?.tools)) {
+      throw new Error('Invalid hosted tool list')
+    }
     for (const tool of answer.result.tools) {
       if (/^haszno_[a-z0-9_]+$/.test(tool.name)) tools.set(tool.name, tool.annotations?.readOnlyHint === true)
     }
     cursor = answer.result.nextCursor
-    if (!cursor) return tools
-    if (typeof cursor !== 'string' || seen.has(cursor)) break
+    if (cursor === undefined) return tools
+    if (typeof cursor !== 'string' || !cursor || seen.has(cursor)) break
     seen.add(cursor)
   }
   throw new Error('Incomplete hosted tool list')

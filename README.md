@@ -44,7 +44,7 @@ the current hosted catalogue for mapped tools and the exact name (`haszno_diagno
 A listing is not authorization. A null `hostedTools` means verification was unavailable.
 Discovery does not run tools or change the local tool set.
 
-After transport or uncoded gateway failures, local stdio can retry only `haszno_today`
+After transport or empty gateway failures, local stdio can retry only `haszno_today`
 and `haszno_stores_overview` via the matching `@haszno/cli` 0.35.x installed alongside
 the MCP package, or set `HASZNO_CLI_PATH` to its trusted absolute executable path.
 The CLI gets the same origin and shop token (stdin), not your saved profile.

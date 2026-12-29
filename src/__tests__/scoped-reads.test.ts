@@ -19,8 +19,8 @@ it('intersects task matches with the paged hosted list and never executes a sugg
       { id: 'report', access: 'allowed', mcp: 'haszno_today', guidance: 'verbose' },
       { id: 'write', access: 'blocked', mcp: 'haszno_undo', cli: 'not allowed' },
     ] }))
-    .mockResolvedValueOnce(Response.json({ result: { tools: [{ name: 'haszno_undo' }], nextCursor: 'page2' } }))
-    .mockResolvedValueOnce(Response.json({ result: { tools: [
+    .mockResolvedValueOnce(Response.json({ jsonrpc: '2.0', id: 1, result: { tools: [{ name: 'haszno_undo' }], nextCursor: 'page2' } }))
+    .mockResolvedValueOnce(Response.json({ jsonrpc: '2.0', id: 2, result: { tools: [
       { name: 'haszno_today', annotations: { readOnlyHint: true } }, { name: 'haszno_unrelated' },
     ] } }))
   const server = new McpServer({ name: 's', version: '1' })
@@ -39,12 +39,14 @@ it('intersects task matches with the paged hosted list and never executes a sugg
     ])
     const lookup = () => client.callTool({ name: 'haszno_capabilities', arguments: { query: 'context', compact: true, limit: 1 } })
     const map = { matches: [{ id: 'report', access: 'allowed', mcp: 'haszno_today' }] }
-    fetch.mockResolvedValueOnce(Response.json(map)).mockResolvedValueOnce(Response.json({ result: {
+    const page = JSON.stringify({ jsonrpc: '2.0', id: 1, result: {
       tools: [{ name: 'haszno_today' }, { name: 'haszno_context' }],
-    } }))
+    } })
+    fetch.mockResolvedValueOnce(Response.json(map)).mockResolvedValueOnce(new Response(
+      'data: {"id":2}\n\ndata: ' + page + '\n\n', { headers: { 'Content-Type': 'text/event-stream' } }))
     expect(JSON.stringify((await lookup()).content)).toContain('haszno_context')
     fetch.mockResolvedValueOnce(Response.json(map))
-    for (let i = 0; i < 2; i++) fetch.mockResolvedValueOnce(Response.json({ result: { tools: [], nextCursor: 'loop' } }))
+    for (const id of [1, 2]) fetch.mockResolvedValueOnce(Response.json({ jsonrpc: '2.0', id, result: { tools: [], nextCursor: 'loop' } }))
     expect((await lookup()).content).toEqual([{ type: 'text', text: JSON.stringify({ ...map, hasMore: false, hostedTools: null }) }])
   } finally {
     await client.close()
@@ -81,6 +83,9 @@ it('recovers today through a compatible sibling CLI with a pinned origin and std
     const result = await client.callTool({ name: 'haszno_today', arguments: {} })
     expect(result.content).toEqual([{ type: 'text', text: JSON.stringify({ calm: true, todos: [], notChecked: [] }) }])
     expect(fetch).toHaveBeenCalledTimes(2)
+    fetch.mockResolvedValueOnce(Response.json({ error: { code: -32602, message: 'refused' } }, { status: 503 }))
+    expect((await client.callTool({ name: 'haszno_today', arguments: {} })).isError).toBe(true)
+    expect(fetch).toHaveBeenCalledTimes(3)
   } finally {
     vi.unstubAllEnvs()
     await client.close()

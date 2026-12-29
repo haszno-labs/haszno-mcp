@@ -29,6 +29,7 @@ export const SHOP_TOKEN_PREFIX = 'haszno_'
 
 /** Transport failure, distinct from an HTTP refusal or a malformed RPC answer. */
 export class NetworkFailure extends Error {}
+export class EmptyGatewayFailure extends HasznoApiError {}
 
 /** Returns true when `key` is a server-issued shop API token. */
 export function isShopToken(key: string | undefined): key is string {
@@ -188,13 +189,37 @@ function retryAfterMs(response: Response): number | undefined {
   return ms <= MAX_RETRY_AFTER_MS ? ms : undefined
 }
 
+/** A tools/list stream can remain open after its answer. Ignore notifications and other IDs. */
+async function rpcEvent(response: Response, id: number): Promise<string> {
+  const reader = response.body!.getReader()
+  const decoder = new TextDecoder()
+  let pending = ''
+  let bytes = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done || (bytes += value.byteLength) > MAX_BINARY_BYTES) return ''
+      pending += decoder.decode(value, { stream: true })
+      const events = pending.split(/\r?\n\r?\n/)
+      pending = events.pop()!
+      for (const event of events) {
+        const data = event.split(/\r?\n/).filter(line => line.startsWith('data:'))
+          .map(line => line.slice(5).trimStart()).join('\n')
+        if (data && JSON.parse(data)?.id === id) return data
+      }
+    }
+  } finally {
+    void reader.cancel().catch(() => {})
+  }
+}
+
 export async function request<T>(
   method: string,
   path: string,
   body: unknown,
   opts: HttpOptions,
   // read: a POST that changes nothing, so it is retried like a GET.
-  { read = isRead(method), accept = 'application/json' }: { read?: boolean; accept?: string } = {},
+  { read = isRead(method), accept = 'application/json', listId }: { read?: boolean; accept?: string; listId?: number } = {},
 ): Promise<T> {
   const url = `${resolveBaseUrl(opts)}${path}`
   // Before the attempts: a refused URL is not a lost write.
@@ -232,7 +257,8 @@ export async function request<T>(
         body: body !== undefined ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       }, opts.fetch)
-      text = await response.text()
+      text = listId !== undefined && response.ok && response.headers.get('content-type')?.startsWith('text/event-stream')
+        ? await rpcEvent(response, listId) : await response.text()
     } catch (err) {
       failure = err
     } finally {
@@ -246,11 +272,18 @@ export async function request<T>(
       continue
     }
 
+    // A structured MCP error can be a refusal even under a gateway status. Never replay it.
+    if (path === '/api/mcp' && response.status >= 500 && (failure || text.trim())) {
+      throw apiError(read ? 'GET' : method, response, text)
+    }
     if ((response.status === 429 || (read && response.status >= 500)) && attempt < maxRetries - 1) {
       retryAfter = retryAfterMs(response)
       continue
     }
 
+    if (read && path === '/api/mcp' && [502, 503, 504].includes(response.status)) {
+      throw new EmptyGatewayFailure(response.status, `HTTP ${response.status}`)
+    }
     if (!response.ok) throw apiError(read ? 'GET' : method, response, text)
 
     // 204 or empty body
