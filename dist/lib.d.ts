@@ -1137,6 +1137,7 @@ interface HasznoClient {
         listServices(): Promise<BookingServiceItem[]>;
         requestApproval(method: 'PUT' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: Record<string, unknown>): Promise<{
             id: number;
+            status?: string;
             approvalUrl?: string;
             expiresAt?: string;
         }>;
@@ -1237,9 +1238,9 @@ declare function registerModulesTools(server: McpServer, client: HasznoClient): 
  *   haszno_booking_get_setup        — read current booking config (page, services, resources, hours, checklist)
  *   haszno_booking_apply_setup      — bulk-apply setup; dryRun returns a change-list; confirm:true requests approval
  *   haszno_booking_set_theme        — partial theme update (accent, background, radius, font, logo, cover, headline, button)
- *   haszno_booking_upsert_service   — create or update a service (matched by id or name)
+ *   haszno_booking_upsert_service   — create a service; preview by name, request updates by id
  *   haszno_booking_delete_service   — soft-delete a service by id (confirm required)
- *   haszno_booking_upsert_resource  — create or update a resource (matched by id or name)
+ *   haszno_booking_upsert_resource  — create a resource; preview by name, request updates by id
  *   haszno_booking_delete_resource  — soft-delete a resource by id (confirm required)
  *   haszno_booking_set_hours        — replace the full weekly schedule (confirm required)
  *   haszno_booking_add_closure      — add a date exception / closure

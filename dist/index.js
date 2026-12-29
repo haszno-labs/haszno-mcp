@@ -1001,7 +1001,10 @@ var CORE_TOOLS = [
   "haszno_connections_list",
   "haszno_modules_manifest"
 ];
-var inGroup = (tool, group) => group === "core" ? CORE_TOOLS.includes(tool) : (group === "booking" || group.startsWith("booking_")) && tool === "haszno_api_call_status" || tool === `haszno_${group}` || tool.startsWith(`haszno_${group}_`);
+var inGroup = (tool, group) => group === "core" ? CORE_TOOLS.includes(tool) : (
+  // Additional status access below must not count as a matching booking tool.
+  tool === `haszno_${group}` || tool.startsWith(`haszno_${group}_`)
+);
 function parseReadOnly(value) {
   if (value === void 0) return false;
   const v = value.trim().toLowerCase();
@@ -1108,7 +1111,8 @@ function filterTools(server, groups) {
     target[method] = (name, ...rest) => {
       const matching = groups.filter((group) => inGroup(name, group));
       matching.forEach((group) => unmatched.delete(group));
-      return matching.length || ALWAYS.includes(name) ? original(name, ...rest) : void 0;
+      const bookingStatus = name === "haszno_api_call_status" && groups.some((g) => g === "booking" || g.startsWith("booking_"));
+      return matching.length || bookingStatus || ALWAYS.includes(name) ? original(name, ...rest) : void 0;
     };
   }
   return () => [...unmatched];
@@ -6460,8 +6464,9 @@ function registerBookingTools(server, client) {
         preview: true,
         dryRun: true,
         id: row.id,
+        name: row.name,
         changes,
-        message: "Nothing changed. Review the fields and send the id and confirm:true to request owner approval."
+        message: "Nothing changed. Review the fields and send the id, the exact returned name unless renaming, and confirm:true to request owner approval."
       });
     }
     if (!changes.length) return text({ changed: false, id, message: "Already up to date." });
@@ -6470,6 +6475,9 @@ function registerBookingTools(server, client) {
   async function queue(method, path5, body, changes) {
     const request2 = await client.booking.requestApproval(method, path5, body);
     if (!Number.isSafeInteger(request2?.id)) return refuse("No approval id returned. Check pending requests before retrying.");
+    if (request2.status && request2.status !== "pending") {
+      return text({ pending: false, status: request2.status, next: { tool: "haszno_api_call_status", actionId: request2.id } });
+    }
     return text({
       pending: true,
       approvalUrl: request2.approvalUrl,

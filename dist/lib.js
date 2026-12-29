@@ -2650,8 +2650,9 @@ function registerBookingTools(server, client) {
         preview: true,
         dryRun: true,
         id: row.id,
+        name: row.name,
         changes,
-        message: "Nothing changed. Review the fields and send the id and confirm:true to request owner approval."
+        message: "Nothing changed. Review the fields and send the id, the exact returned name unless renaming, and confirm:true to request owner approval."
       });
     }
     if (!changes.length) return text({ changed: false, id, message: "Already up to date." });
@@ -2660,6 +2661,9 @@ function registerBookingTools(server, client) {
   async function queue(method, path3, body, changes) {
     const request2 = await client.booking.requestApproval(method, path3, body);
     if (!Number.isSafeInteger(request2?.id)) return refuse("No approval id returned. Check pending requests before retrying.");
+    if (request2.status && request2.status !== "pending") {
+      return text({ pending: false, status: request2.status, next: { tool: "haszno_api_call_status", actionId: request2.id } });
+    }
     return text({
       pending: true,
       approvalUrl: request2.approvalUrl,
