@@ -413,7 +413,7 @@ async function request(method, path5, body, opts, { read: read2 = isRead(method)
         if (!read2 && rpc && typeof rpc === "object" && ("result" in rpc || "method" in rpc)) {
           throw lostWriteError("Uncertain RPC response");
         }
-        if (rpc && typeof rpc === "object" && ("id" in rpc || "jsonrpc" in rpc) && (rpc.jsonrpc !== "2.0" || rpc.id !== rpcId && !(rpc.id === null && rpc.error))) {
+        if (rpc && typeof rpc === "object" && ("id" in rpc || "jsonrpc" in rpc) && (rpc.jsonrpc !== "2.0" || rpc.id !== rpcId && !(read2 && rpc.id === null && rpc.error))) {
           if (!read2) throw lostWriteError("Mismatched hosted MCP response");
           throw apiError("GET", response, "");
         }
