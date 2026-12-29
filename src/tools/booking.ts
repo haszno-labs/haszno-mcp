@@ -132,7 +132,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
     if (!row) {
       if (id !== undefined) return refuse('Unknown id. Nothing was created.')
       const body = list === 'services' ? { durationMin: 60, ...input } : input
-      if (dryRun) return text({ preview: true, dryRun: true, action: 'create', after: body })
+      if (dryRun || confirm === false) return text({ preview: true, dryRun: true, action: 'create', after: body })
       return list === 'services'
         ? text({ action: 'created', service: await client.booking.createService(body) })
         : text({ action: 'created', resource: await client.booking.createResource(body) })
@@ -147,7 +147,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
         message: 'Nothing changed. Review the fields and send the id and confirm:true to request owner approval.' })
     }
     if (!changes.length) return text({ changed: false, id, message: 'Already up to date.' })
-    return queue('PATCH', `${list}/${id}`, input, changes)
+    return queue('PATCH', `${list}/${id}`, Object.fromEntries(changes.map(({ field, after }) => [field, after])), changes)
   }
 
   async function queue(method: 'PATCH' | 'PUT' | 'POST' | 'DELETE', path: string, body?: Record<string, unknown>, changes?: unknown[]) {
@@ -393,7 +393,7 @@ export function registerBookingTools(server: McpServer, client: HasznoClient): v
       inputSchema: {
         rows: HoursRowsSchema.optional().describe('All opening hours as rows; the only form that can give one resource its own hours.'),
         hours: HoursMapSchema.optional().describe('All opening hours ' + HOURS_MAP_HINT),
-        confirm: z.boolean().optional().describe('true = write. Without it the tool only shows the change.'),
+        confirm: z.boolean().optional().describe('true = request owner approval. Without it the tool only shows the change.'),
       },
     },
     async (args) => {

@@ -30,7 +30,7 @@ export const CORE_TOOLS: readonly string[] = [
 
 const inGroup = (tool: string, group: string) =>
   group === 'core' ? CORE_TOOLS.includes(tool) :
-    (group === 'booking' && tool === 'haszno_api_call_status') ||
+    ((group === 'booking' || group.startsWith('booking_')) && tool === 'haszno_api_call_status') ||
     tool === `haszno_${group}` || tool.startsWith(`haszno_${group}_`)
 
 /**

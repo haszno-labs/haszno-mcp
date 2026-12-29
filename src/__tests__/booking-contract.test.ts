@@ -103,6 +103,7 @@ describe('services and resources', () => {
     const { sent, call } = await connect(lists)
     const service = await call('upsert_service', { name: ' HAJVÁGÁS ', priceHuf: 5000, confirm: true })
     const resource = await call('upsert_resource', { name: 'anna', active: false })
+    await call('upsert_service', { name: 'New', confirm: false })
     expect(JSON.parse(service.text)).toMatchObject({ preview: true, id: 7, changes: [{ field: 'priceHuf', after: 5000 }] })
     expect(JSON.parse(resource.text)).toMatchObject({ preview: true, id: 9 })
     expect(sent.every(r => r.method === 'GET')).toBe(true)
@@ -113,6 +114,12 @@ describe('services and resources', () => {
     const result = await call('upsert_service', { id: 7, name: 'Hajvágás', confirm: true })
     expect(JSON.parse(result.text)).toMatchObject({ changed: false })
     expect(sent.every(r => r.method === 'GET')).toBe(true)
+  })
+
+  it('only queues fields that differ from the current row', async () => {
+    const { sent, call } = await connect(lists)
+    await call('upsert_service', { id: 7, name: 'Hajvágás', priceHuf: 5000, confirm: true })
+    expect(sent.at(-1)?.body.body).toEqual({ priceHuf: 5000 })
   })
 
   it('queues an explicit edit only after confirmation, never PATCHes directly', async () => {
