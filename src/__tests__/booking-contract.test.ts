@@ -162,10 +162,13 @@ describe('haszno_booking_add_closure', () => {
   })
 })
 
-it('marks what replaces, deletes or goes public as destructive', async () => {
+it('marks updates, replacements, deletions and publishing as destructive writes', async () => {
   const { client } = await connect()
   const { tools } = await client.listTools()
-  const destructive = tools.filter((t) => t.annotations?.destructiveHint === true).map((t) => t.name.replace('haszno_booking_', ''))
-  expect(destructive.sort()).toEqual(['apply_setup', 'delete_resource', 'delete_service', 'publish', 'set_hours'])
+  const destructive = tools.filter((t) => t.annotations?.destructiveHint === true)
+  expect(destructive.map((t) => t.name.replace('haszno_booking_', '')).sort()).toEqual([
+    'apply_setup', 'delete_resource', 'delete_service', 'publish', 'set_hours', 'upsert_resource', 'upsert_service',
+  ])
+  expect(destructive.every((t) => t.annotations?.readOnlyHint === false)).toBe(true)
   expect(tools.every((t) => t.annotations?.destructiveHint !== undefined)).toBe(true)
 })
