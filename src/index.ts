@@ -127,7 +127,7 @@ async function main() {
           booking: ['haszno_booking_*'],
           repos: ['haszno_repo_*'],
           docs: ['haszno_docs_search', 'haszno_docs_read'],
-          seoAndMarketData: ['haszno_market_*'],
+          ...(!readOnlyMode && { seoAndMarketData: ['haszno_market_*'] }),
           notes: [
             'haszno_proposals_approve / reject / rollback are NOT available — requires human session',
             'Tools a shop token cannot use are not listed',

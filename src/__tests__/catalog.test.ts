@@ -443,7 +443,7 @@ describe('registerCatalogTools()', () => {
       const ann = tools.get('haszno_catalog_sync_supplier')!.config.annotations as Record<string, boolean>
       expect(ann.readOnlyHint).toBe(false)
       expect(ann.idempotentHint).toBe(true)
-      expect(ann.destructiveHint).toBe(false)
+      expect(ann.destructiveHint).toBe(true)
     })
   })
 })

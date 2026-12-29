@@ -1,5 +1,5 @@
 /**
- * MCP tools — SEO and market data (Haszno Data API, GET /api/data/v1/*). Read-only.
+ * MCP tools — SEO and market data (Haszno Data API, GET /api/data/v1/*). Successful queries can spend credits.
  *
  * The hosted server (haszno.com/api/mcp) registers its own copy: a tool that both have keeps the same name and inputs. Do not export this
  * from lib.ts, or the hosted server would register every tool twice.
@@ -126,7 +126,7 @@ export function registerMarketTools(server: McpServer, opts: HttpOptions): void 
       title: tool.title,
       description: `${tool.description} Costs ${tool.cost} Data API credit${tool.cost > 1 ? 's' : ''}. ${RULES}`,
       inputSchema: tool.input,
-      annotations: { readOnlyHint: true, destructiveHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true },
     }, async (args: Record<string, unknown>) => {
       const query = new URLSearchParams()
       for (const [key, value] of Object.entries(args)) if (value !== undefined) query.set(key, String(value))
