@@ -147,9 +147,9 @@ describe('tool list for a shop token', () => {
     const all = toolNames()
     const shop = toolNames(SHOP_TOKEN_UNSUPPORTED)
     expect(all).toEqual(expect.arrayContaining([...SHOP_TOKEN_UNSUPPORTED]))
-    // The numbers of the READMEs: 148 with a shop token, 186 with other credentials (those go without the nine hosted tools).
-    expect(all).toHaveLength(186 + 9)
-    expect(shop).toHaveLength(148)
+    // The numbers of the READMEs: 150 with a shop token, 188 with other credentials (those go without the nine hosted tools).
+    expect(all).toHaveLength(188 + 9)
+    expect(shop).toHaveLength(150)
     // A misspelled name would silently leave a tool out of HASZNO_TOOLS=core.
     expect(all).toEqual(expect.arrayContaining([...CORE_TOOLS]))
     expect(shop).toContain('haszno_feeds_outbound_info')

@@ -127,7 +127,7 @@ var HasznoApiError = class extends Error {
 // package.json
 var package_default = {
   name: "@haszno/mcp",
-  version: "0.18.2",
+  version: "0.19.0",
   mcpName: "io.github.haszno-labs/haszno",
   description: "MCP server for Haszno: SEO data (keywords, backlinks, competitors, site audits), market prices, and your webshop's products, pricing and orders",
   keywords: [
@@ -4493,24 +4493,36 @@ function json3(value) {
 function fail(e, context, opts = {}) {
   let text2 = `${context}: ${String(e)}`;
   if (e instanceof HasznoApiError) {
-    const hint = e.code === "no_profile" ? " \u2014 el\u0151bb kell \xE1ll\xE1sprofil: haszno_shop_job_profile_save, majd haszno_shop_job_cv_upload (a felhaszn\xE1l\xF3 adataival \xE9s j\xF3v\xE1hagy\xE1s\xE1val)." : e.code === "plan_required" ? " \u2014 az AI-\u0171rlapkit\xF6lt\xE9s a Haszno \xC1ll\xE1s Plusz r\xE9sze; a felhaszn\xE1l\xF3 a haszno.com-on v\xE1laszthat csomagot." : e.status === 401 ? " \u2014 Haszno API-kulcs kell (haszno_\u2026 token)." : e.status === 403 && opts.write ? " \u2014 \xEDr\xE1si m\u0171velethez \xEDr\xE1si jog\xFA token kell (scope: write), ha a hiba nem m\xE1st mond." : e.status === 410 ? " \u2014 az \xE1ll\xE1s lej\xE1rt, keress m\xE1sikat." : e.status === 429 ? " \u2014 t\xFAl sok k\xE9r\xE9s, pr\xF3b\xE1ld \xFAjra k\xE9s\u0151bb." : "";
+    const hint = e.code === "no_profile" ? " \u2014 el\u0151bb kell \xE1ll\xE1sprofil: haszno_shop_job_profile_save, majd haszno_shop_job_cv_upload (a felhaszn\xE1l\xF3 adataival \xE9s j\xF3v\xE1hagy\xE1s\xE1val)." : e.code === "no_cv" ? " \u2014 \xF6n\xE9letrajz vagy k\xE9szs\xE9gek kellenek a felhaszn\xE1l\xF3 \xE1ll\xE1skeres\u0151i profilj\xE1ban: https://haszno.com/oneletrajzom." : e.code === "unknown_place" ? " \u2014 \xEDrd ki a telep\xFCl\xE9s teljes nev\xE9t, vagy add meg a country param\xE9tert is." : e.code === "plan_required" ? " \u2014 az AI-\u0171rlapkit\xF6lt\xE9s a Haszno \xC1ll\xE1s Plusz r\xE9sze; a felhaszn\xE1l\xF3 a haszno.com-on v\xE1laszthat csomagot." : e.status === 401 ? " \u2014 Haszno API-kulcs kell (haszno_\u2026 token)." : e.status === 403 && opts.write ? " \u2014 \xEDr\xE1si m\u0171velethez \xEDr\xE1si jog\xFA token kell (scope: write), ha a hiba nem m\xE1st mond." : e.status === 410 ? " \u2014 az \xE1ll\xE1s lej\xE1rt, keress m\xE1sikat." : e.status === 429 ? " \u2014 t\xFAl sok k\xE9r\xE9s, pr\xF3b\xE1ld \xFAjra k\xE9s\u0151bb." : "";
     const meta = [e.code ? `code: ${e.code}` : "", e.requestId ? `requestId: ${e.requestId}` : ""].filter(Boolean).join(", ");
     text2 = `${context}: [${e.status}] ${e.message}${hint}${meta ? ` (${meta})` : ""}`;
   }
   return { content: [{ type: "text", text: text2 }], isError: true };
 }
+function notServedYet(e, route) {
+  if (!(e instanceof HasznoApiError)) return false;
+  if (route === "best") return e.status === 400 && /^(?:Érvénytelen állás|Invalid job posting)\.?$/.test(e.message);
+  return e.status === 404 && (e.code === "not_found" || !e.code) && !/^(?:Állás nem található|Job not found)/.test(e.message);
+}
+var NOT_YET = "a Haszno szervere ezt a h\xEDv\xE1st m\xE9g nem ismeri (nem az \xE1ll\xE1s hi\xE1nyzik). Haszn\xE1ld a haszno_jobs_search \xE9s a haszno_job_get eszk\xF6zt.";
+var CHANCE = "chance {score 0\u2013100, level high (70+)/medium (40+)/low, method ai|keywords, met, missing (not mentioned in the CV), blockers (a missing licence, language, degree or experience that may decide), summary}. The score says how well the CV covers the posting: never present it as the probability of being hired. ";
+var PLACE = z16.string().min(1).max(100).optional().describe("Town, accents optional, e.g. B\xE9k\xE9scsaba");
+var KM = z16.number().min(0).max(200).optional().describe("Radius around place in km (default 30)");
+var SECTOR = (list) => z16.string().regex(/^[a-z_]{2,30}$/).optional().describe(`Field (szakter\xFClet): ${list}`);
 var SECTORS = "it, ertekesites, ugyfelszolgalat, adminisztracio, penzugy, marketing, vendeglatas, epitoipar, gyartas, logisztika, egeszsegugy, oktatas, mezogazdasag, szepsegipar, ai, mernok, menedzsment, jog, forditas, takaritas, egyeb";
 function registerExternalJobTools(server, opts) {
   server.registerTool(
     "haszno_jobs_search",
     {
       title: "Search Haszno job postings",
-      description: "Searches the Haszno job board (haszno.com/hu/allasok: ~20k live postings from LinkedIn, Himalayas, arbeitnow, \u2026). Each item: id, title, company, location {text, countries (ISO2), regions, worldwide, remote}, salary {min, max, currency, period, hufMin, hufMax} or null when the posting shows no pay, trust {score 0\u2013100, level high(80\u2013100)/medium(55\u201379)/low(0\u201354), warning (scam signals)}, sector, employment, postedAt, source, sourceUrl (where the application is submitted), hasznoUrl, applyCount. Any Haszno API token works (read scope is enough). Postings come from public sources: check trust.warning before recommending one. GET /api/v1/shop/agent/jobs",
+      description: "Searches the Haszno job board (haszno.com/hu/allasok: ~20k live postings from LinkedIn, Himalayas, arbeitnow, \u2026). Each item: id, title, company, location {text, countries (ISO2), regions, worldwide, remote}, salary {min, max, currency, period, hufMin, hufMax} or null when the posting shows no pay, trust {score 0\u2013100, level high(80\u2013100)/medium(55\u201379)/low(0\u201354), warning (scam signals)}, sector, employment, postedAt, source, sourceUrl (where the application is submitted), hasznoUrl, applyCount. Put a town into place, not into q; items then have distanceKm. understood {q, place, km} says how the search was read. When nothing is found, suggestions [{change, params, total}] lists wider searches that do have results: offer them. Any Haszno API token works (read scope is enough). Postings come from public sources: check trust.warning before recommending one. GET /api/v1/shop/agent/jobs",
       inputSchema: {
         q: z16.string().max(200).optional().describe("Text in the job title or company name"),
+        place: PLACE,
+        km: KM,
         country: z16.string().regex(/^[A-Za-z]{2}$/).optional().describe("ISO2 country code, e.g. HU, SK, DE. Worldwide postings also match."),
         remote: z16.boolean().optional().describe("Only remote postings"),
-        sector: z16.string().regex(/^[a-z_]{2,30}$/).optional().describe(`Field (szakter\xFClet): ${SECTORS}`),
+        sector: SECTOR(SECTORS),
         employment: z16.string().max(40).optional().describe("Employment type as on the board, e.g. full_time, part_time, contract"),
         withSalary: z16.boolean().optional().describe("Only postings that state pay"),
         posted: z16.enum(["24h", "3d", "7d", "30d"]).optional().describe("Posted within"),
@@ -4529,6 +4541,8 @@ function registerExternalJobTools(server, opts) {
           if (v !== void 0 && v !== null && v !== "") qs2.set(k, String(v));
         };
         set("q", args.q);
+        set("place", args.place);
+        set("km", args.km);
         set("country", args.country?.toUpperCase());
         if (args.remote) qs2.set("remote", "1");
         set("sector", args.sector);
@@ -4541,9 +4555,62 @@ function registerExternalJobTools(server, opts) {
         set("page", args.page);
         set("pageSize", args.pageSize);
         const suffix = qs2.toString() ? `?${qs2}` : "";
-        return json3(await get(`/api/v1/shop/agent/jobs${suffix}`, opts));
+        const found = await get(`/api/v1/shop/agent/jobs${suffix}`, opts);
+        return json3(args.place && !found.understood ? { warning: "A szerver a telep\xFCl\xE9s sz\u0171r\xE9s\xE9t m\xE9g nem ismeri: ezek az \xE1ll\xE1sok b\xE1rhol lehetnek. N\xE9zd meg mindegyikn\xE9l a location mez\u0151t.", ...found } : found);
       } catch (e) {
         return fail(e, "jobs_search");
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_jobs_best",
+    {
+      title: "Job postings that fit my CV best",
+      description: `The job-board postings that the user's own Haszno CV or skills cover best, best first. Free: no AI call, nothing is stored. Answer: hasCv, considered, items as in haszno_jobs_search with ${CHANCE}409 no_cv: the user has neither a CV nor skills on Haszno. GET /api/v1/shop/agent/jobs/best`,
+      inputSchema: {
+        place: PLACE,
+        km: KM,
+        country: z16.string().regex(/^[A-Za-z]{2}$/).optional().describe("ISO2 country code, e.g. HU, SK, DE"),
+        remote: z16.boolean().optional().describe("Only remote postings"),
+        sector: SECTOR(SECTORS),
+        posted: z16.enum(["24h", "3d", "7d", "30d"]).optional().describe("Posted within"),
+        limit: z16.number().int().min(1).max(20).optional().describe("How many (default 10, max 20)")
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true }
+    },
+    async (args) => {
+      try {
+        const qs2 = new URLSearchParams();
+        const set = (k, v) => {
+          if (v !== void 0 && v !== "") qs2.set(k, String(v));
+        };
+        set("place", args.place);
+        set("km", args.km);
+        set("country", args.country?.toUpperCase());
+        if (args.remote) qs2.set("remote", "1");
+        set("sector", args.sector);
+        set("posted", args.posted);
+        set("limit", args.limit);
+        const suffix = qs2.toString() ? `?${qs2}` : "";
+        return json3(await get(`/api/v1/shop/agent/jobs/best${suffix}`, opts));
+      } catch (e) {
+        return fail(notServedYet(e, "best") ? NOT_YET : e, "jobs_best");
+      }
+    }
+  );
+  server.registerTool(
+    "haszno_job_chance",
+    {
+      title: "How well my CV fits a job",
+      description: `How well the user's own Haszno CV covers one job-board posting. Free: no AI call, nothing is stored. Answer: jobId, ${CHANCE}cvTips: CV edits. Suggest only what is true of the user, never invented experience. 409 no_cv, 410 expired. GET /api/v1/shop/agent/jobs/{id}/chance`,
+      inputSchema: { id: z16.number().int().positive().describe("Job id from haszno_jobs_search or haszno_jobs_best") },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true }
+    },
+    async (args) => {
+      try {
+        return json3(await get(`/api/v1/shop/agent/jobs/${args.id}/chance`, opts));
+      } catch (e) {
+        return fail(notServedYet(e, "chance") ? NOT_YET : e, "job_chance");
       }
     }
   );
