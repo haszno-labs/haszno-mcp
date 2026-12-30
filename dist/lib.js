@@ -559,8 +559,8 @@ function notServedYet(e, route) {
 }
 var NOT_YET = "a Haszno szervere ezt a h\xEDv\xE1st m\xE9g nem ismeri (nem az \xE1ll\xE1s hi\xE1nyzik). Haszn\xE1ld a haszno_jobs_search \xE9s a haszno_job_get eszk\xF6zt.";
 var CHANCE = "chance {score 0\u2013100, level high (70+)/medium (40+)/low, method ai|keywords, met, missing (not mentioned in the CV), blockers (a missing licence, language, degree or experience that may decide), summary}. The score says how well the CV covers the posting: never present it as the probability of being hired. ";
-var PLACE = z.string().min(1).max(100).optional().describe("Town, accents optional, e.g. B\xE9k\xE9scsaba");
-var KM = z.number().min(0).max(200).optional().describe("Radius around place in km (default 30)");
+var PLACE = z.string().trim().min(1).max(100).optional().describe("Town, accents optional, e.g. B\xE9k\xE9scsaba");
+var KM = z.number().min(0).max(200).optional().describe("Radius around place in km (default 30); without place it does nothing");
 var SECTOR = (list) => z.string().regex(/^[a-z_]{2,30}$/).optional().describe(`Field (szakter\xFClet): ${list}`);
 var SECTORS = "it, ertekesites, ugyfelszolgalat, adminisztracio, penzugy, marketing, vendeglatas, epitoipar, gyartas, logisztika, egeszsegugy, oktatas, mezogazdasag, szepsegipar, ai, mernok, menedzsment, jog, forditas, takaritas, egyeb";
 function registerExternalJobTools(server, opts) {
