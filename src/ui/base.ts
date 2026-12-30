@@ -123,6 +123,8 @@ export const MCP_APPS_PROTOCOL_JS = `
     // init response (id='mcp-init')
     if(msg.id==='mcp-init'&&msg.result){
       initialized=true;
+      // The host sends the tool result only after this.
+      send({jsonrpc:JSONRPC,method:'ui/notifications/initialized',params:{}});
       if(pendingRender){var d=pendingRender;pendingRender=null;window.__render(d);}
       return;
     }

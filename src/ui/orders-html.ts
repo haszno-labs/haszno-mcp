@@ -9,7 +9,7 @@ function showMsg(type,text){
   box.className=type==='ok'?'success-box':'error-box';box.textContent=text;
   document.getElementById('root').prepend(box);setTimeout(function(){box.remove()},5000);
 }
-function setLoading(el,v){if(el){el.disabled=v;if(v)el.textContent='…';}}
+function setLoading(el,v){if(!el)return;el.disabled=v;if(v){el.dataset.label=el.textContent;el.textContent='…';}else if(el.dataset.label)el.textContent=el.dataset.label;}
 
 var STATUS_MAP={
   received:{cls:'chip-warn',label:'Megérkezett'},

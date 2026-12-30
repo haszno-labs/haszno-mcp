@@ -438,6 +438,15 @@ describe('registerJobTools', () => {
       expect(text).toContain('haszno.com')
     })
 
+    it.each([{ error: 'read token', code: 'forbidden' }, { error: 'read token' }])('another 403 (%o) is a missing permission, not the auto-apply switch', async (body) => {
+      const { fn } = makeFetch(403, body)
+      registerJobTools(stub.server, makeOpts(fn))
+      const result = await stub.getToolCb('haszno_shop_job_apply')({ adId: 42 })
+      expect(isError(result)).toBe(true)
+      expect(getText(result)).toContain('write')
+      expect(getText(result)).not.toContain('autoApply')
+    })
+
     it('maps profile_required (409) with next-step hint', async () => {
       const { fn } = makeFetch(409, { error: 'profile required', code: 'profile_required' })
       registerJobTools(stub.server, makeOpts(fn))

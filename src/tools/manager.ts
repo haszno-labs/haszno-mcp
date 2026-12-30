@@ -159,6 +159,7 @@ export function registerManagerTools(server: McpServer, client: HasznoClient): v
             type: 'text' as const,
             text: JSON.stringify({ error: `Érvénytelen dátum formátum: "${day}". Használj YYYY-MM-DD-t.` }),
           }],
+          isError: true as const,
         }
       }
 
@@ -249,6 +250,7 @@ export function registerManagerTools(server: McpServer, client: HasznoClient): v
               error: `Érvénytelen dátum formátum: "${args.day}". Használj YYYY-MM-DD-t.`,
             }),
           }],
+          isError: true as const,
         }
       }
 
@@ -262,6 +264,7 @@ export function registerManagerTools(server: McpServer, client: HasznoClient): v
                 error: `Érvénytelen sourceUrl: "${item.sourceUrl}". Csak http(s) engedélyezett.`,
               }),
             }],
+            isError: true as const,
           }
         }
       }
@@ -402,6 +405,7 @@ export function registerManagerTools(server: McpServer, client: HasznoClient): v
               type: 'text' as const,
               text: JSON.stringify({ error: 'felvetel típushoz productId kötelező.' }),
             }],
+            isError: true as const,
           }
         }
         actionInput = { type: 'felvetel', productId: args.productId }
@@ -412,6 +416,7 @@ export function registerManagerTools(server: McpServer, client: HasznoClient): v
               type: 'text' as const,
               text: JSON.stringify({ error: 'levetel típushoz productId kötelező.' }),
             }],
+            isError: true as const,
           }
         }
         actionInput = { type: 'levetel', productId: args.productId }
@@ -422,6 +427,7 @@ export function registerManagerTools(server: McpServer, client: HasznoClient): v
               type: 'text' as const,
               text: JSON.stringify({ error: 'ar típushoz productId és priceGross kötelező.' }),
             }],
+            isError: true as const,
           }
         }
         actionInput = { type: 'ar', productId: args.productId, priceGross: args.priceGross }
@@ -433,6 +439,7 @@ export function registerManagerTools(server: McpServer, client: HasznoClient): v
               type: 'text' as const,
               text: JSON.stringify({ error: 'import típushoz networkProductId kötelező.' }),
             }],
+            isError: true as const,
           }
         }
         actionInput = { type: 'import', networkProductId: args.networkProductId }

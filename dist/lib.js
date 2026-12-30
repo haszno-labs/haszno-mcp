@@ -140,7 +140,11 @@ var package_default = {
     "ecommerce",
     "dropshipping",
     "claude",
-    "ai-agents"
+    "ai-agents",
+    "price-data",
+    "barcode",
+    "ean",
+    "hungary"
   ],
   homepage: "https://haszno.com/en/adat-api",
   license: "MIT",
@@ -166,6 +170,7 @@ var package_default = {
   },
   files: [
     "dist",
+    "!dist/**/*.map",
     "README.md",
     "README.hu.md"
   ],
@@ -785,10 +790,13 @@ function mapApiError(e, context) {
 function mapApplyError(e, adId) {
   if (e instanceof HasznoApiError) {
     const code = e.code ?? "";
-    if (code === "auto_apply_disabled" || e.status === 403) {
+    if (code === "auto_apply_disabled") {
       return mkErr(
-        `apply: Az automatikus jelentkez\xE9s (\xFCgyn\xF6k \xE1ltal) nincs enged\xE9lyezve. A felhaszn\xE1l\xF3nak be kell kapcsolnia az \u201EAutomatikus jelentkez\xE9s \xFCgyn\xF6kkel" opci\xF3t. Ezt megteheti a Haszno webes fel\xFCleten (https://haszno.com/shop/oneletrajzom), vagy explicit felhaszn\xE1l\xF3i k\xE9r\xE9s eset\xE9n a haszno_shop_job_profile_save h\xEDv\xE1ssal (autoApply: true). API v\xE1lasz: [${e.status}] ${e.message}`
+        `apply: Az automatikus jelentkez\xE9s (\xFCgyn\xF6k \xE1ltal) nincs enged\xE9lyezve. A felhaszn\xE1l\xF3nak be kell kapcsolnia az \u201EAutomatikus jelentkez\xE9s \xFCgyn\xF6kkel" opci\xF3t. Ezt megteheti a Haszno webes fel\xFCleten (https://haszno.com/shop/oneletrajzom), vagy explicit felhaszn\xE1l\xF3i k\xE9r\xE9s eset\xE9n a haszno_shop_job_profile_save h\xEDv\xE1ssal (autoApply: true; ez a teljes profilt fel\xFCl\xEDrja, ez\xE9rt el\u0151bb olvasd ki, \xE9s k\xFCldj vissza minden mez\u0151t). API v\xE1lasz: [${e.status}] ${e.message}`
       );
+    }
+    if (e.status === 403) {
+      return mkErr(`apply: Nincs jogosults\xE1g a jelentkez\xE9shez. Ellen\u0151rizd, hogy a kulcs \xEDrhat-e (write). API v\xE1lasz: [${e.status}] ${e.message}`);
     }
     if (e.status === 409) {
       if (code === "already_applied") {
