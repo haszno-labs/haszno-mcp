@@ -10,13 +10,19 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { callHostedTool } from '../client/hosted.js'
 import { recoverRead } from '../client/cli-read.js'
 import type { HttpOptions } from '../client/http.js'
+import { PAGE_TOOLS } from './pages.js'
 
 const query = z.record(z.string(), z.string()).optional()
 const includeCustomer = z.boolean().optional().describe("true: also the customers' e-mail, phone and address. Only when the task needs them.")
 
 const PERIOD = 'Length of the period in days; compared with the equal period before.'
 
-const TOOLS: Array<{ name: string; title: string; description: string; input: z.ZodRawShape; openWorld?: true; write?: true }> = [
+/** A `write` counts as destructive unless it says `destructive: false`. */
+export interface HostedTool {
+  name: string; title: string; description: string; input: z.ZodRawShape; openWorld?: true; write?: true; destructive?: false
+}
+
+const TOOLS: HostedTool[] = [
   {
     name: 'haszno_today', title: 'Today', input: {},
     description:
@@ -110,12 +116,12 @@ const TOOLS: Array<{ name: string; title: string; description: string; input: z.
 ]
 
 export function registerHostedTools(server: McpServer, opts: HttpOptions): void {
-  for (const tool of TOOLS) {
+  for (const tool of [...TOOLS, ...PAGE_TOOLS]) {
     server.registerTool(tool.name, {
       title: tool.title,
       description: tool.description,
       inputSchema: tool.input,
-      annotations: { readOnlyHint: !tool.write, destructiveHint: tool.write ?? false, openWorldHint: tool.openWorld ?? false },
+      annotations: { readOnlyHint: !tool.write, destructiveHint: tool.destructive ?? tool.write ?? false, openWorldHint: tool.openWorld ?? false },
     }, async (args: Record<string, unknown>) => {
       try {
         return await callHostedTool(tool.name, args, opts, { read: !tool.write })

@@ -47,6 +47,7 @@ During the beta the market data is free within a daily credit budget.
 | Webshop editor | hosted server only | [Webshop](https://docs.haszno.com/en/webshop.html) |
 | Market and SEO data | `haszno_market_keyword_metrics` | [Data API](https://docs.haszno.com/en/data-api.html) |
 | Marketing and blog | `haszno_google_growth_skill`, `haszno_blog_latest` | [Marketing](https://docs.haszno.com/en/marketing.html) |
+| Haszno Artifacts (saved pages) | `haszno_page_save` | [Deployments](https://docs.haszno.com/en/deployments.html#project-pages) |
 | Studio | hosted server only | [Studio](https://docs.haszno.com/en/studio.html) |
 | Watchers and automations | `haszno_list_approvals`; changing rules: hosted server | [Automations](https://docs.haszno.com/en/automations.html) |
 | Booking | `haszno_booking_get_setup` | [Booking](https://docs.haszno.com/en/booking.html) |
@@ -177,7 +178,7 @@ the credential you provide.
 
 ### Mode 1 — Shop token (agent access, `haszno_` prefix)
 
-Shop tokens start with `haszno_` and give the roughly 150 tools of the shop: overview, products, orders, price proposals, booking,
+Shop tokens start with `haszno_` and give the roughly 160 tools of the shop: overview, products, orders, price proposals, booking,
 modules, market data, marketplace, jobs, linked repositories and any API route the key may reach. Tools that such a token
 cannot use (changing settings and rules, feed imports, connecting suppliers, …) are not listed; the hosted server has its own for most of them.
 
@@ -244,7 +245,7 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 | `HASZNO_TOOLS` | Load only some tools: `core`, or groups such as `products,orders,shop_job` (default: every tool) |
 | `HASZNO_READ_ONLY` | Set to `1`, `true`, `yes`, or `on` to register only read-only tools (default: off) |
 
-There are almost 200 tools (about 150 with a shop token). Agents that load every tool at the start spend about 37,000 tokens on the list of a
+There are almost 200 tools (about 160 with a shop token). Agents that load every tool at the start spend about 37,000 tokens on the list of a
 shop token. `HASZNO_TOOLS=core` cuts it to just over 20 tools and about 6,000 tokens: overview, products, prices, orders, and the
 `haszno_api_*` tools, which reach the rest. A group is the part of the tool name after `haszno_`, and the two can be combined:
 `core,booking`. `haszno_account_whoami`, `haszno_account_doctor`, `haszno_capabilities` and `haszno_docs_*` always stay. The filter is not a permission: use a read-only token to prevent writes.
@@ -292,6 +293,16 @@ Both are read-only and need no credentials: they fetch the public site and never
 - `haszno_api_call_status` — what became of a call that waits for approval
 
 These nine tools run on the hosted server with your token, so they follow the same rules there: scope, areas, approval, size limit.
+
+### Haszno Artifacts (`haszno_page_*`) *(shop token only)*
+Pages your agent made for you (reports, plans, charts, small tools), at https://haszno.com/app/sajat-oldalak. These run on the hosted server too.
+- `haszno_page_save` — save a new page, or a new version of one; `haszno_page_edit` — change a few passages only
+- `haszno_page_list` / `haszno_page_get` — find and read pages, with their share state
+- `haszno_page_versions` / `haszno_page_restore` — earlier versions, and bringing one back
+- `haszno_page_inspect` — opens a page, or a local file before you save it, in a browser on your computer: pictures on phone and desktop, errors, and whether its buttons work. Only in this local server; needs [ego-browser](https://github.com/opencue/agenticbrowser)
+- `haszno_page_delete` — first shows what would be lost, deletes only with `confirm: true`
+
+A page is private until you share it. Only you can do that: open the page and press „Megosztás”. No tool can.
 
 ### Supplier catalog (`haszno_catalog_*`)
 - `haszno_catalog_list_categories` — browse categories
