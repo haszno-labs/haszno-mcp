@@ -140,7 +140,11 @@ var package_default = {
     "ecommerce",
     "dropshipping",
     "claude",
-    "ai-agents"
+    "ai-agents",
+    "price-data",
+    "barcode",
+    "ean",
+    "hungary"
   ],
   homepage: "https://haszno.com/en/adat-api",
   license: "MIT",
@@ -166,6 +170,7 @@ var package_default = {
   },
   files: [
     "dist",
+    "!dist/**/*.map",
     "README.md",
     "README.hu.md"
   ],
