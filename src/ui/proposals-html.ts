@@ -64,7 +64,18 @@ function esc(s){
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
-function setLoading(el,v){if(el){el.disabled=v;if(v)el.textContent='…';}}
+function setLoading(el,v){if(!el)return;el.disabled=v;if(v){el.dataset.label=el.textContent;el.textContent='…';}else if(el.dataset.label)el.textContent=el.dataset.label;}
+
+// A decided proposal leaves the „approve all” button too: a rejected price must never be sent for approval.
+function decided(id){
+  var all=document.getElementById('approve-all');
+  if(!all)return;
+  var ids=all.dataset.ids.split(',').filter(function(x){return x&&x!==String(id)});
+  if(ids.length===0){all.remove();return;}
+  all.dataset.ids=ids.join(',');
+  var label='Összes jóváhagyása ('+ids.length+')';
+  if(all.disabled)all.dataset.label=label;else all.textContent=label;
+}
 
 function showMsg(type,text){
   var box=document.createElement('div');
@@ -82,6 +93,7 @@ function attachHandlers(){
       window.__mcpCallTool('haszno_proposals_approve',{ids:[id],confirm:true})
         .then(function(r){
           var t=(r.content||[])[0];var d=t&&t.text?JSON.parse(t.text):{};
+          decided(id);
           showMsg('ok','Jóváhagyva — batchId: '+(d.batchId||'?'));
           document.getElementById('prop-'+id).querySelector('[data-approve]').closest('.row').remove();
           document.getElementById('prop-'+id).querySelector('.chip').outerHTML=
@@ -96,6 +108,7 @@ function attachHandlers(){
       setLoading(btn,true);
       window.__mcpCallTool('haszno_proposals_reject',{ids:[id],confirm:true})
         .then(function(){
+          decided(id);
           showMsg('ok','Elutasítva');
           var card=document.getElementById('prop-'+id);
           if(card){card.querySelector('.row:last-child').remove();}
