@@ -133,11 +133,16 @@ export async function look(source: { title: string; content: string; format: For
       const screenshot = join(dir, `${name}-${size}-${id}.png`)
       const run = await start(lookScript({ space, mark, url: server.url, size, screenshot, steps }), { limitMs: VIEW_LIMIT_MS, signal })
       if (run.missing) throw new Error(`Looking at a page needs ego-browser on this computer (Node ${EGO_NODE} or newer). ${INSTALL}`)
-      if (signal.aborted || run.timedOut) await start(closeScript(space), { limitMs: CLOSE_LIMIT_MS })
+      const failed = run.timedOut || run.code !== 0
+      if (signal.aborted || failed) await start(closeScript(space), { limitMs: CLOSE_LIMIT_MS })
       if (signal.aborted) throw new Error('Interrupted: the page was not looked at.')
       const view = parseAnswer(run.stdout, mark, size, steps)
       if (view) {
-        if (!existsSync(view.screenshot)) view.screenshot = ''
+        if (view.screenshot !== screenshot || !existsSync(screenshot)) {
+          view.screenshot = ''
+          view.errors.push({ kind: 'error', message: 'The browser did not produce the requested screenshot.' })
+        }
+        if (failed) view.errors.push({ kind: 'error', message: run.timedOut ? 'The browser timed out during cleanup.' : 'The browser exited unsuccessfully.' })
         views.push(view)
       } else if (run.timedOut) {
         const message = `Not finished in ${VIEW_LIMIT_MS / 1000} seconds: the ego-browser process started for this look was stopped (nothing else).`

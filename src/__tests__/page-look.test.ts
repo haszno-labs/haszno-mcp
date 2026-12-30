@@ -1,10 +1,11 @@
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { startEgo, type Run, type StartEgo } from '../client/page-look.js'
 import { closeScript } from '../client/page-look-script.js'
 import { registerPageLookTool } from '../tools/page-look.js'
@@ -18,7 +19,12 @@ const ended: Run = { code: 0, stdout: '', stderr: '', timedOut: false, missing: 
 const dataOf = (script: string) => JSON.parse(/^const DATA = (.*);$/m.exec(script)![1]!)
 const clear = { screenshot: '', snapshot: 'szöveg', truncated: false, errors: [], brokenImages: [], overflow: null, steps: [] }
 /** An ego-browser that answers every look with `answer`. */
-const answering = (answer: object = {}) => vi.fn<StartEgo>(async (script) => ({ ...ended, stdout: `${dataOf(script).mark}${JSON.stringify({ ...clear, ...answer })}\n` }))
+const answering = (answer: object = {}, code = 0) => vi.fn<StartEgo>(async (script) => {
+  if (!script.includes('const DATA =')) return ended
+  const { mark, screenshot } = dataOf(script)
+  if (!('screenshot' in answer)) writeFileSync(screenshot, 'image fixture')
+  return { ...ended, code, stdout: `${mark}${JSON.stringify({ ...clear, screenshot, ...answer })}\n` }
+})
 
 async function call(args: Record<string, unknown>, start: StartEgo) {
   const server = new McpServer({ name: 'test', version: '0' })
@@ -27,7 +33,7 @@ async function call(args: Record<string, unknown>, start: StartEgo) {
   const [a, b] = InMemoryTransport.createLinkedPair()
   await Promise.all([server.connect(a), client.connect(b)])
   try {
-    const result = await client.callTool({ name: 'haszno_page_inspect', arguments: args })
+    const result = await client.callTool({ name: 'haszno_page_inspect', arguments: { out: dir, ...args } })
     return { error: result.isError === true, text: (result.content as { text: string }[])[0]!.text }
   } finally {
     await client.close()
@@ -35,6 +41,7 @@ async function call(args: Record<string, unknown>, start: StartEgo) {
 }
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
+afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 describe('haszno_page_inspect', () => {
   it('looks at a local file on both sizes without a request', async () => {
@@ -67,19 +74,37 @@ describe('haszno_page_inspect', () => {
     expect(JSON.parse((await call({ page }, answering({ brokenImages: ['a.png'] }))).text).ok).toBe(false)
   })
 
+  it('does not report success without a screenshot or after a browser process failure', async () => {
+    for (const start of [answering({ screenshot: '' }), answering({}, 1)]) {
+      const result = await call({ page, size: 'phone' }, start)
+      expect(JSON.parse(result.text)).toMatchObject({ ok: false })
+    }
+  })
+
+  it.skipIf(process.platform === 'win32')('does not read symlinks or named pipes', async () => {
+    const link = join(dir, 'link.md')
+    const pipe = join(dir, 'pipe.html')
+    symlinkSync(page, link)
+    execFileSync('mkfifo', [pipe])
+    const start = answering()
+    for (const path of [link, pipe]) expect((await call({ page: path }, start)).error).toBe(true)
+    expect(start).not.toHaveBeenCalled()
+  })
+
   it('refuses wrong input before it starts anything', async () => {
     const start = answering()
     const click = { do: 'click', on: '#x' }
     for (const args of [
       { page: '../a' }, { page: join(dir, 'missing.html') }, { page, revision: 'r1' }, { page, size: 'tablet' }, { page, steps: [] }, { page, steps: Array(21).fill(click) },
       { page, steps: [{ do: 'wait', ms: 5001 }] }, { page, steps: [{ do: 'eval', on: 'a' }] }, { page, steps: [{ do: 'expect', on: 'a', text: 'b' }] },
+      { page, steps: [{ do: 'expect', on: 'text=""' }] }, { page, steps: [{ do: 'expect', on: 'text=  ' }] },
     ]) expect((await call(args, start)).error, JSON.stringify(args)).toBe(true)
     expect(start).not.toHaveBeenCalled()
   })
 
   it('closes its space at the time limit, and leaves no empty folder', async () => {
     const scripts: string[] = []
-    const r = await call({ page, size: 'phone' }, async (script) => { scripts.push(script); return { ...ended, code: null, timedOut: true } })
+    const r = await call({ page, size: 'phone', out: undefined }, async (script) => { scripts.push(script); return { ...ended, code: null, timedOut: true } })
     expect(JSON.parse(r.text).views[0].errors[0].message).toContain('90 seconds')
     expect(scripts[1]).toBe(closeScript(dataOf(scripts[0]!).space))
     expect(existsSync(join(dataOf(scripts[0]!).screenshot, '..'))).toBe(false)

@@ -2,8 +2,8 @@
  * haszno_page_inspect — looks at a page of Haszno Artifacts, or at a local file before it is saved, in the browser of this
  * computer. Only this local server has it: the hosted one has neither the files nor the browser of the user.
  */
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { open } from 'node:fs/promises'
+import { constants, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { lstat, open } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -16,7 +16,9 @@ import type { Size } from '../client/page-look-script.js'
 const MAX_PAGE_BYTES = 900 * 1024
 const PAGE = /^(?:([A-Za-z0-9_-]+)\/)?([a-z0-9][a-z0-9-]{0,62})$/
 
-const on = z.string().max(500).regex(/\S/).describe('CSS selector, or text=… for the visible text')
+const on = z.string().max(500).regex(/\S/)
+  .refine(s => !s.startsWith('text=') || s.slice(5).trim().replace(/^"(.*)"$/, '$1').trim().length > 0, 'Expected non-empty text')
+  .describe('CSS selector, or text=… for the visible text')
 const step = z.union([
   z.strictObject({ do: z.literal('click'), on }),
   z.strictObject({ do: z.literal('fill'), on, value: z.string().max(10_000) }),
@@ -29,7 +31,8 @@ const step = z.union([
 interface Source { page: string; revision: string | null; title: string; content: string; format: Format }
 
 async function readPage(path: string): Promise<string> {
-  const file = await open(path, 'r')
+  if (!(await lstat(path)).isFile()) throw new Error(`Not a regular file: ${path}`)
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     if (!(await file.stat()).isFile()) throw new Error(`Not a file: ${path}`)
     const bytes = Buffer.alloc(MAX_PAGE_BYTES + 1)
@@ -78,7 +81,7 @@ export function registerPageLookTool(server: McpServer, opts: HttpOptions, start
         .describe('What to try on the page, in order, e.g. [{"do":"click","on":"text=Mentés"},{"do":"expect","text":"Kész"}].'),
       out: z.string().max(4096).regex(/\S/).optional().describe('Folder for the screenshots; by default a new temporary one.'),
     },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, async ({ page, revision, size, steps, out }, { signal }) => {
     let made = ''
     try {
