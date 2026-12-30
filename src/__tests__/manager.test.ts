@@ -430,3 +430,20 @@ describe('haszno_withdraw_action', () => {
     expect(rejectAction).toHaveBeenCalledWith(42)
   })
 })
+
+it.each([
+  ['haszno_daily_report', { day: 'tegnap' }],
+  ['haszno_post_findings', { day: 'tegnap', items: [] }],
+  ['haszno_post_findings', { day: '2026-12-30', items: [{ sourceUrl: 'javascript:alert(1)' }] }],
+  ['haszno_propose_action', { type: 'felvetel' }],
+  ['haszno_propose_action', { type: 'levetel' }],
+  ['haszno_propose_action', { type: 'ar', productId: 1 }],
+  ['haszno_propose_action', { type: 'import' }],
+])('%s refuses %o as an error, without a call to the API', async (name, args) => {
+  const { server, tools } = makeMockServer()
+  const manager = new Proxy({}, { get: () => () => { throw new Error('called the API') } })
+  registerManagerTools(server, { manager } as unknown as HasznoClient)
+  const result = await tools.get(name)!.handler(args, {})
+  expect(result).toMatchObject({ isError: true })
+  expect(parsed(result)).toHaveProperty('error', expect.stringMatching(/Érvénytelen|kötelező/))
+})
