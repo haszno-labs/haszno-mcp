@@ -163,9 +163,11 @@ describe('haszno_page_inspect', () => {
         document: { images: [], documentElement: { scrollWidth: 375, scrollHeight: 100 }, querySelectorAll: () => [],
           body: { innerText: 'Save', checkVisibility: () => true } },
       })
-      expect(fixture.cdp).toHaveBeenCalledWith('Fetch.enable', expect.objectContaining({ patterns: expect.any(Array) }))
+      const fetchOptions = fixture.cdp.mock.calls.find(([method]) => method === 'Fetch.enable')?.[1]
+      expect(fetchOptions?.patterns.length).toBeGreaterThan(0)
       return { ...ended, stdout: log.mock.calls[0]![0] }
     })
+    expect(result.error, result.text).toBe(false)
     expect(completeTaskSpace).toHaveBeenCalledOnce()
     expect(JSON.parse(result.text)).toMatchObject({
       ok: false, views: [{ steps: [{ ok: true }], errors: [{ message: expect.stringContaining('collector') }] }],
