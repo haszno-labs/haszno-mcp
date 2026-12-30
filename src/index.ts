@@ -28,6 +28,7 @@ import { registerRulesTools } from './tools/rules.js'
 import { registerOrdersTools } from './tools/orders.js'
 import { registerIdeasTools } from './tools/ideas.js'
 import { registerGoogleTools } from './tools/google.js'
+import { registerPageLookTool } from './tools/page-look.js'
 import { registerHostedTools } from './tools/hosted.js'
 import { registerFeedsTools } from './tools/feeds.js'
 import { registerAccountTools } from './tools/account.js'
@@ -202,7 +203,10 @@ async function main() {
   registerMarketTools(server, httpOpts)
   registerGoogleTools(server, httpOpts)
   // The hosted server, where they run, accepts only a shop token.
-  if (isShopToken(apiKey)) registerHostedTools(server, httpOpts)
+  if (isShopToken(apiKey)) {
+    registerHostedTools(server, httpOpts)
+    registerPageLookTool(server, httpOpts) // needs the files and the browser of this computer
+  }
 
   // ── Admin tools — only when a valid admin token is configured ─────────────
   // Admin token must start with "haszno_adm_".  A startup whoami call confirms

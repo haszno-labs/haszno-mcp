@@ -1,0 +1,92 @@
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { startEgo, type Run, type StartEgo } from '../client/page-look.js'
+import { closeScript } from '../client/page-look-script.js'
+import { registerPageLookTool } from '../tools/page-look.js'
+
+const KEY = 'haszno_test_fixture'
+const dir = mkdtempSync(join(tmpdir(), 'haszno-look-test-'))
+const page = join(dir, 'a.html')
+writeFileSync(page, '<title>Minta</title><button>Mentés</button>')
+
+const ended: Run = { code: 0, stdout: '', stderr: '', timedOut: false, missing: false }
+const dataOf = (script: string) => JSON.parse(/^const DATA = (.*);$/m.exec(script)![1]!)
+const clear = { screenshot: '', snapshot: 'szöveg', truncated: false, errors: [], brokenImages: [], overflow: null, steps: [] }
+/** An ego-browser that answers every look with `answer`. */
+const answering = (answer: object = {}) => vi.fn<StartEgo>(async (script) => ({ ...ended, stdout: `${dataOf(script).mark}${JSON.stringify({ ...clear, ...answer })}\n` }))
+
+async function call(args: Record<string, unknown>, start: StartEgo) {
+  const server = new McpServer({ name: 'test', version: '0' })
+  registerPageLookTool(server, { apiKey: KEY, baseUrl: 'https://haszno.test' }, start)
+  const client = new Client({ name: 'test', version: '0' })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  await Promise.all([server.connect(a), client.connect(b)])
+  try {
+    const result = await client.callTool({ name: 'haszno_page_look', arguments: args })
+    return { error: result.isError === true, text: (result.content as { text: string }[])[0]!.text }
+  } finally {
+    await client.close()
+  }
+}
+
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
+
+describe('haszno_page_look', () => {
+  it('looks at a local file on both sizes without a request', async () => {
+    const request = vi.fn()
+    vi.stubGlobal('fetch', request)
+    const r = await call({ page }, answering())
+    expect(r.error).toBe(false)
+    expect(JSON.parse(r.text)).toMatchObject({ page, revision: null, title: 'Minta', ok: true, views: [{ size: 'phone', width: 375 }, { size: 'desktop', width: 1280 }] })
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('reads a saved revision, never hands the key over, and refuses another revision', async () => {
+    const request = vi.fn(async (_url: string | URL | Request) => Response.json({ title: 'A', revision: 'r3', html: '<p>x</p>' }))
+    vi.stubGlobal('fetch', request)
+    const start = answering()
+    const r = await call({ page: 'a', revision: 'r3', size: 'phone' }, start)
+    expect(JSON.parse(r.text)).toMatchObject({ page: 'workspace/a', revision: 'r3', ok: true })
+    expect(String(request.mock.calls[0]![0])).toBe('https://haszno.test/api/agent/pages/workspace/a?revision=r3')
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(start.mock.calls[0]![0]).not.toContain(KEY)
+    expect(await call({ page: 'a', revision: 'r1' }, start)).toMatchObject({ error: true, text: expect.stringContaining('requested revision') })
+    expect(start).toHaveBeenCalledTimes(1)
+  })
+
+  it('answers ok: false for a problem or a failed step, which is no tool error', async () => {
+    const steps = [{ do: 'click', on: '#x' }, { do: 'expect', text: 'Kész' }]
+    const r = await call({ page, size: 'phone', steps }, answering({ steps: [{ ok: true, detail: 'x', changed: true }] }))
+    expect(r.error).toBe(false)
+    expect(JSON.parse(r.text)).toMatchObject({ ok: false, views: [{ steps: [{ step: steps[0], ok: true }, { step: steps[1], ok: false, detail: 'did not run' }] }] })
+    expect(JSON.parse((await call({ page }, answering({ brokenImages: ['a.png'] }))).text).ok).toBe(false)
+  })
+
+  it('refuses wrong input before it starts anything', async () => {
+    const start = answering()
+    const click = { do: 'click', on: '#x' }
+    for (const args of [
+      { page: '../a' }, { page: join(dir, 'missing.html') }, { page, revision: 'r1' }, { page, size: 'tablet' }, { page, steps: [] }, { page, steps: Array(21).fill(click) },
+      { page, steps: [{ do: 'wait', ms: 5001 }] }, { page, steps: [{ do: 'eval', on: 'a' }] }, { page, steps: [{ do: 'expect', on: 'a', text: 'b' }] },
+    ]) expect((await call(args, start)).error, JSON.stringify(args)).toBe(true)
+    expect(start).not.toHaveBeenCalled()
+  })
+
+  it('closes its space at the time limit, and leaves no empty folder', async () => {
+    const scripts: string[] = []
+    const r = await call({ page, size: 'phone' }, async (script) => { scripts.push(script); return { ...ended, code: null, timedOut: true } })
+    expect(JSON.parse(r.text).views[0].errors[0].message).toContain('90 seconds')
+    expect(scripts[1]).toBe(closeScript(dataOf(scripts[0]!).space))
+    expect(existsSync(join(dataOf(scripts[0]!).screenshot, '..'))).toBe(false)
+  })
+
+  it('says how to install a missing ego-browser', async () => {
+    vi.stubEnv('PATH', dir)
+    expect(await call({ page }, startEgo)).toMatchObject({ error: true, text: expect.stringContaining('github.com/opencue/agenticbrowser') })
+  })
+})

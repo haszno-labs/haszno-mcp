@@ -290,6 +290,7 @@ Pages your agent made for you (reports, plans, charts, small tools), at https://
 - `haszno_page_save` — save a new page, or a new version of one; `haszno_page_edit` — change a few passages only
 - `haszno_page_list` / `haszno_page_get` — find and read pages, with their share state
 - `haszno_page_versions` / `haszno_page_restore` — earlier versions, and bringing one back
+- `haszno_page_look` — opens a page, or a local file before you save it, in a browser on your computer: pictures on phone and desktop, errors, and whether its buttons work. Only in this local server; needs [ego-browser](https://github.com/opencue/agenticbrowser)
 - `haszno_page_delete` — first shows what would be lost, deletes only with `confirm: true`
 
 A page is private until you share it. Only you can do that: open the page and press „Megosztás”. No tool can.
