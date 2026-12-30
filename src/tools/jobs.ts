@@ -64,14 +64,17 @@ function mapApiError(e: unknown, context: string): { content: Array<{ type: 'tex
 function mapApplyError(e: unknown, adId: number): { content: Array<{ type: 'text'; text: string }>; isError: true } {
   if (e instanceof HasznoApiError) {
     const code = e.code ?? ''
-    if (code === 'auto_apply_disabled' || e.status === 403) {
+    if (code === 'auto_apply_disabled') {
       return mkErr(
         'apply: Az automatikus jelentkezés (ügynök által) nincs engedélyezve. ' +
         'A felhasználónak be kell kapcsolnia az „Automatikus jelentkezés ügynökkel" opciót. ' +
         'Ezt megteheti a Haszno webes felületen (https://haszno.com/shop/oneletrajzom), ' +
-        'vagy explicit felhasználói kérés esetén a haszno_shop_job_profile_save hívással (autoApply: true). ' +
+        'vagy explicit felhasználói kérés esetén a haszno_shop_job_profile_save hívással (autoApply: true; ez a teljes profilt felülírja, ezért előbb olvasd ki, és küldj vissza minden mezőt). ' +
         `API válasz: [${e.status}] ${e.message}`
       )
+    }
+    if (e.status === 403) {
+      return mkErr(`apply: Nincs jogosultság a jelentkezéshez. Ellenőrizd, hogy a kulcs írhat-e (write). API válasz: [${e.status}] ${e.message}`)
     }
     if (e.status === 409) {
       if (code === 'already_applied') {

@@ -15,7 +15,7 @@ npm shows the README and keywords of the last published version. A merge without
 1. On the branch of the pull request, merge the latest `main`, then run:
    ```bash
    npm ci
-   npm run bump          # new patch version in package.json, package-lock.json, server.json and dist/
+   npm run bump          # skip it if the branch is already newer than main; new patch version in package.json, package-lock.json, server.json and dist/
    npm run typecheck && npm test
    npm pack --dry-run    # expect dist/*.js, dist/*.d.ts, the two READMEs, LICENSE, package.json
    ```

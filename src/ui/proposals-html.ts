@@ -64,7 +64,25 @@ function esc(s){
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
-function setLoading(el,v){if(el){el.disabled=v;if(v)el.textContent='…';}}
+function setLoading(el,v){if(!el)return;el.disabled=v;if(v){el.dataset.label=el.textContent;el.textContent='…';}else if(el.dataset.label)el.textContent=el.dataset.label;}
+
+// A proposal leaves the „approve all” button before its own call starts, and returns only if that call failed:
+// a rejected price must never be sent for approval.
+function decided(id,failed){
+  var all=document.getElementById('approve-all');
+  if(!all)return;
+  var ids=all.dataset.ids.split(',').filter(function(x){return x&&x!==String(id)});
+  if(failed)ids.push(String(id));
+  all.dataset.ids=ids.join(',');
+  all.style.display=ids.length===0?'none':'';
+  var label='Összes jóváhagyása ('+ids.length+')';
+  if(all.disabled)all.dataset.label=label;else all.textContent=label;
+}
+
+// One decision at a time on a card.
+function lockCard(id,on){
+  document.querySelectorAll('[data-approve="'+id+'"],[data-reject="'+id+'"]').forEach(function(b){b.disabled=on});
+}
 
 function showMsg(type,text){
   var box=document.createElement('div');
@@ -79,6 +97,8 @@ function attachHandlers(){
     btn.addEventListener('click',function(){
       var id=parseInt(btn.dataset.approve,10);
       setLoading(btn,true);
+      lockCard(id,true);
+      decided(id);
       window.__mcpCallTool('haszno_proposals_approve',{ids:[id],confirm:true})
         .then(function(r){
           var t=(r.content||[])[0];var d=t&&t.text?JSON.parse(t.text):{};
@@ -86,21 +106,23 @@ function attachHandlers(){
           document.getElementById('prop-'+id).querySelector('[data-approve]').closest('.row').remove();
           document.getElementById('prop-'+id).querySelector('.chip').outerHTML=
             '<span class="chip chip-good">Jóváhagyva</span>';
-        })
-        .catch(function(e){setLoading(btn,false);showMsg('err',e.message)});
+        },function(e){decided(id,true);lockCard(id,false);setLoading(btn,false);showMsg('err',e.message)})
+        .catch(function(e){showMsg('err',e.message)});
     });
   });
   document.querySelectorAll('[data-reject]').forEach(function(btn){
     btn.addEventListener('click',function(){
       var id=parseInt(btn.dataset.reject,10);
       setLoading(btn,true);
+      lockCard(id,true);
+      decided(id);
       window.__mcpCallTool('haszno_proposals_reject',{ids:[id],confirm:true})
         .then(function(){
           showMsg('ok','Elutasítva');
           var card=document.getElementById('prop-'+id);
           if(card){card.querySelector('.row:last-child').remove();}
-        })
-        .catch(function(e){setLoading(btn,false);showMsg('err',e.message)});
+        },function(e){decided(id,true);lockCard(id,false);setLoading(btn,false);showMsg('err',e.message)})
+        .catch(function(e){showMsg('err',e.message)});
     });
   });
   var approveAll=document.getElementById('approve-all');
