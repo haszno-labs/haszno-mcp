@@ -53,8 +53,8 @@ const NOT_YET = 'a Haszno szervere ezt a hívást még nem ismeri (nem az állá
 const CHANCE = 'chance {score 0–100, level high (70+)/medium (40+)/low, method ai|keywords, met, missing (not mentioned in the CV), ' +
   'blockers (a missing licence, language, degree or experience that may decide), summary}. The score says how well the CV covers the posting: ' +
   'never present it as the probability of being hired. '
-const PLACE = z.string().min(1).max(100).optional().describe('Town, accents optional, e.g. Békéscsaba')
-const KM = z.number().min(0).max(200).optional().describe('Radius around place in km (default 30)')
+const PLACE = z.string().trim().min(1).max(100).optional().describe('Town, accents optional, e.g. Békéscsaba')
+const KM = z.number().min(0).max(200).optional().describe('Radius around place in km (default 30); without place it does nothing')
 const SECTOR = (list: string) => z.string().regex(/^[a-z_]{2,30}$/).optional().describe(`Field (szakterület): ${list}`)
 
 const SECTORS = 'it, ertekesites, ugyfelszolgalat, adminisztracio, penzugy, marketing, vendeglatas, epitoipar, gyartas, ' +
