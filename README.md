@@ -16,6 +16,27 @@ Tools for webshops worldwide: the products, pricing, orders and supplier catalog
 
 ---
 
+## Quick start
+
+You need Node.js 20 or newer and a read token from the Haszno app → [API keys](https://haszno.com/app/api-kulcsok). In Claude Code:
+
+```bash
+claude mcp add haszno -e HASZNO_API_TOKEN=haszno_xxxx -- npx -y @haszno/mcp
+```
+
+Other clients run the same `npx -y @haszno/mcp` with `HASZNO_API_TOKEN` in the environment. Then ask in plain words:
+
+- *How hard is it to rank for "futócipő" in Hungary, and which shops appear for it?*
+- *Who are the competitors of my webshop, and which keywords do they have that I don't?*
+- *What does the product with this EAN barcode cost on the market, and how has its price changed?*
+
+**Coverage:** the SEO and market data is fullest for Hungary; coverage of other countries is thin, and search volume is missing
+for many keywords. A 404 means "no data", not zero. There are no Google ranking positions: positions come from Haszno's own
+index of webshops. For worldwide data use a global provider. The shop tools work with your own Haszno shop wherever it is.
+During the beta the market data is free within a daily credit budget.
+
+---
+
 ## What can it do?
 
 | Area | Tool of this server | Guide |
@@ -92,12 +113,6 @@ paste a token from the Haszno app → [API keys](https://haszno.com/app/api-kulc
 
 ## SEO data for AI agents
 
-Ask Claude Code, Codex or Cursor in plain words:
-
-- *How hard is it to rank for "futócipő" in Hungary, and which shops appear for it?*
-- *Who are the competitors of my webshop, and which keywords do they have that I don't?*
-- *Which sites link to alza.hu?*
-
 Create a read token in the Haszno app → [API keys](https://haszno.com/app/api-kulcsok), then in Claude Code:
 
 ```bash
@@ -121,12 +136,6 @@ claude mcp add haszno -e HASZNO_API_TOKEN=haszno_xxxx -- npx -y @haszno/mcp
 | `haszno_market_prices`, `haszno_market_price_history`, `haszno_market_observed_prices` | Market prices by EAN barcode; products outside the catalogue |
 
 With all tools loaded, `haszno_google_growth_skill` is a guide to a better Google ranking for your shop, and `haszno_google_page_check` shows what Google can read on one of its pages.
-
-**Good fit:** running your Haszno shop from an agent anywhere, and SEO work on the Hungarian market, where the data is fullest. During the beta it is free within a daily credit budget.
-
-**Not a fit:** Google ranking positions, and keyword data for other countries. Positions come from Haszno's own index of
-webshops, coverage outside Hungary is thin, and search volume is missing for many keywords. A 404 means "no data", not zero.
-For worldwide data use a global provider.
 
 ---
 
