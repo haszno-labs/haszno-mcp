@@ -3521,13 +3521,15 @@ function esc(s){
 
 function setLoading(el,v){if(!el)return;el.disabled=v;if(v){el.dataset.label=el.textContent;el.textContent='\u2026';}else if(el.dataset.label)el.textContent=el.dataset.label;}
 
-// A decided proposal leaves the \u201Eapprove all\u201D button too: a rejected price must never be sent for approval.
-function decided(id){
+// A proposal leaves the \u201Eapprove all\u201D button before its own call starts, and returns only if that call failed:
+// a rejected price must never be sent for approval.
+function decided(id,failed){
   var all=document.getElementById('approve-all');
   if(!all)return;
   var ids=all.dataset.ids.split(',').filter(function(x){return x&&x!==String(id)});
-  if(ids.length===0){all.remove();return;}
+  if(failed)ids.push(String(id));
   all.dataset.ids=ids.join(',');
+  all.style.display=ids.length===0?'none':'';
   var label='\xD6sszes j\xF3v\xE1hagy\xE1sa ('+ids.length+')';
   if(all.disabled)all.dataset.label=label;else all.textContent=label;
 }
@@ -3545,30 +3547,28 @@ function attachHandlers(){
     btn.addEventListener('click',function(){
       var id=parseInt(btn.dataset.approve,10);
       setLoading(btn,true);
+      decided(id);
       window.__mcpCallTool('haszno_proposals_approve',{ids:[id],confirm:true})
         .then(function(r){
           var t=(r.content||[])[0];var d=t&&t.text?JSON.parse(t.text):{};
-          decided(id);
           showMsg('ok','J\xF3v\xE1hagyva \u2014 batchId: '+(d.batchId||'?'));
           document.getElementById('prop-'+id).querySelector('[data-approve]').closest('.row').remove();
           document.getElementById('prop-'+id).querySelector('.chip').outerHTML=
             '<span class="chip chip-good">J\xF3v\xE1hagyva</span>';
-        })
-        .catch(function(e){setLoading(btn,false);showMsg('err',e.message)});
+        },function(e){decided(id,true);setLoading(btn,false);showMsg('err',e.message)});
     });
   });
   document.querySelectorAll('[data-reject]').forEach(function(btn){
     btn.addEventListener('click',function(){
       var id=parseInt(btn.dataset.reject,10);
       setLoading(btn,true);
+      decided(id);
       window.__mcpCallTool('haszno_proposals_reject',{ids:[id],confirm:true})
         .then(function(){
-          decided(id);
           showMsg('ok','Elutas\xEDtva');
           var card=document.getElementById('prop-'+id);
           if(card){card.querySelector('.row:last-child').remove();}
-        })
-        .catch(function(e){setLoading(btn,false);showMsg('err',e.message)});
+        },function(e){decided(id,true);setLoading(btn,false);showMsg('err',e.message)});
     });
   });
   var approveAll=document.getElementById('approve-all');
