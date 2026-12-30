@@ -126,32 +126,39 @@ export async function look(source: { title: string; content: string; format: For
   const name = slugOf(source.title) || 'page'
   const server = await servePage(lookDocument(source.content, source.format))
   const views: View[] = []
+  // The schema caps explicit pauses at 20 × 5 s; keep the browser's own budget separate.
+  const limitMs = VIEW_LIMIT_MS + steps.reduce((sum, step) => sum + (step.do === 'wait' ? step.ms : 0), 0)
   try {
     for (const size of sizes) {
       const space = `haszno-look-${id}-${size}`
       const mark = `haszno-look:${randomBytes(16).toString('hex')}:`
       const screenshot = join(dir, `${name}-${size}-${id}.png`)
-      const run = await start(lookScript({ space, mark, url: server.url, size, screenshot, steps }), { limitMs: VIEW_LIMIT_MS, signal })
-      if (run.missing) throw new Error(`Looking at a page needs ego-browser on this computer (Node ${EGO_NODE} or newer). ${INSTALL}`)
+      const run = await start(lookScript({ space, mark, url: server.url, size, screenshot, steps }), { limitMs, signal })
       const failed = run.timedOut || run.code !== 0
-      if (signal.aborted || failed) await start(closeScript(space), { limitMs: CLOSE_LIMIT_MS })
-      if (signal.aborted) throw new Error('Interrupted: the page was not looked at.')
-      const view = parseAnswer(run.stdout, mark, size, steps)
+      let view = parseAnswer(run.stdout, mark, size, steps)
+      let warning = ''
+      if (!run.missing && (signal.aborted || failed || !view)) {
+        const close = await start(closeScript(space), { limitMs: CLOSE_LIMIT_MS })
+        if (close.timedOut || close.code !== 0) warning = `Browser cleanup failed: check task space ${space}.`
+      }
+      if (signal.aborted) throw new Error(`Interrupted: the page was not looked at. ${warning}`.trim())
       if (view) {
         if (view.screenshot !== screenshot || !existsSync(screenshot)) {
           view.screenshot = ''
           view.errors.push({ kind: 'error', message: 'The browser did not produce the requested screenshot.' })
         }
         if (failed) view.errors.push({ kind: 'error', message: run.timedOut ? 'The browser timed out during cleanup.' : 'The browser exited unsuccessfully.' })
-        views.push(view)
-      } else if (run.timedOut) {
-        const message = `Not finished in ${VIEW_LIMIT_MS / 1000} seconds: the ego-browser process started for this look was stopped (nothing else).`
-        views.push({ ...emptyView(size), errors: [{ kind: 'error', message }], steps: steps.map((step) => ({ step, ok: false, detail: 'unknown whether it ran: time limit', changed: false })) })
       } else {
-        const old = Number(process.versions.node.split('.')[0]) < EGO_NODE ? ` ego-browser needs Node ${EGO_NODE} or newer, this is ${process.versions.node}.` : ''
-        const why = (run.stderr.trim() || run.stdout.trim()).slice(0, 500)
-        throw new Error(`ego-browser could not look at the page (exit code: ${run.code ?? '–'}).${old}${why && ` Its answer: ${why}`} If it is not installed properly: ${INSTALL}`)
+        const message = run.timedOut ? `Not finished in ${limitMs / 1000} seconds.`
+          : run.missing ? `Looking at a page needs ego-browser on this computer (Node ${EGO_NODE} or newer). ${INSTALL}`
+          : `ego-browser could not look at the page (exit code: ${run.code ?? '–'}). ${run.stderr.trim().slice(0, 500)}`
+        if (!views.length && (run.missing || (!run.timedOut && sizes.length === 1))) throw new Error(`${message} ${warning}`.trim())
+        view = emptyView(size)
+        view.errors.push({ kind: 'error', message })
+        view.steps = steps.map(step => ({ step, ok: false, detail: 'unknown whether it ran', changed: false }))
       }
+      if (warning) view.errors.push({ kind: 'error', message: warning })
+      views.push(view)
     }
   } finally {
     server.close()

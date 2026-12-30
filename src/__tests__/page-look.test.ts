@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { runInNewContext } from 'node:vm'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -124,6 +125,51 @@ describe('haszno_page_inspect', () => {
     expect(JSON.parse(r.text).views[0].errors[0].message).toContain('90 seconds')
     expect(scripts[1]).toBe(closeScript(dataOf(scripts[0]!).space))
     expect(existsSync(join(dataOf(scripts[0]!).screenshot, '..'))).toBe(false)
+  })
+
+  it('includes explicit waits in the deadline and warns if fallback cleanup fails', async () => {
+    const start = vi.fn<StartEgo>(async () => ({ ...ended, code: null, timedOut: true }))
+    const result = await call({ page, size: 'phone', steps: Array(20).fill({ do: 'wait', ms: 5000 }) }, start)
+    expect(start.mock.calls[0]![1].limitMs).toBe(190_000)
+    expect(JSON.parse(result.text).views[0].errors[1].message).toContain('cleanup')
+  })
+
+  it('keeps a successful viewport when the next process fails', async () => {
+    const start = answering()
+    const result = await call({ page }, async (script, opts) => {
+      if (script.includes('const DATA =') && dataOf(script).size === 'desktop') return { ...ended, code: 1 }
+      return start(script, opts)
+    })
+    expect(JSON.parse(result.text)).toMatchObject({
+      ok: false, views: [{ size: 'phone', screenshot: expect.stringMatching(/png$/) }, { size: 'desktop', errors: [{ kind: 'error' }] }],
+    })
+  })
+
+  it('executes the generated program with a fixture browser, checking text, diagnostics and cleanup', async () => {
+    const completeTaskSpace = vi.fn()
+    const steps = [{ do: 'expect', on: 'text= "Save"' }]
+    const result = await call({ page, size: 'phone', steps }, async script => {
+      const { url } = dataOf(script)
+      const fixture = {
+        cdp: vi.fn(), goto: async () => {}, events: async () => [], snapshot: async () => 'Save',
+        evaluate: (fn: (arg: unknown) => unknown, arg: unknown) => fn(arg),
+        screenshot: ({ path }: { path: string }) => { writeFileSync(path, 'image fixture'); return path },
+      }
+      const log = vi.fn()
+      // Only our generated code runs here, not the contents of the preview.
+      await runInNewContext('(async () => {' + script + '})()', {
+        createTaskSpace: () => ({ page: () => fixture }), completeTaskSpace, console: { log },
+        location: { href: url }, window: {}, innerWidth: 375, setTimeout, Date,
+        document: { images: [], documentElement: { scrollWidth: 375, scrollHeight: 100 }, querySelectorAll: () => [],
+          body: { innerText: 'Save', checkVisibility: () => true } },
+      })
+      expect(fixture.cdp).toHaveBeenCalledWith('Fetch.enable', expect.objectContaining({ patterns: expect.any(Array) }))
+      return { ...ended, stdout: log.mock.calls[0]![0] }
+    })
+    expect(completeTaskSpace).toHaveBeenCalledOnce()
+    expect(JSON.parse(result.text)).toMatchObject({
+      ok: false, views: [{ steps: [{ ok: true }], errors: [{ message: expect.stringContaining('collector') }] }],
+    })
   })
 
   it('says how to install a missing ego-browser', async () => {

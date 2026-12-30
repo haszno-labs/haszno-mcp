@@ -29,7 +29,11 @@ const COLLECTOR = String.raw`<script>(function(){
 var list=[],max=${MAX_ERRORS},size=${MAX_MESSAGE};
 function text(v){try{return v&&v.message!==undefined?(v.name?v.name+': ':'')+v.message:typeof v==='object'&&v?JSON.stringify(v):String(v)}catch(e){return '?'}}
 function add(kind,message,line){if(list.length<max)list.push({kind:kind,message:String(message).slice(0,size),line:line>0?line:undefined})}
-Object.defineProperty(window,'__hasznoLook',{value:function(){return list.slice()}});
+var active=false;
+addEventListener('__hasznoProbe',function(){active=true});
+Object.defineProperty(window,'__hasznoLook',{value:function(){
+active=false;dispatchEvent(new Event('__hasznoProbe'));return active?list.slice():null;
+}});
 addEventListener('error',function(e){if(e.target===window)add('error',e.message,e.lineno)});
 addEventListener('unhandledrejection',function(e){add('rejection',text(e.reason))});
 document.addEventListener('securitypolicyviolation',function(e){add('blocked',e.effectiveDirective+': '+e.blockedURI,e.lineNumber)});
@@ -90,9 +94,9 @@ const state = () => page.evaluate(() => {
 
 const met = (step) => page.evaluate((s) => {
   const flat = (t) => t.replace(/\s+/g, " ").trim();
-  const seen = flat(document.body ? document.body.innerText : "");
+  const seen = flat(document.body?.checkVisibility({ visibilityProperty: true }) ? document.body.innerText : "");
   if (s.text !== undefined) return seen.includes(flat(s.text));
-  if (s.on.startsWith("text=")) return seen.toLowerCase().includes(flat(s.on.slice(5).replace(/^"(.*)"$/, "$1")).toLowerCase());
+  if (s.on.startsWith("text=")) return seen.toLowerCase().includes(flat(s.on.slice(5).trim().replace(/^"(.*)"$/, "$1")).toLowerCase());
   return [...document.querySelectorAll(s.on)].some((e) => e.checkVisibility({ visibilityProperty: true }) && e.getClientRects().length > 0);
 }, step);
 
@@ -161,7 +165,7 @@ async function look() {
       }
       return {
         address: location.href.split("#")[0],
-        errors: typeof window.__hasznoLook === "function" ? window.__hasznoLook() : [],
+        errors: window.__hasznoLook?.() ?? [{ kind: "error", message: "The page error collector is no longer active." }],
         brokenImages: [...document.images].filter((i) => i.hasAttribute("src") && i.complete && !i.naturalWidth).slice(0, 20).map((i) => i.getAttribute("src").slice(0, 200)),
         overflow: wide > innerWidth ? { pageWidth: wide, elements } : null,
       };
