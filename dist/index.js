@@ -2701,7 +2701,11 @@ var COLLECTOR = String.raw`<script>(function(){
 var list=[],max=${MAX_ERRORS},size=${MAX_MESSAGE};
 function text(v){try{return v&&v.message!==undefined?(v.name?v.name+': ':'')+v.message:typeof v==='object'&&v?JSON.stringify(v):String(v)}catch(e){return '?'}}
 function add(kind,message,line){if(list.length<max)list.push({kind:kind,message:String(message).slice(0,size),line:line>0?line:undefined})}
-Object.defineProperty(window,'__hasznoLook',{value:function(){return list.slice()}});
+var active=false;
+addEventListener('__hasznoProbe',function(){active=true});
+Object.defineProperty(window,'__hasznoLook',{value:function(){
+active=false;dispatchEvent(new Event('__hasznoProbe'));return active?list.slice():null;
+}});
 addEventListener('error',function(e){if(e.target===window)add('error',e.message,e.lineno)});
 addEventListener('unhandledrejection',function(e){add('rejection',text(e.reason))});
 document.addEventListener('securitypolicyviolation',function(e){add('blocked',e.effectiveDirective+': '+e.blockedURI,e.lineNumber)});
@@ -2752,9 +2756,9 @@ const state = () => page.evaluate(() => {
 
 const met = (step) => page.evaluate((s) => {
   const flat = (t) => t.replace(/\s+/g, " ").trim();
-  const seen = flat(document.body ? document.body.innerText : "");
+  const seen = flat(document.body?.checkVisibility({ visibilityProperty: true }) ? document.body.innerText : "");
   if (s.text !== undefined) return seen.includes(flat(s.text));
-  if (s.on.startsWith("text=")) return seen.toLowerCase().includes(flat(s.on.slice(5).replace(/^"(.*)"$/, "$1")).toLowerCase());
+  if (s.on.startsWith("text=")) return seen.toLowerCase().includes(flat(s.on.slice(5).trim().replace(/^"(.*)"$/, "$1")).toLowerCase());
   return [...document.querySelectorAll(s.on)].some((e) => e.checkVisibility({ visibilityProperty: true }) && e.getClientRects().length > 0);
 }, step);
 
@@ -2823,7 +2827,7 @@ async function look() {
       }
       return {
         address: location.href.split("#")[0],
-        errors: typeof window.__hasznoLook === "function" ? window.__hasznoLook() : [],
+        errors: window.__hasznoLook?.() ?? [{ kind: "error", message: "The page error collector is no longer active." }],
         brokenImages: [...document.images].filter((i) => i.hasAttribute("src") && i.complete && !i.naturalWidth).slice(0, 20).map((i) => i.getAttribute("src").slice(0, 200)),
         overflow: wide > innerWidth ? { pageWidth: wide, elements } : null,
       };
@@ -2986,32 +2990,36 @@ async function look(source, sizes, steps, dir, signal, start) {
   const name = slugOf(source.title) || "page";
   const server = await servePage(lookDocument(source.content, source.format));
   const views = [];
+  const limitMs = VIEW_LIMIT_MS + steps.reduce((sum, step2) => sum + (step2.do === "wait" ? step2.ms : 0), 0);
   try {
     for (const size of sizes) {
       const space = `haszno-look-${id}-${size}`;
       const mark = `haszno-look:${randomBytes(16).toString("hex")}:`;
       const screenshot = join2(dir, `${name}-${size}-${id}.png`);
-      const run = await start(lookScript({ space, mark, url: server.url, size, screenshot, steps }), { limitMs: VIEW_LIMIT_MS, signal });
-      if (run.missing) throw new Error(`Looking at a page needs ego-browser on this computer (Node ${EGO_NODE} or newer). ${INSTALL}`);
+      const run = await start(lookScript({ space, mark, url: server.url, size, screenshot, steps }), { limitMs, signal });
       const failed = run.timedOut || run.code !== 0;
-      if (signal.aborted || failed) await start(closeScript(space), { limitMs: CLOSE_LIMIT_MS });
-      if (signal.aborted) throw new Error("Interrupted: the page was not looked at.");
-      const view = parseAnswer(run.stdout, mark, size, steps);
+      let view = parseAnswer(run.stdout, mark, size, steps);
+      let warning = "";
+      if (!run.missing && (signal.aborted || failed || !view)) {
+        const close = await start(closeScript(space), { limitMs: CLOSE_LIMIT_MS });
+        if (close.timedOut || close.code !== 0) warning = `Browser cleanup failed: check task space ${space}.`;
+      }
+      if (signal.aborted) throw new Error(`Interrupted: the page was not looked at. ${warning}`.trim());
       if (view) {
         if (view.screenshot !== screenshot || !existsSync2(screenshot)) {
           view.screenshot = "";
           view.errors.push({ kind: "error", message: "The browser did not produce the requested screenshot." });
         }
         if (failed) view.errors.push({ kind: "error", message: run.timedOut ? "The browser timed out during cleanup." : "The browser exited unsuccessfully." });
-        views.push(view);
-      } else if (run.timedOut) {
-        const message2 = `Not finished in ${VIEW_LIMIT_MS / 1e3} seconds: the ego-browser process started for this look was stopped (nothing else).`;
-        views.push({ ...emptyView(size), errors: [{ kind: "error", message: message2 }], steps: steps.map((step2) => ({ step: step2, ok: false, detail: "unknown whether it ran: time limit", changed: false })) });
       } else {
-        const old = Number(process.versions.node.split(".")[0]) < EGO_NODE ? ` ego-browser needs Node ${EGO_NODE} or newer, this is ${process.versions.node}.` : "";
-        const why = (run.stderr.trim() || run.stdout.trim()).slice(0, 500);
-        throw new Error(`ego-browser could not look at the page (exit code: ${run.code ?? "\u2013"}).${old}${why && ` Its answer: ${why}`} If it is not installed properly: ${INSTALL}`);
+        const message2 = run.timedOut ? `Not finished in ${limitMs / 1e3} seconds.` : run.missing ? `Looking at a page needs ego-browser on this computer (Node ${EGO_NODE} or newer). ${INSTALL}` : `ego-browser could not look at the page (exit code: ${run.code ?? "\u2013"}). ${run.stderr.trim().slice(0, 500)}`;
+        if (!views.length && (run.missing || !run.timedOut && sizes.length === 1)) throw new Error(`${message2} ${warning}`.trim());
+        view = emptyView(size);
+        view.errors.push({ kind: "error", message: message2 });
+        view.steps = steps.map((step2) => ({ step: step2, ok: false, detail: "unknown whether it ran", changed: false }));
       }
+      if (warning) view.errors.push({ kind: "error", message: warning });
+      views.push(view);
     }
   } finally {
     server.close();
