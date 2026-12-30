@@ -80,7 +80,7 @@ describe('tools that run on the hosted server', () => {
     expect((await call('haszno_api_call', { method: 'POST', path: '/api/x' })).text).toBe('refused\nNext step: ask the owner.')
   })
 
-  it('only haszno_api_call counts as a write', async () => {
+  it('of the tools for other routes only haszno_api_call counts as a write', async () => {
     const { client } = await connect(vi.fn(), { before: filterReadOnly })
     const names = (await client.listTools()).tools.map((t) => t.name)
     expect(names).toContain('haszno_api_read')

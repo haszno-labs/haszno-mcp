@@ -28,6 +28,7 @@ import { registerRulesTools } from './tools/rules.js'
 import { registerOrdersTools } from './tools/orders.js'
 import { registerIdeasTools } from './tools/ideas.js'
 import { registerGoogleTools } from './tools/google.js'
+import { registerPageLookTool } from './tools/page-look.js'
 import { registerHostedTools } from './tools/hosted.js'
 import { registerFeedsTools } from './tools/feeds.js'
 import { registerAccountTools } from './tools/account.js'
@@ -118,6 +119,7 @@ async function main() {
       ? {
           overview: ['haszno_today', 'haszno_stores_overview', 'haszno_store_diagnose', 'haszno_list_approvals', 'haszno_daily_report'],
           everyOtherRoute: ['haszno_api_list', 'haszno_api_describe', 'haszno_api_read', 'haszno_api_call', 'haszno_api_call_status'],
+          savedPages: ['haszno_page_*'],
           identity: ['haszno_account_doctor', 'haszno_account_whoami', 'haszno_ping'],
           products: ['haszno_products_list'],
           proposals: ['haszno_proposals_list', 'haszno_proposals_propose', 'haszno_proposals_market'],
@@ -201,7 +203,10 @@ async function main() {
   registerMarketTools(server, httpOpts)
   registerGoogleTools(server, httpOpts)
   // The hosted server, where they run, accepts only a shop token.
-  if (isShopToken(apiKey)) registerHostedTools(server, httpOpts)
+  if (isShopToken(apiKey)) {
+    registerHostedTools(server, httpOpts)
+    registerPageLookTool(server, httpOpts) // needs the files and the browser of this computer
+  }
 
   // ── Admin tools — only when a valid admin token is configured ─────────────
   // Admin token must start with "haszno_adm_".  A startup whoami call confirms

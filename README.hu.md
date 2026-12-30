@@ -159,7 +159,7 @@ A szerver automatikusan választja ki a módot a megadott credential alapján.
 
 ### 1. mód — Bolt-token (ügynök-hozzáférés, `haszno_` előtag)
 
-A bolt-tokenek `haszno_` előtaggal kezdődnek, és a bolt nagyjából 150 eszközét adják: áttekintés, termékek, rendelések, árjavaslatok,
+A bolt-tokenek `haszno_` előtaggal kezdődnek, és a bolt nagyjából 160 eszközét adják: áttekintés, termékek, rendelések, árjavaslatok,
 időpontfoglalás, modulok, piaci adatok, piactér, állások, kapcsolt repók, és bármely API-útvonal, amelyet a kulcs elér. Az ilyen
 tokennel nem használható eszközök (beállítások és szabályok módosítása, feed-import, beszállító bekötése, …) nem jelennek meg a
 listában; a legtöbbre a hosztolt szervernek van saját eszköze.
@@ -227,7 +227,7 @@ haszno_account_configure(apiUrl: "https://haszno.com", apiKey: "haszno_xxxx", co
 | `HASZNO_TOOLS` | Csak a megadott eszközök betöltése: `core`, vagy csoportok, például `products,orders,shop_job` (alapból minden eszköz) |
 | `HASZNO_READ_ONLY` | `1`, `true`, `yes` vagy `on` értékre állítva csak az olvasó eszközöket regisztrálja (alapból ki) |
 
-Összesen közel 200 eszköz van (bolt-tokennel nagyjából 150). Annál az ügynöknél, amelyik induláskor mindet betölti, a bolt-tokenes lista nagyjából
+Összesen közel 200 eszköz van (bolt-tokennel nagyjából 160). Annál az ügynöknél, amelyik induláskor mindet betölti, a bolt-tokenes lista nagyjából
 37 000 token. A `HASZNO_TOOLS=core` ezt valamivel több mint 20 eszközre és nagyjából 6000 tokenre csökkenti: áttekintés, termékek, árak, rendelések és
 a `haszno_api_*` eszközök, amelyekkel a többi is elérhető. A csoport az eszköznév `haszno_` utáni része, és a kettő együtt is
 megadható: `core,booking`. A `haszno_account_whoami`, a `haszno_account_doctor`, a `haszno_capabilities` és a `haszno_docs_*`
@@ -286,6 +286,15 @@ A Haszno app menüje a bekapcsolt modulokat követi: amit az agent bekapcsol, an
 | `haszno_modules_enable` | Bekapcsolás (ingyenes és próbaidős modul azonnal; fizetős modulnál fizetési link, `on: false`) |
 | `haszno_modules_disable` | Kikapcsolás (`confirm: true`); kifizetett időszak a végéig fut |
 | `haszno_modules_list_prices` / `_list_my` / `_activate` / `_cancel` / `_resume` | Árlista és előfizetés-kezelés |
+
+### Haszno Artifacts (`haszno_page_*`, csak bolt-tokennel)
+
+A [saját oldalaidat](https://haszno.com/app/sajat-oldalak) a `haszno_page_list` és a `haszno_page_get` olvassa.
+A `haszno_page_save` elment egy oldalt, a `haszno_page_edit` egyes részeit cseréli ki. A `haszno_page_versions` a korábbi
+változatokat mutatja, a `haszno_page_restore` visszaállít egyet. A `haszno_page_delete` csak a jóváhagyásod után,
+`confirm: true` mellett töröl. Megosztani csak te tudsz, a „Megosztás” gombbal.
+A helyi `haszno_page_inspect` [ego-browserrel](https://github.com/opencue/agenticbrowser) telefonon és számítógépen is
+megnézi az oldalt vagy a még nem mentett helyi fájlt: képernyőképet készít, jelzi a hibákat és kipróbálja a gombokat.
 
 ### Partnerkatalógus (`haszno_catalog_*`)
 - `haszno_catalog_list_categories` — kategóriák
