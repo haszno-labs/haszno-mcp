@@ -28,7 +28,7 @@ it('a decided proposal is not sent again by „approve all”', () => {
   expect([all.dataset.ids, all.textContent]).toEqual(['5,14', 'Összes jóváhagyása (2)'])
   decided(14); decided(5)
   expect(all.removed).toBe(true)
-  expect(page.match(/ decided\(id\)/g)).toHaveLength(2)
+  expect(page.match(/ decided\(id\);/g)).toHaveLength(2)
 })
 
 it('a button gets its label back after a failed call', () => {

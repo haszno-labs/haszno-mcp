@@ -127,7 +127,7 @@ var HasznoApiError = class extends Error {
 // package.json
 var package_default = {
   name: "@haszno/mcp",
-  version: "0.18.1",
+  version: "0.18.2",
   mcpName: "io.github.haszno-labs/haszno",
   description: "MCP server for Haszno: SEO data (keywords, backlinks, competitors, site audits), market prices, and your webshop's products, pricing and orders",
   keywords: [
@@ -3398,6 +3398,8 @@ var MCP_APPS_PROTOCOL_JS = `
     // init response (id='mcp-init')
     if(msg.id==='mcp-init'&&msg.result){
       initialized=true;
+      // The host sends the tool result only after this.
+      send({jsonrpc:JSONRPC,method:'ui/notifications/initialized',params:{}});
       if(pendingRender){var d=pendingRender;pendingRender=null;window.__render(d);}
       return;
     }
@@ -3517,7 +3519,18 @@ function esc(s){
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
-function setLoading(el,v){if(el){el.disabled=v;if(v)el.textContent='\u2026';}}
+function setLoading(el,v){if(!el)return;el.disabled=v;if(v){el.dataset.label=el.textContent;el.textContent='\u2026';}else if(el.dataset.label)el.textContent=el.dataset.label;}
+
+// A decided proposal leaves the \u201Eapprove all\u201D button too: a rejected price must never be sent for approval.
+function decided(id){
+  var all=document.getElementById('approve-all');
+  if(!all)return;
+  var ids=all.dataset.ids.split(',').filter(function(x){return x&&x!==String(id)});
+  if(ids.length===0){all.remove();return;}
+  all.dataset.ids=ids.join(',');
+  var label='\xD6sszes j\xF3v\xE1hagy\xE1sa ('+ids.length+')';
+  if(all.disabled)all.dataset.label=label;else all.textContent=label;
+}
 
 function showMsg(type,text){
   var box=document.createElement('div');
@@ -3535,6 +3548,7 @@ function attachHandlers(){
       window.__mcpCallTool('haszno_proposals_approve',{ids:[id],confirm:true})
         .then(function(r){
           var t=(r.content||[])[0];var d=t&&t.text?JSON.parse(t.text):{};
+          decided(id);
           showMsg('ok','J\xF3v\xE1hagyva \u2014 batchId: '+(d.batchId||'?'));
           document.getElementById('prop-'+id).querySelector('[data-approve]').closest('.row').remove();
           document.getElementById('prop-'+id).querySelector('.chip').outerHTML=
@@ -3549,6 +3563,7 @@ function attachHandlers(){
       setLoading(btn,true);
       window.__mcpCallTool('haszno_proposals_reject',{ids:[id],confirm:true})
         .then(function(){
+          decided(id);
           showMsg('ok','Elutas\xEDtva');
           var card=document.getElementById('prop-'+id);
           if(card){card.querySelector('.row:last-child').remove();}
@@ -3661,7 +3676,7 @@ function showMsg(type,text){
   box.className=type==='ok'?'success-box':'error-box';box.textContent=text;
   document.getElementById('root').prepend(box);setTimeout(function(){box.remove()},5000);
 }
-function setLoading(el,v){if(el){el.disabled=v;if(v)el.textContent='\u2026';}}
+function setLoading(el,v){if(!el)return;el.disabled=v;if(v){el.dataset.label=el.textContent;el.textContent='\u2026';}else if(el.dataset.label)el.textContent=el.dataset.label;}
 
 function renderIdeas(data){
   var root=document.getElementById('root');
@@ -3754,7 +3769,7 @@ function showMsg(type,text){
   box.className=type==='ok'?'success-box':'error-box';box.textContent=text;
   document.getElementById('root').prepend(box);setTimeout(function(){box.remove()},5000);
 }
-function setLoading(el,v){if(el){el.disabled=v;if(v)el.textContent='\u2026';}}
+function setLoading(el,v){if(!el)return;el.disabled=v;if(v){el.dataset.label=el.textContent;el.textContent='\u2026';}else if(el.dataset.label)el.textContent=el.dataset.label;}
 
 var STATUS_MAP={
   received:{cls:'chip-warn',label:'Meg\xE9rkezett'},
@@ -4259,7 +4274,8 @@ function registerManagerTools(server, client) {
           content: [{
             type: "text",
             text: JSON.stringify({ error: `\xC9rv\xE9nytelen d\xE1tum form\xE1tum: "${day}". Haszn\xE1lj YYYY-MM-DD-t.` })
-          }]
+          }],
+          isError: true
         };
       }
       const report = await client.manager.getReport(day);
@@ -4308,7 +4324,8 @@ function registerManagerTools(server, client) {
             text: JSON.stringify({
               error: `\xC9rv\xE9nytelen d\xE1tum form\xE1tum: "${args.day}". Haszn\xE1lj YYYY-MM-DD-t.`
             })
-          }]
+          }],
+          isError: true
         };
       }
       for (const item of args.items) {
@@ -4319,7 +4336,8 @@ function registerManagerTools(server, client) {
               text: JSON.stringify({
                 error: `\xC9rv\xE9nytelen sourceUrl: "${item.sourceUrl}". Csak http(s) enged\xE9lyezett.`
               })
-            }]
+            }],
+            isError: true
           };
         }
       }
@@ -4383,7 +4401,8 @@ function registerManagerTools(server, client) {
             content: [{
               type: "text",
               text: JSON.stringify({ error: "felvetel t\xEDpushoz productId k\xF6telez\u0151." })
-            }]
+            }],
+            isError: true
           };
         }
         actionInput = { type: "felvetel", productId: args.productId };
@@ -4393,7 +4412,8 @@ function registerManagerTools(server, client) {
             content: [{
               type: "text",
               text: JSON.stringify({ error: "levetel t\xEDpushoz productId k\xF6telez\u0151." })
-            }]
+            }],
+            isError: true
           };
         }
         actionInput = { type: "levetel", productId: args.productId };
@@ -4403,7 +4423,8 @@ function registerManagerTools(server, client) {
             content: [{
               type: "text",
               text: JSON.stringify({ error: "ar t\xEDpushoz productId \xE9s priceGross k\xF6telez\u0151." })
-            }]
+            }],
+            isError: true
           };
         }
         actionInput = { type: "ar", productId: args.productId, priceGross: args.priceGross };
@@ -4413,7 +4434,8 @@ function registerManagerTools(server, client) {
             content: [{
               type: "text",
               text: JSON.stringify({ error: "import t\xEDpushoz networkProductId k\xF6telez\u0151." })
-            }]
+            }],
+            isError: true
           };
         }
         actionInput = { type: "import", networkProductId: args.networkProductId };
@@ -4639,10 +4661,13 @@ function mapApiError(e, context) {
 function mapApplyError(e, adId) {
   if (e instanceof HasznoApiError) {
     const code = e.code ?? "";
-    if (code === "auto_apply_disabled" || e.status === 403) {
+    if (code === "auto_apply_disabled") {
       return mkErr3(
-        `apply: Az automatikus jelentkez\xE9s (\xFCgyn\xF6k \xE1ltal) nincs enged\xE9lyezve. A felhaszn\xE1l\xF3nak be kell kapcsolnia az \u201EAutomatikus jelentkez\xE9s \xFCgyn\xF6kkel" opci\xF3t. Ezt megteheti a Haszno webes fel\xFCleten (https://haszno.com/shop/oneletrajzom), vagy explicit felhaszn\xE1l\xF3i k\xE9r\xE9s eset\xE9n a haszno_shop_job_profile_save h\xEDv\xE1ssal (autoApply: true). API v\xE1lasz: [${e.status}] ${e.message}`
+        `apply: Az automatikus jelentkez\xE9s (\xFCgyn\xF6k \xE1ltal) nincs enged\xE9lyezve. A felhaszn\xE1l\xF3nak be kell kapcsolnia az \u201EAutomatikus jelentkez\xE9s \xFCgyn\xF6kkel" opci\xF3t. Ezt megteheti a Haszno webes fel\xFCleten (https://haszno.com/shop/oneletrajzom), vagy explicit felhaszn\xE1l\xF3i k\xE9r\xE9s eset\xE9n a haszno_shop_job_profile_save h\xEDv\xE1ssal (autoApply: true; ez a teljes profilt fel\xFCl\xEDrja, ez\xE9rt el\u0151bb olvasd ki, \xE9s k\xFCldj vissza minden mez\u0151t). API v\xE1lasz: [${e.status}] ${e.message}`
       );
+    }
+    if (e.status === 403) {
+      return mkErr3(`apply: Nincs jogosults\xE1g a jelentkez\xE9shez. Ellen\u0151rizd, hogy a kulcs \xEDrhat-e (write). API v\xE1lasz: [${e.status}] ${e.message}`);
     }
     if (e.status === 409) {
       if (code === "already_applied") {
