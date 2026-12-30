@@ -2579,8 +2579,8 @@ function registerGoogleTools(server, httpOpts) {
 }
 
 // src/tools/page-look.ts
-import { mkdirSync, mkdtempSync, rmSync } from "fs";
-import { open } from "fs/promises";
+import { constants, mkdirSync, mkdtempSync, rmSync } from "fs";
+import { lstat, open } from "fs/promises";
 import { tmpdir } from "os";
 import { basename, extname, join as join3, resolve } from "path";
 import { z as z8 } from "zod";
@@ -2993,11 +2993,16 @@ async function look(source, sizes, steps, dir, signal, start) {
       const screenshot = join2(dir, `${name}-${size}-${id}.png`);
       const run = await start(lookScript({ space, mark, url: server.url, size, screenshot, steps }), { limitMs: VIEW_LIMIT_MS, signal });
       if (run.missing) throw new Error(`Looking at a page needs ego-browser on this computer (Node ${EGO_NODE} or newer). ${INSTALL}`);
-      if (signal.aborted || run.timedOut) await start(closeScript(space), { limitMs: CLOSE_LIMIT_MS });
+      const failed = run.timedOut || run.code !== 0;
+      if (signal.aborted || failed) await start(closeScript(space), { limitMs: CLOSE_LIMIT_MS });
       if (signal.aborted) throw new Error("Interrupted: the page was not looked at.");
       const view = parseAnswer(run.stdout, mark, size, steps);
       if (view) {
-        if (!existsSync2(view.screenshot)) view.screenshot = "";
+        if (view.screenshot !== screenshot || !existsSync2(screenshot)) {
+          view.screenshot = "";
+          view.errors.push({ kind: "error", message: "The browser did not produce the requested screenshot." });
+        }
+        if (failed) view.errors.push({ kind: "error", message: run.timedOut ? "The browser timed out during cleanup." : "The browser exited unsuccessfully." });
         views.push(view);
       } else if (run.timedOut) {
         const message2 = `Not finished in ${VIEW_LIMIT_MS / 1e3} seconds: the ego-browser process started for this look was stopped (nothing else).`;
@@ -3017,7 +3022,7 @@ async function look(source, sizes, steps, dir, signal, start) {
 // src/tools/page-look.ts
 var MAX_PAGE_BYTES = 900 * 1024;
 var PAGE = /^(?:([A-Za-z0-9_-]+)\/)?([a-z0-9][a-z0-9-]{0,62})$/;
-var on = z8.string().max(500).regex(/\S/).describe("CSS selector, or text=\u2026 for the visible text");
+var on = z8.string().max(500).regex(/\S/).refine((s) => !s.startsWith("text=") || s.slice(5).trim().replace(/^"(.*)"$/, "$1").trim().length > 0, "Expected non-empty text").describe("CSS selector, or text=\u2026 for the visible text");
 var step = z8.union([
   z8.strictObject({ do: z8.literal("click"), on }),
   z8.strictObject({ do: z8.literal("fill"), on, value: z8.string().max(1e4) }),
@@ -3027,7 +3032,8 @@ var step = z8.union([
   z8.strictObject({ do: z8.literal("expect"), on })
 ]);
 async function readPage(path5) {
-  const file = await open(path5, "r");
+  if (!(await lstat(path5)).isFile()) throw new Error(`Not a regular file: ${path5}`);
+  const file = await open(path5, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     if (!(await file.stat()).isFile()) throw new Error(`Not a file: ${path5}`);
     const bytes = Buffer.alloc(MAX_PAGE_BYTES + 1);
@@ -3068,7 +3074,7 @@ function registerPageLookTool(server, opts, start = startEgo) {
       steps: z8.array(step).min(1).max(MAX_STEPS).optional().describe('What to try on the page, in order, e.g. [{"do":"click","on":"text=Ment\xE9s"},{"do":"expect","text":"K\xE9sz"}].'),
       out: z8.string().max(4096).regex(/\S/).optional().describe("Folder for the screenshots; by default a new temporary one.")
     },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
   }, async ({ page, revision: revision2, size, steps, out }, { signal }) => {
     let made = "";
     try {

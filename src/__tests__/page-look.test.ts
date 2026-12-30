@@ -6,8 +6,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
-import { startEgo, type Run, type StartEgo } from '../client/page-look.js'
-import { closeScript } from '../client/page-look-script.js'
+import { servePage, startEgo, type Run, type StartEgo } from '../client/page-look.js'
+import { closeScript, lookDocument } from '../client/page-look-script.js'
 import { registerPageLookTool } from '../tools/page-look.js'
 
 const KEY = 'haszno_test_fixture'
@@ -44,6 +44,22 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 describe('haszno_page_inspect', () => {
+  it('serves a sandboxed preview on one loopback GET path, without executing Markdown as HTML', async () => {
+    const server = await servePage(lookDocument('<script>alert(1)</script>', 'markdown'))
+    try {
+      expect(new URL(server.url).hostname).toBe('127.0.0.1')
+      const response = await fetch(server.url)
+      const policy = response.headers.get('content-security-policy')
+      expect(policy).toContain('sandbox allow-scripts;')
+      expect(policy).toContain("connect-src 'none'")
+      expect(await response.text()).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+      expect((await fetch(server.url, { method: 'POST' })).status).toBe(404)
+      expect((await fetch(server.url + '/other')).status).toBe(404)
+    } finally {
+      server.close()
+    }
+  })
+
   it('looks at a local file on both sizes without a request', async () => {
     const request = vi.fn()
     vi.stubGlobal('fetch', request)
