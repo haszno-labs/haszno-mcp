@@ -26,6 +26,7 @@ Tools for webshops worldwide: the products, pricing, orders and supplier catalog
 | Webshop editor | hosted server only | [Webshop](https://docs.haszno.com/en/webshop.html) |
 | Market and SEO data | `haszno_market_keyword_metrics` | [Data API](https://docs.haszno.com/en/data-api.html) |
 | Marketing and blog | `haszno_google_growth_skill`, `haszno_blog_latest` | [Marketing](https://docs.haszno.com/en/marketing.html) |
+| Haszno Artifacts (saved pages) | `haszno_page_save` | [Deployments](https://docs.haszno.com/en/deployments.html#project-pages) |
 | Studio | hosted server only | [Studio](https://docs.haszno.com/en/studio.html) |
 | Watchers and automations | `haszno_list_approvals`; changing rules: hosted server | [Automations](https://docs.haszno.com/en/automations.html) |
 | Booking | `haszno_booking_get_setup` | [Booking](https://docs.haszno.com/en/booking.html) |
@@ -283,6 +284,15 @@ Both are read-only and need no credentials: they fetch the public site and never
 - `haszno_api_call_status` — what became of a call that waits for approval
 
 These nine tools run on the hosted server with your token, so they follow the same rules there: scope, areas, approval, size limit.
+
+### Haszno Artifacts (`haszno_page_*`) *(shop token only)*
+Pages your agent made for you (reports, plans, charts, small tools), at https://haszno.com/app/sajat-oldalak. These run on the hosted server too.
+- `haszno_page_save` — save a new page, or a new version of one; `haszno_page_edit` — change a few passages only
+- `haszno_page_list` / `haszno_page_get` — find and read pages, with their share state
+- `haszno_page_versions` / `haszno_page_restore` — earlier versions, and bringing one back
+- `haszno_page_delete` — first shows what would be lost, deletes only with `confirm: true`
+
+A page is private until you share it. Only you can do that: open the page and press „Megosztás”. No tool can.
 
 ### Supplier catalog (`haszno_catalog_*`)
 - `haszno_catalog_list_categories` — browse categories

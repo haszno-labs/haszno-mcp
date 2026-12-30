@@ -118,6 +118,7 @@ async function main() {
       ? {
           overview: ['haszno_today', 'haszno_stores_overview', 'haszno_store_diagnose', 'haszno_list_approvals', 'haszno_daily_report'],
           everyOtherRoute: ['haszno_api_list', 'haszno_api_describe', 'haszno_api_read', 'haszno_api_call', 'haszno_api_call_status'],
+          savedPages: ['haszno_page_*'],
           identity: ['haszno_account_doctor', 'haszno_account_whoami', 'haszno_ping'],
           products: ['haszno_products_list'],
           proposals: ['haszno_proposals_list', 'haszno_proposals_propose', 'haszno_proposals_market'],
