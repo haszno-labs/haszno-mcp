@@ -25,6 +25,7 @@ import { registerRepoTools } from '../tools/repos.js'
 import { registerDocsTools } from '../tools/docs.js'
 import { registerMarketTools } from '../tools/market.js'
 import { registerGoogleTools } from '../tools/google.js'
+import { registerPageLookTool } from '../tools/page-look.js'
 import { registerHostedTools } from '../tools/hosted.js'
 
 const okFetch = () => vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ ok: true }))
@@ -139,6 +140,7 @@ function toolNames(hidden: readonly string[] = []): string[] {
   registerMarketTools(s, opts)
   registerGoogleTools(s, opts)
   registerHostedTools(s, opts)
+  registerPageLookTool(s, opts)
   return names
 }
 
@@ -147,9 +149,9 @@ describe('tool list for a shop token', () => {
     const all = toolNames()
     const shop = toolNames(SHOP_TOKEN_UNSUPPORTED)
     expect(all).toEqual(expect.arrayContaining([...SHOP_TOKEN_UNSUPPORTED]))
-    // The numbers of the READMEs: 148 with a shop token, 186 with other credentials (those go without the nine hosted tools).
-    expect(all).toHaveLength(186 + 9)
-    expect(shop).toHaveLength(148)
+    // 186 without a shop token. With one, seventeen more: nine hosted tools, and the seven of the pages with haszno_page_look.
+    expect(all).toHaveLength(186 + 9 + 7 + 1)
+    expect(shop).toHaveLength(156)
     // A misspelled name would silently leave a tool out of HASZNO_TOOLS=core.
     expect(all).toEqual(expect.arrayContaining([...CORE_TOOLS]))
     expect(shop).toContain('haszno_feeds_outbound_info')
