@@ -159,7 +159,7 @@ A szerver automatikusan választja ki a módot a megadott credential alapján.
 
 ### 1. mód — Bolt-token (ügynök-hozzáférés, `haszno_` előtag)
 
-A bolt-tokenek `haszno_` előtaggal kezdődnek, és a bolt nagyjából 150 eszközét adják: áttekintés, termékek, rendelések, árjavaslatok,
+A bolt-tokenek `haszno_` előtaggal kezdődnek, és a bolt nagyjából 152 eszközét adják: áttekintés, termékek, rendelések, árjavaslatok,
 időpontfoglalás, modulok, piaci adatok, piactér, állások, kapcsolt repók, és bármely API-útvonal, amelyet a kulcs elér. Az ilyen
 tokennel nem használható eszközök (beállítások és szabályok módosítása, feed-import, beszállító bekötése, …) nem jelennek meg a
 listában; a legtöbbre a hosztolt szervernek van saját eszköze.

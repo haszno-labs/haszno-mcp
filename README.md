@@ -178,7 +178,7 @@ the credential you provide.
 
 ### Mode 1 — Shop token (agent access, `haszno_` prefix)
 
-Shop tokens start with `haszno_` and give the roughly 150 tools of the shop: overview, products, orders, price proposals, booking,
+Shop tokens start with `haszno_` and give the roughly 152 tools of the shop: overview, products, orders, price proposals, booking,
 modules, market data, marketplace, jobs, linked repositories and any API route the key may reach. Tools that such a token
 cannot use (changing settings and rules, feed imports, connecting suppliers, …) are not listed; the hosted server has its own for most of them.
 
