@@ -116,7 +116,7 @@ async function main() {
     ...(toolGroups && { toolFilter: `HASZNO_TOOLS is set: tools are limited to the requested groups: ${toolGroups.join(', ')}. haszno_account_whoami, haszno_account_doctor and haszno_capabilities are always available; other tools named below are not.` }),
     toolsAvailable: credMode === 'shopToken'
       ? {
-          overview: ['haszno_today', 'haszno_stores_overview', 'haszno_store_diagnose', 'haszno_list_approvals', 'haszno_daily_report'],
+          overview: ['haszno_today', 'haszno_stores_overview', 'haszno_store_diagnose', 'haszno_store_market_picture', 'haszno_list_approvals', 'haszno_daily_report'],
           everyOtherRoute: ['haszno_api_list', 'haszno_api_describe', 'haszno_api_read', 'haszno_api_call', 'haszno_api_call_status'],
           identity: ['haszno_account_doctor', 'haszno_account_whoami', 'haszno_ping'],
           products: ['haszno_products_list'],
