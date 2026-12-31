@@ -3608,14 +3608,15 @@ function attachHandlers(){
     approveAll.addEventListener('click',function(){
       var ids=approveAll.dataset.ids.split(',').map(Number);
       setLoading(approveAll,true);
+      ids.forEach(function(id){lockCard(id,true)});
       window.__mcpCallTool('haszno_proposals_approve',{ids:ids,confirm:true})
         .then(function(r){
           var t=(r.content||[])[0];var d=t&&t.text?JSON.parse(t.text):{};
           showMsg('ok',d.applied+' javaslat j\xF3v\xE1hagyva \u2014 batchId: '+(d.batchId||'?'));
           approveAll.remove();
-          document.querySelectorAll('[data-approve]').forEach(function(b){b.closest('.row').remove();});
+          ids.forEach(function(id){var b=document.querySelector('[data-approve="'+id+'"]');if(b)b.closest('.row').remove();});
         })
-        .catch(function(e){setLoading(approveAll,false);showMsg('err',e.message)});
+        .catch(function(e){ids.forEach(function(id){lockCard(id,false)});setLoading(approveAll,false);showMsg('err',e.message)});
     });
   }
 }
