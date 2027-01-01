@@ -159,7 +159,7 @@ A szerver automatikusan választja ki a módot a megadott credential alapján.
 
 ### 1. mód — Bolt-token (ügynök-hozzáférés, `haszno_` előtag)
 
-A bolt-tokenek `haszno_` előtaggal kezdődnek, és a bolt nagyjából 150 eszközét adják: áttekintés, termékek, rendelések, árjavaslatok,
+A bolt-tokenek `haszno_` előtaggal kezdődnek, és a bolt nagyjából 152 eszközét adják: áttekintés, termékek, rendelések, árjavaslatok,
 időpontfoglalás, modulok, piaci adatok, piactér, állások, kapcsolt repók, és bármely API-útvonal, amelyet a kulcs elér. Az ilyen
 tokennel nem használható eszközök (beállítások és szabályok módosítása, feed-import, beszállító bekötése, …) nem jelennek meg a
 listában; a legtöbbre a hosztolt szervernek van saját eszköze.
@@ -266,6 +266,8 @@ Mindkettő csak olvas, és hitelesítés nélkül is működik: a nyilvános old
 - `haszno_today` — legfeljebb 5 teendő, a legsürgősebb elöl
 - `haszno_stores_overview` — minden bekötött bolt rendelései, bevétele, Google-helyezései és szinkronja (`period`: 7, 30, 90 vagy 365 nap)
 - `haszno_store_diagnose` — miért változott egy bolt eladása vagy forgalma: a tények, és az is, amit nem sikerült ellenőrizni
+- `haszno_store_market_picture` — hol áll a saját, bekötött boltod a piacon (ingyenes)
+- `haszno_market_shop_report` — egy webshop teljes piaci képe egy hívásban; `estimate: true` előbb megmondja az árát
 - `haszno_list_approvals` — mi vár a tulajdonos döntésére; csak olvas, dönteni a Haszno appban lehet
 
 ### Bármely más API-útvonal (`haszno_api_*`) *(csak bolt-tokennel)*

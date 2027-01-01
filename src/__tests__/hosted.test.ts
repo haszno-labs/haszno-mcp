@@ -49,6 +49,23 @@ describe('tools that run on the hosted server', () => {
     expect(fetch).toHaveBeenCalledTimes(3)
   })
 
+  it('asks a paid market report once: a second call may charge again', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(new Error('timeout'))
+    const { call, client } = await connect(fetch)
+    expect((await call('haszno_market_shop_report', { domain: 'peldabolt.hu', sections: ['prices'] })).isError).toBe(true)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    const { tools } = await client.listTools()
+    const hint = (name: string) => tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint
+    expect([hint('haszno_market_shop_report'), hint('haszno_store_market_picture')]).toEqual([false, true])
+  })
+
+  it('refuses an unknown section before the request', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+    const { call } = await connect(fetch)
+    expect((await call('haszno_market_shop_report', { domain: 'peldabolt.hu', sections: ['costs'] })).isError).toBe(true)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it('never repeats haszno_api_call after a lost answer, and says to look first', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(new Error('timeout'))
     const { call } = await connect(fetch)

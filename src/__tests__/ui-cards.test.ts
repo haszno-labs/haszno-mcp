@@ -35,6 +35,8 @@ it('a decided proposal is not sent by „approve all”, unless its own call fai
   // Back only after a failed call, never because redrawing the card failed after a successful one.
   expect(page.match(/\},function\(e\)\{decided\(id,true\);lockCard\(id,false\);/g)).toHaveLength(2)
   expect(page.match(/lockCard\(id,true\);\s+decided\(id\);/g)).toHaveLength(2)
+  // „Approve all” locks the cards it sent, so none of them can be rejected meanwhile.
+  expect(page).toMatch(/ids\.forEach\(function\(id\)\{lockCard\(id,true\)\}\);\s+window\.__mcpCallTool\('haszno_proposals_approve'/)
 })
 
 it('a button gets its label back after a failed call', () => {

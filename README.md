@@ -133,6 +133,7 @@ claude mcp add haszno -e HASZNO_API_TOKEN=haszno_xxxx -- npx -y @haszno/mcp
 | `haszno_market_keyword_seasonality`, `haszno_market_keyword_history`, `haszno_market_first_place` | When it is searched; daily rankings; who may be first next |
 | `haszno_market_ai_shops`, `haszno_market_ai_domain_keywords` | Webshops AI assistants recommend; where a domain is recommended |
 | `haszno_market_company_profile`, `haszno_market_places` | Public profile of a company; find businesses |
+| `haszno_market_shop_report` | One webshop in the market in one call: prices, habits, sales, rivals, range, service, ratings, traffic; `estimate: true` tells the price first |
 | `haszno_market_prices`, `haszno_market_price_history`, `haszno_market_observed_prices` | Market prices by EAN barcode; products outside the catalogue |
 
 With all tools loaded, `haszno_google_growth_skill` is a guide to a better Google ranking for your shop, and `haszno_google_page_check` shows what Google can read on one of its pages.
@@ -177,7 +178,7 @@ the credential you provide.
 
 ### Mode 1 — Shop token (agent access, `haszno_` prefix)
 
-Shop tokens start with `haszno_` and give the roughly 150 tools of the shop: overview, products, orders, price proposals, booking,
+Shop tokens start with `haszno_` and give the roughly 152 tools of the shop: overview, products, orders, price proposals, booking,
 modules, market data, marketplace, jobs, linked repositories and any API route the key may reach. Tools that such a token
 cannot use (changing settings and rules, feed imports, connecting suppliers, …) are not listed; the hosted server has its own for most of them.
 
@@ -283,6 +284,7 @@ Both are read-only and need no credentials: they fetch the public site and never
 - `haszno_today` — at most 5 to-dos, the most urgent first
 - `haszno_stores_overview` — orders, revenue, Google places and sync state of every connected store (`period`: 7, 30, 90 or 365 days)
 - `haszno_store_diagnose` — why the sales or traffic of one store changed: the facts, and what was not checked
+- `haszno_store_market_picture` — where your own connected store stands in the market (free)
 - `haszno_list_approvals` — what waits for the owner's decision; read-only, the owner decides in the Haszno app
 
 ### Any other API route (`haszno_api_*`) *(shop token only)*
